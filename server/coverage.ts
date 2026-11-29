@@ -86,6 +86,115 @@ export function coverageMeta(db: DatabaseSync) {
   return { version, operators: COVERAGE_OPERATORS, layers: rows };
 }
 
+// ---- Statistics ----------------------------------------------------------------------------
+
+export type CoverageQuality = 'good' | 'fair' | 'poor';
+
+/** Signal class of one measurement: RSRP for LTE/5G, RSCP for UMTS, RSSI for GSM. */
+export function coverageQuality(tech: string, dbm: number): CoverageQuality {
+  const [good, fair] = tech === 'GSM' ? [-75, -90] : tech === 'UMTS' ? [-85, -100] : [-95, -110];
+  return dbm >= good ? 'good' : dbm >= fair ? 'fair' : 'poor';
+}
+
+/** Area of one grid square in km², narrower towards the north. */
+function cellKm2(gy: number): number {
+  const lat = (gy + 0.5) * GRID_LAT;
+  return GRID_LAT * 111.32 * GRID_LNG * 111.32 * Math.cos((lat * Math.PI) / 180);
+}
+
+export interface CoverageStatsShare { cells: number; km2: number; percent: number }
+export interface CoverageStatsOperator extends CoverageStatsShare {
+  operator: string;
+  /** Average of the strongest band per square, in dBm (mixes RSRP/RSCP/RSSI where 2G/3G only). */
+  avgDbm: number | null;
+  /** Share of the operator's covered squares by the best signal class there. */
+  quality: Record<CoverageQuality, number>;
+  techs: Array<CoverageStatsShare & { tech: string }>;
+  /** Per band: share of the operator's covered area where the band was measured. */
+  bands: Array<CoverageStatsShare & { tech: string; band: string; avgDbm: number }>;
+}
+export interface CoverageStats {
+  version: string;
+  /** Every square where any network was measured: the base for the operators' percentages. */
+  measured: { cells: number; km2: number; samples: number };
+  operators: CoverageStatsOperator[];
+}
+
+const statsCache = new Map<string, CoverageStats>();
+
+/**
+ * Coverage per operator from the crowdsourced grid. Percentages are of the area BTMap users
+ * actually measured (any network), so they compare operators on the same ground; they are not
+ * a share of the country.
+ */
+export function coverageStats(db: DatabaseSync): CoverageStats {
+  const version = coverageVersion(db);
+  const cached = statsCache.get(version);
+  if (cached) return cached;
+  const rows = db.prepare('SELECT operator, tech, band, gy, gx, samples, rsrp_sum FROM coverage').all() as Array<{
+    operator: string; tech: string; band: string; gy: number; gx: number; samples: number; rsrp_sum: number;
+  }>;
+  const measured = new Map<string, number>(); // square → km²
+  let samples = 0;
+  type Square = { km2: number; best: number; quality: CoverageQuality };
+  const rank: Record<CoverageQuality, number> = { good: 2, fair: 1, poor: 0 };
+  const ops = new Map<string, {
+    squares: Map<string, Square>;
+    techs: Map<string, Set<string>>;
+    bands: Map<string, { tech: string; band: string; squares: Set<string>; km2: number; dbm: number }>;
+  }>();
+  for (const r of rows) {
+    const key = `${r.gy}:${r.gx}`;
+    const km2 = cellKm2(r.gy);
+    measured.set(key, km2);
+    samples += r.samples;
+    const avg = r.rsrp_sum / r.samples;
+    const quality = coverageQuality(r.tech, avg);
+    let op = ops.get(r.operator);
+    if (!op) ops.set(r.operator, (op = { squares: new Map(), techs: new Map(), bands: new Map() }));
+    const sq = op.squares.get(key);
+    if (!sq) op.squares.set(key, { km2, best: avg, quality });
+    else {
+      if (avg > sq.best) sq.best = avg;
+      if (rank[quality] > rank[sq.quality]) sq.quality = quality;
+    }
+    if (!op.techs.has(r.tech)) op.techs.set(r.tech, new Set());
+    op.techs.get(r.tech)!.add(key);
+    const bandKey = `${r.tech} ${r.band}`;
+    let band = op.bands.get(bandKey);
+    if (!band) op.bands.set(bandKey, (band = { tech: r.tech, band: r.band, squares: new Set(), km2: 0, dbm: 0 }));
+    if (!band.squares.has(key)) { band.squares.add(key); band.km2 += km2; band.dbm += avg; }
+  }
+  const measuredKm2 = [...measured.values()].reduce((a, b) => a + b, 0);
+  const round = (v: number, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
+  const pct = (part: number, whole: number) => (whole > 0 ? round((part / whole) * 100) : 0);
+  const techOrder = ['5G', 'LTE', 'UMTS', 'GSM'];
+  const operators: CoverageStatsOperator[] = COVERAGE_OPERATORS.filter(name => ops.has(name)).map(name => {
+    const op = ops.get(name)!;
+    const squares = [...op.squares.values()];
+    const km2 = squares.reduce((a, s) => a + s.km2, 0);
+    const byQuality = (q: CoverageQuality) => pct(squares.filter(s => s.quality === q).reduce((a, s) => a + s.km2, 0), km2);
+    const areaOf = (keys: Set<string>) => [...keys].reduce((a, k) => a + (measured.get(k) ?? 0), 0);
+    return {
+      operator: name,
+      cells: squares.length,
+      km2: round(km2, 2),
+      percent: pct(km2, measuredKm2),
+      avgDbm: squares.length ? Math.round(squares.reduce((a, s) => a + s.best, 0) / squares.length) : null,
+      quality: { good: byQuality('good'), fair: byQuality('fair'), poor: byQuality('poor') },
+      techs: [...op.techs].sort((a, b) => techOrder.indexOf(a[0]) - techOrder.indexOf(b[0]))
+        .map(([tech, keys]) => ({ tech, cells: keys.size, km2: round(areaOf(keys), 2), percent: pct(areaOf(keys), km2) })),
+      bands: [...op.bands.values()]
+        .map(b => ({ tech: b.tech, band: b.band, cells: b.squares.size, km2: round(b.km2, 2), percent: pct(b.km2, km2), avgDbm: Math.round(b.dbm / b.squares.size) }))
+        .sort((a, b) => b.percent - a.percent || techOrder.indexOf(a.tech) - techOrder.indexOf(b.tech)),
+    };
+  });
+  const result: CoverageStats = { version, measured: { cells: measured.size, km2: round(measuredKm2, 2), samples }, operators };
+  statsCache.clear();
+  statsCache.set(version, result);
+  return result;
+}
+
 // ---- Tiles ---------------------------------------------------------------------------------
 
 const TILE = 256;

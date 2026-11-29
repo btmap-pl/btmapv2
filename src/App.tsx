@@ -70,6 +70,7 @@ export default function App(){
     {id:'radiolines' as const,label:lang==='pl'?'Radiolinie UKE':'UKE Microwave Links'},
     {id:'btmap' as const,label:lang==='pl'?'Wewnętrzna baza':'Internal Database'},
     {id:'romania' as const,label:lang==='pl'?'Rumunia':'Romania'},
+    {id:'coverage' as const,label:lang==='pl'?'Zasięg (pomiary)':'Coverage (measured)'},
     {id:'growth' as const,label:lang==='pl'?'Nowe stacje i pasma':'New Sites & Bands'},
     {id:'quality' as const,label:lang==='pl'?'Jakość danych':'Data Quality'},
   ],[lang]);

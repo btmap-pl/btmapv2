@@ -8,6 +8,7 @@ import {
   Database,
   Info,
   Layers,
+  Map as MapIcon,
   MapPin,
   Radio,
   RadioTower,
@@ -23,7 +24,7 @@ import { api, formatNumber } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import '../stats.css';
 
-export type StatsSection = 'uke' | 'radiolines' | 'btmap' | 'romania' | 'growth' | 'quality';
+export type StatsSection = 'uke' | 'radiolines' | 'btmap' | 'romania' | 'coverage' | 'growth' | 'quality';
 
 interface StatsGrowthOperatorBar {
   operator: string;
@@ -265,6 +266,22 @@ function formatPct(value: number): string {
   if (value < 0.1) return '<0,1%';
   return `${percentFormat.format(value)}%`;
 }
+/** Crowdsourced coverage per operator, from /api/coverage/stats. */
+interface CoverageShare { cells: number; km2: number; percent: number }
+interface CoverageStats {
+  version: string;
+  measured: { cells: number; km2: number; samples: number };
+  operators: Array<CoverageShare & {
+    operator: string;
+    avgDbm: number | null;
+    quality: { good: number; fair: number; poor: number };
+    techs: Array<CoverageShare & { tech: string }>;
+    bands: Array<CoverageShare & { tech: string; band: string; avgDbm: number }>;
+  }>;
+}
+const QUALITY_COLORS = { good: '#22c55e', fair: '#eab308', poor: '#ef4444' } as const;
+const formatArea = (km2: number) => `${new Intl.NumberFormat('pl-PL', { maximumFractionDigits: km2 < 10 ? 2 : km2 < 100 ? 1 : 0 }).format(km2)} km²`;
+
 const formatKm = (value: number) => `${new Intl.NumberFormat('pl-PL', { maximumFractionDigits: value < 100 ? 1 : 0 }).format(value)} km`;
 
 export function StatsView({
@@ -310,6 +327,22 @@ export function StatsView({
   const apiKey: 'UKE' | 'BTMAP' | 'RO' = activeSection === 'romania' ? 'RO' : apiSource;
 
   const statsCacheRef = useRef<Record<string, TelecomStats>>({});
+
+  // Measured coverage has its own endpoint and is loaded only for its section.
+  const [coverage, setCoverage] = useState<CoverageStats | null>(null);
+  const [coverageError, setCoverageError] = useState('');
+  const [coverageLoading, setCoverageLoading] = useState(false);
+  const loadCoverage = useCallback(() => {
+    setCoverageLoading(true);
+    setCoverageError('');
+    api<CoverageStats>('/coverage/stats')
+      .then(setCoverage)
+      .catch((e) => setCoverageError(e.message || (isPl ? 'Nie udało się pobrać statystyk zasięgu.' : 'Failed to load coverage statistics.')))
+      .finally(() => setCoverageLoading(false));
+  }, [isPl]);
+  useEffect(() => {
+    if (activeSection === 'coverage') loadCoverage();
+  }, [activeSection, loadCoverage]);
 
   const fetchStats = useCallback((src: 'UKE' | 'BTMAP' | 'RO') => {
     if (statsCacheRef.current[src]) {
@@ -776,6 +809,7 @@ export function StatsView({
     radiolines: { pl: 'Radiolinie UKE', en: 'UKE radio links' },
     btmap: { pl: 'Baza BTMap', en: 'BTMap database' },
     romania: { pl: 'Rumunia', en: 'Romania' },
+    coverage: { pl: 'Zasięg z pomiarów', en: 'Measured coverage' },
     quality: { pl: 'Jakość danych', en: 'Data quality' },
   };
   const section = activeSection as Exclude<StatsSection, 'growth'>;
@@ -789,6 +823,8 @@ export function StatsView({
       ? (isPl ? 'Stacje zgłoszone i zweryfikowane przez społeczność' : 'Stations submitted and verified by the community')
       : section === 'romania'
       ? (isPl ? 'Stacje społeczności (NetMonster i zgłoszenia) · ANCOM nie publikuje wykazu stacji' : 'Community stations (NetMonster and submissions) · ANCOM publishes no station registry')
+      : section === 'coverage'
+      ? (isPl ? 'Pomiary sygnału z aplikacji BTMap · siatka ~100 m' : 'Signal measurements from the BTMap app · ~100 m grid')
       : (isPl ? 'Kompletność danych i stan źródeł' : 'Completeness and source status');
 
   // ---------------------------------------------------------------------------
@@ -1047,6 +1083,118 @@ export function StatsView({
     );
   };
 
+  // ---------------------------------------------------------------------------
+  // Measured coverage view
+  // ---------------------------------------------------------------------------
+  const renderCoverage = (c: CoverageStats) => {
+    if (c.measured.cells === 0) {
+      return (
+        <div className="gr-notice" role="note">
+          <Info size={16} aria-hidden="true" />
+          <span>{isPl ? 'Brak jeszcze pomiarów zasięgu. Pojawią się, gdy użytkownicy aplikacji BTMap je prześlą.' : 'No coverage measurements yet. They appear once BTMap app users send them.'}</span>
+        </div>
+      );
+    }
+    const ops = [...c.operators].sort((a, b) => b.percent - a.percent);
+    const best = ops[0];
+    const techNames: Record<string, string> = { '5G': '5G NR', LTE: 'LTE', UMTS: 'UMTS', GSM: 'GSM' };
+    const bandTech = (tech: string) => (tech === '5G' ? 'NR' : tech);
+    const percentRows = (rows: Array<{ key: string; name: string; label: ReactNode; percent: number; color: string; note: string }>) => (
+      <ul className="st-rank">
+        {rows.map((r) => (
+          <li key={r.key} className="st-rank-row" title={`${r.name}: ${formatPct(r.percent)} · ${r.note}`}>
+            <span className="st-rank-label">{r.label}</span>
+            <span className="st-rank-track" aria-hidden="true">
+              <span className="st-rank-fill" style={{ width: `${Math.min(100, r.percent)}%`, background: r.color }} />
+            </span>
+            <span className="st-rank-value">{formatPct(r.percent)}</span>
+            <span className="st-rank-note">{r.note}</span>
+          </li>
+        ))}
+      </ul>
+    );
+    const qualityLabels = { good: isPl ? 'dobry' : 'good', fair: isPl ? 'średni' : 'fair', poor: isPl ? 'słaby' : 'weak' };
+    return (
+      <>
+        <div className="st-tiles">
+          {tile(isPl ? 'Zmierzony obszar' : 'Measured area', formatArea(c.measured.km2), isPl ? `${formatNumber(c.measured.cells)} pól siatki ~100 m` : `${formatNumber(c.measured.cells)} squares of ~100 m`, <MapIcon size={16} />)}
+          {tile(isPl ? 'Pomiary' : 'Measurements', formatNumber(c.measured.samples), isPl ? 'odczyty sygnału z telefonów' : 'signal readings from phones', <Activity size={16} />)}
+          {best && tile(isPl ? 'Największe pokrycie' : 'Widest coverage', best.operator, isPl ? `${formatPct(best.percent)} zmierzonego obszaru` : `${formatPct(best.percent)} of the measured area`, <Signal size={16} />)}
+          {tile(isPl ? 'Operatorzy' : 'Operators', formatNumber(ops.length), isPl ? 'z pomiarami zasięgu' : 'with coverage measurements', <RadioTower size={16} />)}
+        </div>
+
+        <div className="st-grid">
+          {card(
+            isPl ? 'Pokrycie zasięgiem' : 'Coverage',
+            isPl ? 'Część zmierzonego obszaru, na której telefon miał sieć operatora' : 'Share of the measured area where the phone had the operator\'s network',
+            percentRows(ops.map((o) => ({
+              key: o.operator, name: o.operator, label: dotLabel(o.operator, OP_COLORS[o.operator] ?? OTHERS_COLOR), percent: o.percent,
+              color: OP_COLORS[o.operator] ?? OTHERS_COLOR, note: formatArea(o.km2),
+            })))
+          )}
+          {card(
+            isPl ? 'Jakość sygnału' : 'Signal quality',
+            isPl ? 'Najlepsze pasmo w każdym polu: dobry ≥ −95 dBm, średni ≥ −110 dBm (LTE/5G RSRP)' : 'Best band in each square: good ≥ −95 dBm, fair ≥ −110 dBm (LTE/5G RSRP)',
+            <>
+              {legend((['good', 'fair', 'poor'] as const).map((q) => ({ key: q, label: qualityLabels[q], value: 0, color: QUALITY_COLORS[q] })))}
+              <ul className="st-stack">
+                {ops.map((o) => (
+                  <li
+                    key={o.operator}
+                    className="st-stack-row"
+                    title={[o.operator, ...(['good', 'fair', 'poor'] as const).map((q) => `${qualityLabels[q]}: ${formatPct(o.quality[q])}`), o.avgDbm != null ? `${isPl ? 'średnio' : 'average'} ${o.avgDbm} dBm` : ''].filter(Boolean).join('\n')}
+                  >
+                    <span className="st-stack-label">{dotLabel(o.operator, OP_COLORS[o.operator] ?? OTHERS_COLOR)}</span>
+                    <span className="st-stack-track" aria-hidden="true">
+                      <span className="st-stack-bar" style={{ width: '100%' }}>
+                        {(['good', 'fair', 'poor'] as const).filter((q) => o.quality[q] > 0).map((q) => (
+                          <span key={q} style={{ flexGrow: o.quality[q], background: QUALITY_COLORS[q] }} />
+                        ))}
+                      </span>
+                    </span>
+                    <span className="st-stack-value">{formatPct(o.quality.good)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="st-card-note">
+                {isPl ? 'Liczba po prawej: udział dobrego sygnału. ' : 'Figure on the right: share of good signal. '}
+                {ops.map((o) => `${o.operator} ${isPl ? 'śr.' : 'avg'} ${o.avgDbm ?? '—'} dBm`).join('  ·  ')}
+              </p>
+            </>
+          )}
+          {ops.map((o) => card(
+            isPl ? `Pasma · ${o.operator}` : `Bands · ${o.operator}`,
+            isPl ? `Część zasięgu ${o.operator} (${formatArea(o.km2)}), na której zmierzono dane pasmo` : `Share of ${o.operator}'s coverage (${formatArea(o.km2)}) where the band was measured`,
+            <>
+              <p className="st-card-note">
+                {o.techs.map((t) => `${techNames[t.tech] ?? t.tech} ${formatPct(t.percent)}`).join('  ·  ')}
+              </p>
+              {percentRows(o.bands.map((b) => ({
+                key: `${b.tech}-${b.band}`,
+                name: `${b.tech} ${b.band} MHz`,
+                label: (
+                  <>
+                    <span className="gr-tech" data-tech={bandTech(b.tech)}>{bandTech(b.tech)}</span>
+                    <span>{b.band} <small>MHz</small></span>
+                  </>
+                ),
+                percent: b.percent,
+                color: OP_COLORS[o.operator] ?? OTHERS_COLOR,
+                note: `${formatArea(b.km2)} · ${isPl ? 'śr.' : 'avg'} ${b.avgDbm} dBm`,
+              })))}
+            </>,
+            { key: `bands-${o.operator}` }
+          ))}
+        </div>
+        <p className="st-footnote">
+          {isPl
+            ? `Procenty liczone od obszaru zmierzonego przez użytkowników BTMap (${formatArea(c.measured.km2)}), a nie od powierzchni kraju: pokazują, jak operatorzy wypadają na tych samych trasach. Brak pomiaru nie oznacza braku zasięgu.`
+            : `Percentages are of the area measured by BTMap users (${formatArea(c.measured.km2)}), not of the country: they compare operators on the same routes. No measurement does not mean no coverage.`}
+        </p>
+      </>
+    );
+  };
+
   const title = titles[section] ?? titles.uke;
   return (
     // Keyed by section so switching sections starts at the top instead of keeping the previous scroll position.
@@ -1059,17 +1207,23 @@ export function StatsView({
           </p>
         </div>
         <div className="gr-actions">
-          <button type="button" className="st-btn" onClick={exportCsv} disabled={!stats || loading} title={isPl ? 'Pobierz dane tego widoku jako CSV' : 'Download this view as CSV'}>
+          {section !== 'coverage' && <button type="button" className="st-btn" onClick={exportCsv} disabled={!stats || loading} title={isPl ? 'Pobierz dane tego widoku jako CSV' : 'Download this view as CSV'}>
             <ArrowDownToLine size={15} />
             <span>CSV</span>
-          </button>
-          <button type="button" className="gr-icon-btn" onClick={() => fetchStats(apiSource)} disabled={loading} aria-label={isPl ? 'Odśwież dane' : 'Refresh data'} title={isPl ? 'Odśwież dane' : 'Refresh data'}>
-            <RefreshCw size={16} className={loading ? 'spin' : ''} />
+          </button>}
+          <button type="button" className="gr-icon-btn" onClick={() => (section === 'coverage' ? loadCoverage() : fetchStats(apiSource))} disabled={section === 'coverage' ? coverageLoading : loading} aria-label={isPl ? 'Odśwież dane' : 'Refresh data'} title={isPl ? 'Odśwież dane' : 'Refresh data'}>
+            <RefreshCw size={16} className={(section === 'coverage' ? coverageLoading : loading) ? 'spin' : ''} />
           </button>
         </div>
       </header>
 
-      {loading && !stats ? (
+      {section === 'coverage' ? (
+        coverage ? renderCoverage(coverage) : coverageError ? (
+          <div className="gr-notice" role="alert"><Info size={16} aria-hidden="true" /><span>{coverageError}</span></div>
+        ) : (
+          <div className="gr-loading"><RefreshCw className="spin" size={20} /><span>{isPl ? 'Wczytywanie…' : 'Loading…'}</span></div>
+        )
+      ) : loading && !stats ? (
         <div className="gr-loading">
           <RefreshCw className="spin" size={20} />
           <span>{isPl ? 'Wczytywanie…' : 'Loading…'}</span>

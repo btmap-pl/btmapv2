@@ -22,7 +22,7 @@ import {evaluateAreaCoverage} from './areaEvaluation.ts';
 import {getTelecomStats, invalidateStatsCache, warmStatsCache} from './stats.ts';
 import {getTowerHistory, recordTowerChange} from './towerHistory.ts';
 import {getKmzCatalog, generateKmzArchive} from './kmzExport.ts';
-import {addCoverage,coverageMeta,coverageVersion,coverageTile,createTileCache,ensureCoverageSchema} from './coverage.ts';
+import {addCoverage,coverageMeta,coverageVersion,coverageTile,createTileCache,ensureCoverageSchema,coverageStats} from './coverage.ts';
 import {cleanNodeLinkRequest, resolveNodeLink, saveNodeLink, withNodeLinks, getNearestTowers} from './nodeLinks.ts';
 import { countryAt } from '../shared/countries.ts';
 import { stampCells } from '../shared/cellStamps.ts';
@@ -135,6 +135,7 @@ export function createApp(
   // A phone uploads at most every few minutes; 120 batches per 10 min leaves room for retries.
   const coverageLimit=limiter(120,600000);
   app.post('/api/coverage',coverageLimit,(req,res)=>{try{res.json({accepted:addCoverage(db,req.body)});}catch(e){res.status(400).json({error:(e as Error).message});}});
+  app.get('/api/coverage/stats',(_req,res)=>{try{res.json(coverageStats(db));}catch(e){serverError(res,e,'Błąd statystyk zasięgu.');}});
   app.get('/api/coverage/meta',(_req,res)=>{try{res.json(coverageMeta(db));}catch(e){serverError(res,e,'Błąd mapy zasięgu.');}});
   app.get('/api/coverage/tiles/:z/:x/:y.png',(req,res)=>{
     try{

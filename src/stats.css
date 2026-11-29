@@ -519,3 +519,11 @@
   .st-rank-row { grid-template-columns: minmax(80px, 34%) minmax(0, 1fr) auto; }
   .st-rank-note { display: none; }
 }
+
+/* Short summary line under a card's chart (measured coverage). */
+.st-card-note {
+  margin: 4px 0 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted, #6b7280);
+}

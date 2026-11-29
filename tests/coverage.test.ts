@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {openDatabase} from '../server/database.ts';
 import {createApp} from '../server/app.ts';
-import {addCoverage,coverageMeta,coverageTile,ensureCoverageSchema} from '../server/coverage.ts';
+import {addCoverage,coverageMeta,coverageQuality,coverageStats,coverageTile,ensureCoverageSchema} from '../server/coverage.ts';
 
 test('coverage keeps only grid counts and rejects implausible samples',()=>{
   const db=openDatabase(':memory:');ensureCoverageSchema(db);
@@ -41,4 +41,32 @@ test('coverage api accepts samples and serves tiles',async()=>{
   assert.equal(tile.headers.get('content-type'),'image/png');
   assert.equal((await fetch(`${base}/api/coverage/tiles/10/99999/1.png?operator=T-Mobile`)).status,400);
   server.close();db.close();
+});
+
+test('coverage stats give each operator its share of the measured area and of its bands',()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);
+  const at=(i:number)=>({lat:52.2+i*0.001,lng:21});
+  const samples=[
+    // Plus in 4 squares: 1800 everywhere, 800 in two; Play in 2 of the same squares, Orange in a fifth.
+    ...[0,1,2,3].map(i=>({...at(i),mcc:'260',mnc:'01',tech:'LTE',band:'1800',rsrp:-90})),
+    ...[0,1].map(i=>({...at(i),mcc:'260',mnc:'01',tech:'LTE',band:'800',rsrp:-115})),
+    ...[0,1].map(i=>({...at(i),mcc:'260',mnc:'06',tech:'LTE',band:'800',rsrp:-112})),
+    {...at(4),mcc:'260',mnc:'03',tech:'NR',band:'3600',rsrp:-100},
+  ];
+  addCoverage(db,{samples});
+  const s=coverageStats(db);
+  assert.equal(s.measured.cells,5);
+  assert.equal(s.measured.samples,samples.length);
+  assert.ok(s.measured.km2>0.05&&s.measured.km2<0.07);
+  const plus=s.operators.find(o=>o.operator==='Plus')!,play=s.operators.find(o=>o.operator==='Play')!;
+  assert.equal(plus.cells,4);
+  assert.ok(Math.abs(plus.percent-80)<0.2);
+  assert.ok(Math.abs(play.percent-40)<0.2);
+  // Plus: 1800 covers everything, 800 half; the best band decides the signal class.
+  assert.deepEqual(plus.bands.map(b=>[b.band,Math.round(b.percent)]),[['1800',100],['800',50]]);
+  assert.deepEqual(plus.quality,{good:100,fair:0,poor:0});
+  assert.deepEqual(play.quality,{good:0,fair:0,poor:100});
+  assert.equal(s.operators.find(o=>o.operator==='Orange')!.techs[0].tech,'5G');
+  assert.equal(coverageQuality('GSM',-80),'fair');
+  db.close();
 });
