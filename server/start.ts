@@ -7,6 +7,9 @@ import { ensureRegistrySnapshot } from './stats.ts';
 import { installProcessGuards } from './processGuards.ts';
 import { applySeeds } from './seeds.ts';
 
+// Local settings (GOOGLE_CLIENT_ID, PUBLIC_HOST…) from .env, if there is one; variables already set win.
+try { process.loadEnvFile(); } catch { /* no .env */ }
+
 const db = openDatabase();
 // Community stations of countries without a public registry (Romania).
 try { applySeeds(db); } catch (err) { console.warn('[seeds] Błąd:', (err as Error).message); }
