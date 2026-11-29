@@ -7,6 +7,7 @@ import { openDatabase } from '../server/database.ts';
 import { applySeeds } from '../server/seeds.ts';
 import { getTowers } from '../server/query.ts';
 import { countryAt } from '../shared/countries.ts';
+import { splitAddress } from '../shared/address.ts';
 import { addCoverage, coverageStats, ensureCoverageSchema } from '../server/coverage.ts';
 import { validateStationSubmission } from '../shared/cellValidation.ts';
 import { parseCellSearch } from '../shared/cellSearch.ts';
@@ -117,4 +118,10 @@ test('ukraine is told apart from its neighbours and takes coverage', () => {
   assert.deepEqual(stats.operators.map(o => o.operator), ['Kyivstar', 'Vodafone UA', 'lifecell']);
   assert.equal(coverageStats(db, 'PL').measured.cells, 0);
   db.close();
+});
+
+test('station addresses split into town and street, with or without a county code', () => {
+  assert.deepEqual(splitAddress('MM ,Baia Mare ,Str. Culturii'), { city: 'Baia Mare', street: 'Str. Culturii' });
+  assert.deepEqual(splitAddress('Warszawa, ul. Prosta 5'), { city: 'Warszawa', street: 'ul. Prosta 5' });
+  assert.deepEqual(splitAddress('Kraków'), { city: 'Kraków', street: '' });
 });

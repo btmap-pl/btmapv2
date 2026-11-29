@@ -2104,3 +2104,7 @@
 
 /* Success screen */
 .ss-backdrop .ss-success { border-radius: 18px; background: var(--surface); border: 1px solid var(--line); color: var(--text); }
+
+/* Map layer switches above the mini map: UKE points and stations already in the database. */
+.ss-map-layers { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: flex-end; }
+.ss-backdrop .ss-mast-banner { margin-top: 8px; }

@@ -46,6 +46,7 @@ import {
   POLISH_BAND_PLAN,
 } from '../../shared/cellValidation';
 import { COUNTRIES, countryAt } from '../../shared/countries';
+import { splitAddress } from '../../shared/address';
 
 const PROVINCES = [
   'Dolnośląskie', 'Kujawsko-pomorskie', 'Lubelskie', 'Lubuskie', 'Łódzkie', 'Małopolskie',
@@ -211,6 +212,10 @@ interface MiniMapProps {
   activeTowerId: string | null;
   ukeMarker: [number, number] | null;
   onSelectUkeTower: (t: Tower) => void;
+  /** Stations already in the BTMap database: picking one puts the new station on that mast. */
+  dbTowers: Tower[];
+  mastTowerId: string | null;
+  onSelectMast: (t: Tower) => void;
   onPickLocation: (lat: number, lng: number) => void;
   onBoundsChange: (bounds: { minLat: number; maxLat: number; minLng: number; maxLng: number }) => void;
 }
@@ -222,6 +227,9 @@ const SubmissionMiniMap = React.memo(function SubmissionMiniMap({
   activeTowerId,
   ukeMarker,
   onSelectUkeTower,
+  dbTowers,
+  mastTowerId,
+  onSelectMast,
   onPickLocation,
   onBoundsChange,
 }: MiniMapProps) {
@@ -278,6 +286,42 @@ const SubmissionMiniMap = React.memo(function SubmissionMiniMap({
               </CircleMarker>
             );
           })}
+        {dbTowers.map(t => {
+          const isMast = mastTowerId === t.id;
+          const names = t.operators?.map(o => o.name).join(' / ') || 'BTMap';
+          const opCol = operatorColor(t.operators?.[0]?.name || 'Plus');
+          // Database stations: a ring in the operator's colour, so they stand apart from UKE points.
+          return (
+            <CircleMarker
+              key={`db-${t.id}`}
+              center={[t.lat, t.lng]}
+              radius={isMast ? 11 : 9}
+              pathOptions={{ color: isMast ? '#38bdf8' : opCol, weight: isMast ? 4 : 3, fillColor: '#0b1220', fillOpacity: 0.55 }}
+              eventHandlers={{
+                click: e => {
+                  L.DomEvent.stopPropagation(e);
+                  onSelectMast(t);
+                },
+              }}
+            >
+              <Tooltip direction="top" offset={[0, -11]} opacity={0.96}>
+                <div className="ss-uke-tooltip">
+                  <div className="ss-uke-tooltip-header">
+                    <span className="ss-uke-tooltip-badge" style={{ background: opCol }}></span>
+                    <strong>Stacja w bazie: {names} {t.stationId || ''}</strong>
+                  </div>
+                  <div className="ss-uke-tooltip-addr">
+                    {t.address || t.province}
+                    {t.mastType && t.mastType !== 'Nieznany' ? ` · ${t.mastType}` : ''}
+                  </div>
+                  <div className="ss-uke-tooltip-action">
+                    {isMast ? '✓ Stacja stoi na tej wieży' : 'Kliknij, aby postawić stację na tej wieży'}
+                  </div>
+                </div>
+              </Tooltip>
+            </CircleMarker>
+          );
+        })}
         <CircleMarker
           center={center}
           radius={7}
@@ -586,6 +630,12 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
   const [showUkeLocations, setShowUkeLocations] = useState(true);
   const [ukeTowers, setUkeTowers] = useState<Tower[]>([]);
   const [loadingUke, setLoadingUke] = useState(false);
+  const [showDbStations, setShowDbStations] = useState(true);
+  const [dbTowers, setDbTowers] = useState<Tower[]>([]);
+  // A station already in the database whose mast the new station shares (another operator's tower).
+  const [mastTower, setMastTower] = useState<Tower | null>(null);
+  // With the canvas renderer a click on a marker also reaches the map; that click must not undo the pick.
+  const mastPickedAt = useRef(0);
   const [mapBounds, setMapBounds] = useState<{ minLat: number; maxLat: number; minLng: number; maxLng: number } | null>(null);
 
   const initialOperator = useMemo(
@@ -610,11 +660,8 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
   const [lat, setLat] = useState(start[0].toFixed(6));
   const [lng, setLng] = useState(start[1].toFixed(6));
   const [province, setProvince] = useState(sourceTower?.province || 'Mazowieckie');
-  const [city, setCity] = useState(() => (sourceTower?.address ? sourceTower.address.split(',')[0].trim() : ''));
-  const [address, setAddress] = useState(() => {
-    const parts = (sourceTower?.address || '').split(',');
-    return parts.length > 1 ? parts.slice(1).join(',').trim() : '';
-  });
+  const [city, setCity] = useState(() => splitAddress(sourceTower?.address || '').city);
+  const [address, setAddress] = useState(() => splitAddress(sourceTower?.address || '').street);
   const [mastType, setMastType] = useState(sourceTower?.mastType || 'Nieznany');
   const [owner, setOwner] = useState('Nieznany');
   const [mastDescription, setMastDescription] = useState('');
@@ -875,8 +922,56 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
     };
   }, [mapCenter[0], mapCenter[1], mapBounds, showUkeLocations]);
 
+  // Stations already in the BTMap database around the pin, to put the new station on their mast.
+  useEffect(() => {
+    if (!showDbStations) {
+      setDbTowers([]);
+      return;
+    }
+    const center = mapCenter;
+    const minLat = mapBounds ? mapBounds.minLat : center[0] - 0.04;
+    const maxLat = mapBounds ? mapBounds.maxLat : center[0] + 0.04;
+    const minLng = mapBounds ? mapBounds.minLng : center[1] - 0.07;
+    const maxLng = mapBounds ? mapBounds.maxLng : center[1] + 0.07;
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      api<TowerResult>(`/towers?source=BTMAP&minimal=1&minLat=${minLat}&maxLat=${maxLat}&minLng=${minLng}&maxLng=${maxLng}&limit=40`, {
+        signal: abort.signal,
+      })
+        .then(res => setDbTowers((res.items || []).filter(t => t.id !== sourceTower?.id)))
+        .catch(() => {});
+    }, 350);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [mapCenter[0], mapCenter[1], mapBounds, showDbStations, sourceTower?.id]);
+
+  /**
+   * Puts the new station on the mast of a station already in the database: its exact position,
+   * address and structure. The UKE permit, operator and cells stay as they are.
+   */
+  const handleSelectMast = useCallback((tower: Tower) => {
+    mastPickedAt.current = Date.now();
+    setMastTower(tower);
+    setLat(tower.lat.toFixed(6));
+    setLng(tower.lng.toFixed(6));
+    setMapCenter([tower.lat, tower.lng]);
+    if (tower.province) setProvince(tower.province);
+    if (tower.address) {
+      const parts = splitAddress(tower.address);
+      setCity(parts.city);
+      setAddress(parts.street);
+    }
+    if (tower.mastType && tower.mastType !== 'Nieznany') setMastType(tower.mastType);
+    const towerOwner = (tower as Tower & { owner?: string }).owner;
+    if (towerOwner && OWNERS.includes(towerOwner)) setOwner(towerOwner);
+  }, []);
+
   const handleSelectUkeTower = useCallback((tower: Tower) => {
     setActiveSourceTower(tower);
+    // The permit's own coordinates replace those of a mast picked before.
+    setMastTower(null);
     const newLat = tower.lat.toFixed(6);
     const newLng = tower.lng.toFixed(6);
     setLat(newLat);
@@ -885,9 +980,9 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
     if (tower.stationId) setStationId(tower.stationId);
     if (tower.province) setProvince(tower.province);
     if (tower.address) {
-      const parts = tower.address.split(',');
-      setCity(parts[0].trim());
-      setAddress(parts.length > 1 ? parts.slice(1).join(',').trim() : '');
+      const parts = splitAddress(tower.address);
+      setCity(parts.city);
+      setAddress(parts.street);
     }
     if (tower.mastType) setMastType(tower.mastType);
     if (tower.notes) setNotes(tower.notes);
@@ -904,8 +999,11 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
   };
 
   const pickLocation = (a: number, b: number) => {
+    if (Date.now() - mastPickedAt.current < 400) return;
     setLat(a.toFixed(6));
     setLng(b.toFixed(6));
+    // A pin moved by hand is no longer on the picked mast.
+    setMastTower(null);
   };
 
   const autoAddress = async () => {
@@ -1550,10 +1648,16 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                   <span className="ss-card-title">
                     <MapPin size={15} /> Położenie i obiekt
                   </span>
-                  <label className="ss-check-label">
-                    <input type="checkbox" className="ss-check" checked={showUkeLocations} onChange={e => setShowUkeLocations(e.target.checked)} />
-                    Punkty z wykazu UKE {loadingUke ? '(szukam…)' : ukeTowers.length > 0 ? `(${ukeTowers.length})` : ''}
-                  </label>
+                  <div className="ss-map-layers">
+                    <label className="ss-check-label">
+                      <input type="checkbox" className="ss-check" checked={showUkeLocations} onChange={e => setShowUkeLocations(e.target.checked)} />
+                      Punkty z wykazu UKE {loadingUke ? '(szukam…)' : ukeTowers.length > 0 ? `(${ukeTowers.length})` : ''}
+                    </label>
+                    <label className="ss-check-label" title="Stacje innych operatorów już dodane do bazy BTMap: kliknij jedną, aby postawić nową stację na tej samej wieży">
+                      <input type="checkbox" className="ss-check" checked={showDbStations} onChange={e => setShowDbStations(e.target.checked)} />
+                      Stacje w bazie {dbTowers.length > 0 ? `(${dbTowers.length})` : ''}
+                    </label>
+                  </div>
                 </div>
                 <SubmissionMiniMap
                   center={mapCenter}
@@ -1562,10 +1666,27 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                   activeTowerId={activeSourceTower?.id || null}
                   ukeMarker={ukeMarker}
                   onSelectUkeTower={handleSelectUkeTower}
+                  dbTowers={dbTowers}
+                  mastTowerId={mastTower?.id || null}
+                  onSelectMast={handleSelectMast}
                   onPickLocation={pickLocation}
                   onBoundsChange={setMapBounds}
                 />
 
+                {mastTower && (
+                  <div className="ss-uke-selected-banner ss-mast-banner">
+                    <div className="ss-uke-selected-info">
+                      <RadioTower size={16} className="ss-uke-selected-icon" />
+                      <div>
+                        <strong>Na wieży stacji: {mastTower.operators?.map(o => o.name).join(' / ')} {mastTower.stationId || ''}</strong>
+                        <span>Położenie, adres i konstrukcja przejęte z tej stacji</span>
+                      </div>
+                    </div>
+                    <button type="button" className="ss-btn-subtle" onClick={() => setMastTower(null)} title="Odłącz tę wieżę (dane zostają)">
+                      Odłącz
+                    </button>
+                  </div>
+                )}
                 {activeSourceTower && (
                   <div className="ss-uke-selected-banner">
                     <div className="ss-uke-selected-info">
