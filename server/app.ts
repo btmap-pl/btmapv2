@@ -26,6 +26,7 @@ import {addCoverage,coverageMeta,coverageVersion,coverageTile,createTileCache,en
 import {cleanNodeLinkRequest, resolveNodeLink, saveNodeLink, withNodeLinks, getNearestTowers} from './nodeLinks.ts';
 import { countryAt } from '../shared/countries.ts';
 import { stampCells } from '../shared/cellStamps.ts';
+import { ensureGoogleSchema, googleAccount, googleKeys as defaultGoogleKeys, verifyGoogleIdToken, type GoogleKeyProvider } from './googleAuth.ts';
 
 type User = { id: string; email: string; nick: string; role: string; points: number; level: number };
 const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level });
@@ -50,7 +51,11 @@ const cellNumber = (value: unknown) => value === null || value === undefined || 
 export function createApp(
   db: DatabaseSync,
   si2pem?: ReturnType<typeof createSi2pemSync>,
-  { trustProxy = process.env.TRUST_PROXY }: { trustProxy?: string } = {},
+  {
+    trustProxy = process.env.TRUST_PROXY,
+    googleClientId = process.env.GOOGLE_CLIENT_ID || '',
+    googleKeys = defaultGoogleKeys,
+  }: { trustProxy?: string; googleClientId?: string; googleKeys?: GoogleKeyProvider } = {},
 ) {
   const app = express();
   // Behind a reverse proxy req.ip is the proxy itself, so every visitor would share one rate-limit bucket.
@@ -126,6 +131,18 @@ export function createApp(
     const user=db.prepare('SELECT * FROM users WHERE (email=? OR nick=?) COLLATE NOCASE').get(ident,ident) as Record<string,unknown> | undefined;
     if(!user?.password || !await bcrypt.compare(text(req.body.password,128),String(user.password))) return res.status(401).json({error:'Nieprawidłowy login, e-mail lub hasło.'});
     setSession(res,String(user.id)); res.json(publicUser(user));
+  });
+  // Sign-in with Google (Google Identity Services); off until GOOGLE_CLIENT_ID is set.
+  ensureGoogleSchema(db);
+  app.get('/api/auth/config',(_req,res)=>{ res.json({googleClientId:googleClientId||null}); });
+  app.post('/api/auth/google',rateLimit,async(req,res)=>{
+    if(!googleClientId) return res.status(404).json({error:'Logowanie przez Google nie jest włączone.'});
+    let claims;
+    try{ claims=await verifyGoogleIdToken(text(req.body.credential,4096),googleClientId,googleKeys); }
+    catch(e){ return res.status(401).json({error:(e as Error).message}); }
+    const account=googleAccount(db,claims);
+    if(account.created) log(String((db.prepare('SELECT nick FROM users WHERE id=?').get(account.id) as {nick:string}).nick),'REGISTER_GOOGLE',account.id);
+    setSession(res,account.id); res.status(account.created?201:200).json(publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(account.id)!));
   });
   app.post('/api/auth/logout',(req,res)=>{ db.prepare('DELETE FROM sessions WHERE token=?').run(digest(sessionToken(req))); res.clearCookie('btmap_session',{path:'/'}); res.json({ok:true}); });
   let cachedStats: { at:number; data:unknown } | null=null;

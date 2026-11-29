@@ -204,3 +204,9 @@
     .details-top { padding:12px 18px 0; }.details-title { padding:12px 20px 8px; }.details-title h2 { font-size:20px; }.details-title>p { font-size:11px; }.details-actions { margin:0 20px 13px; }.details-body { padding:19px 20px; }.bands-table-row { padding:11px 10px; }.detail-tabs button { font-size:12px; }
   }
 }
+
+/* Sign in with Google: Google's own button, then a divider above the password form. */
+.google-signin { display:flex; flex-direction:column; gap:14px; margin-bottom:17px; }
+.google-signin-button { min-height:44px; display:flex; justify-content:center; }
+.auth-divider { display:flex; align-items:center; gap:12px; color:var(--muted); font-size:11px; }
+.auth-divider::before,.auth-divider::after { content:''; flex:1; height:1px; background:var(--line); }

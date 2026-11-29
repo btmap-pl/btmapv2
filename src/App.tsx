@@ -290,7 +290,7 @@ export default function App(){
   const openCreateStation=(tower:Tower|null)=>{
     setCreateStationTower(tower||'blank');
   };
-  const handleAuth=async(mode:'login'|'register',data:unknown)=>{
+  const handleAuth=async(mode:'login'|'register'|'google',data:unknown)=>{
     const u=await authenticate(mode,data);
     if(editTower){
       setCreateStationTower(editTower);

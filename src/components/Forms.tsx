@@ -1,12 +1,13 @@
 import {useEffect,useState} from 'react';
 import {ArrowRight,CheckCircle2,LogOut,Radio,Send,ShieldCheck} from 'lucide-react';
 import Modal from './Modal';
+import GoogleSignIn from './GoogleSignIn';
 import type {Submission,Tower,User} from '../types';
 import {api,formatDate,post} from '../lib/api';
 import {useI18n} from '../lib/i18n';
 
-export function AuthDialog({onClose,authenticate}:{onClose:()=>void;authenticate:(mode:'login'|'register',data:unknown)=>Promise<User>}){
-  const {t} = useI18n();
+export function AuthDialog({onClose,authenticate}:{onClose:()=>void;authenticate:(mode:'login'|'register'|'google',data:unknown)=>Promise<User>}){
+  const {t,lang} = useI18n();
   const [mode,setMode]=useState<'login'|'register'>('login'),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const submit=async(e:React.FormEvent<HTMLFormElement>)=>{
     e.preventDefault();
@@ -23,8 +24,23 @@ export function AuthDialog({onClose,authenticate}:{onClose:()=>void;authenticate
     }
   };
 
+  const google=async(credential:string)=>{
+    setBusy(true);
+    setError('');
+    try{
+      await authenticate('google',{credential});
+      onClose();
+    }catch(e){
+      setError((e as Error).message);
+    }finally{
+      setBusy(false);
+    }
+  };
+  const theme=document.documentElement.dataset.theme==='light'?'light':'dark';
+
   return <Modal title={mode==='login' ? t.authWelcomeBack : t.authJoinBtmap} onClose={onClose}>
     <p className="modal-intro">{mode==='login' ? t.authIntroLogin : t.authIntroRegister}</p>
+    <GoogleSignIn onCredential={google} lang={lang} theme={theme}/>
     <form className="form-stack" onSubmit={submit}>
       {mode==='register'&&<label className="field">{t.authUsername}<input name="nick" autoComplete="nickname" minLength={2} maxLength={40} required/></label>}
       <label className="field">

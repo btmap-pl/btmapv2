@@ -194,6 +194,7 @@ Frontend (nginx) działa pod `http://127.0.0.1:8080`, a API w osobnym kontenerze
 * `PUBLIC_HOST` — publiczna nazwa hosta (bez `https://`), z której przyjmowane są żądania zapisu.
 * `TRUST_PROXY` — liczba serwerów proxy przed API. `docker-compose.yml` ustawia `1` dla wbudowanego nginx. Jeśli przed nim stoi jeszcze np. Cloudflare, ustaw `2`, inaczej limit prób logowania będzie wspólny dla wszystkich.
 * `VITE_GOOGLE_MAPS_API_KEY` — opcjonalny klucz do podkładu Google Satellite.
+* `GOOGLE_CLIENT_ID` — opcjonalny identyfikator klienta OAuth (typ „Aplikacja internetowa” w Google Cloud Console) do logowania przez Google. W „Autoryzowanych źródłach JavaScript” dodaj adres strony, np. `https://btmap.pl`. Sekret klienta nie jest potrzebny. Bez tej zmiennej przycisk Google się nie pokazuje.
 
 ---
 
@@ -286,7 +287,7 @@ Create an administrator account (for moderation) from the command line, with a p
 node --experimental-strip-types scripts/create-admin.mjs admin@example.com
 ```
 
-**Docker:** `docker compose up -d --build` serves the frontend (nginx) at `http://127.0.0.1:8080`, with the API in its own container and the database in `./data`. Environment variables are documented in [`.env.example`](.env.example) — most importantly `PUBLIC_HOST`, `TRUST_PROXY` (number of proxies in front of the API; `docker-compose.yml` sets `1` for the bundled nginx) and the optional `VITE_GOOGLE_MAPS_API_KEY`.
+**Docker:** `docker compose up -d --build` serves the frontend (nginx) at `http://127.0.0.1:8080`, with the API in its own container and the database in `./data`. Environment variables are documented in [`.env.example`](.env.example) — most importantly `PUBLIC_HOST`, `TRUST_PROXY` (number of proxies in front of the API; `docker-compose.yml` sets `1` for the bundled nginx) the optional `VITE_GOOGLE_MAPS_API_KEY`, and the optional `GOOGLE_CLIENT_ID` (OAuth web client ID) that turns on sign-in with Google.
 
 ---
 
