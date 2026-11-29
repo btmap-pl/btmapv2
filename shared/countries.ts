@@ -41,9 +41,9 @@ export const ROMANIAN_OPERATORS: CountryOperator[] = [
 
 export const UKRAINIAN_OPERATORS: CountryOperator[] = [
   { name: 'Kyivstar', color: '#00a3e0', mnc: [3] },
-  { name: 'Vodafone UA', color: '#e60000', mnc: [1] },
+  // 3Mob (MNC 07) is a virtual operator on Vodafone's network, so its cells are Vodafone's.
+  { name: 'Vodafone UA', color: '#e60000', mnc: [1, 7] },
   { name: 'lifecell', color: '#f5b800', mnc: [6] },
-  { name: '3Mob', color: '#7b4fa0', mnc: [7] },
 ];
 
 /** Polish networks by MNC (MCC 260); shared-network codes count for the operators that broadcast them. */

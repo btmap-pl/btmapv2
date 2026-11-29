@@ -51,7 +51,7 @@ const UKRAINIAN_MNC_OPERATORS: Record<string, string> = {
   '01': 'Vodafone UA',
   '03': 'Kyivstar',
   '06': 'lifecell',
-  '07': '3Mob',
+  '07': 'Vodafone UA', // 3Mob: virtual operator on Vodafone
 };
 
 /** UKE band label of a downlink frequency (Polish allocations). C-band is listed as 3500 or 3600 MHz. */

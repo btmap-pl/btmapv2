@@ -111,9 +111,10 @@ test('ukraine is told apart from its neighbours and takes coverage', () => {
   assert.equal(countryAt(46.48, 30.73)?.code, 'UA'); // Odesa
   const db = openDatabase(':memory:'); ensureCoverageSchema(db);
   const kyiv = { lat: 50.45, lng: 30.52, mcc: '255', tech: 'LTE', band: '1800', rsrp: -95 };
-  assert.equal(addCoverage(db, { samples: [{ ...kyiv, mnc: '03' }, { ...kyiv, mnc: '06' }, { ...kyiv, mnc: '99' }, { ...kyiv, mnc: '03', lat: 60 }] }), 2);
+  // 3Mob (07) is counted as Vodafone UA, whose network it uses.
+  assert.equal(addCoverage(db, { samples: [{ ...kyiv, mnc: '03' }, { ...kyiv, mnc: '06' }, { ...kyiv, mnc: '07' }, { ...kyiv, mnc: '99' }, { ...kyiv, mnc: '03', lat: 60 }] }), 3);
   const stats = coverageStats(db, 'UA');
-  assert.deepEqual(stats.operators.map(o => o.operator), ['Kyivstar', 'lifecell']);
+  assert.deepEqual(stats.operators.map(o => o.operator), ['Kyivstar', 'Vodafone UA', 'lifecell']);
   assert.equal(coverageStats(db, 'PL').measured.cells, 0);
   db.close();
 });
