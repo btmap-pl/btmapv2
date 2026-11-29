@@ -46,6 +46,14 @@ const ROMANIAN_MNC_OPERATORS: Record<string, string> = {
   '10': 'Orange RO',
 };
 
+/** Ukrainian MNCs (MCC 255); stations there come from the community. */
+const UKRAINIAN_MNC_OPERATORS: Record<string, string> = {
+  '01': 'Vodafone UA',
+  '03': 'Kyivstar',
+  '06': 'lifecell',
+  '07': '3Mob',
+};
+
 /** UKE band label of a downlink frequency (Polish allocations). C-band is listed as 3500 or 3600 MHz. */
 const DOWNLINK_BANDS: Array<{ min: number; max: number; bands: string[] }> = [
   { min: 758, max: 788, bands: ['700'] },
@@ -151,7 +159,7 @@ export function parseCellSearch(input: string | null | undefined): ParsedCellId 
   // The prefix is only taken when an identifier of 4+ digits follows, so "26006" or "26006:35" stay node IDs.
   const plmnMatch = raw.match(/^(?:plmn\s*[:=]?\s*)?(260|226)[\s-]?(\d\d)[\s\/:,;-]+(?=\D*\d{4})/i);
   const mnc = plmnMatch ? plmnMatch[2] : undefined;
-  const mncOperators = plmnMatch?.[1] === '226' ? ROMANIAN_MNC_OPERATORS : POLISH_MNC_OPERATORS;
+  const mncOperators = plmnMatch?.[1] === '226' ? ROMANIAN_MNC_OPERATORS : plmnMatch?.[1] === '255' ? UKRAINIAN_MNC_OPERATORS : POLISH_MNC_OPERATORS;
   const body = plmnMatch ? raw.slice(plmnMatch[0].length) : raw;
 
   const tokens = body.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);

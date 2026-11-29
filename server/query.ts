@@ -1,12 +1,12 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { MAP_STATION_LIMIT } from '../shared/mapLimits.ts';
-import { ROMANIAN_OPERATORS } from '../shared/countries.ts';
+import { COMMUNITY_OPERATORS } from '../shared/countries.ts';
 import { withAzimuths } from './azimuths.ts';
 import { parseCellSearch, type ParsedCellId } from '../shared/cellSearch.ts';
 import { isNewBand, newEntryWindow, type NewEntryWindow } from '../shared/newEntries.ts';
 
 // Named operators of every country; "Inne" means none of them.
-const majorOperators = ['Orange', 'T-Mobile', 'Play', 'Plus', 'PKP PLK', ...ROMANIAN_OPERATORS.map(op => op.name)];
+const majorOperators = ['Orange', 'T-Mobile', 'Play', 'Plus', 'PKP PLK', ...COMMUNITY_OPERATORS.map(op => op.name)];
 
 /**
  * Which stations belong to the UKE registry view: those imported from the registry, and community

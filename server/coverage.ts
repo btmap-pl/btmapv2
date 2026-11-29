@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { deflateSync } from 'node:zlib';
+import { COUNTRIES, countryByMcc, networksOf, operatorByMnc, type Country, type CountryCode } from '../shared/countries.ts';
 
 /**
  * Crowdsourced coverage: the mobile app sends anonymous measurements (position, network, band,
@@ -12,15 +13,15 @@ import { deflateSync } from 'node:zlib';
 export const GRID_LAT = 0.001;
 export const GRID_LNG = 0.0016;
 
-/** Polish networks by MNC; shared-network codes count for the operators that broadcast them. */
-const OPERATORS_BY_MNC: Record<string, string> = { '01': 'Plus', '02': 'T-Mobile', '03': 'Orange', '06': 'Play' };
-export const COVERAGE_OPERATORS = ['Plus', 'T-Mobile', 'Orange', 'Play'] as const;
-const OPERATOR_COLORS: Record<string, [number, number, number]> = {
-  Plus: [19, 160, 76],
-  'T-Mobile': [226, 0, 116],
-  Orange: [255, 121, 0],
-  Play: [140, 110, 200],
-};
+/** Networks with a coverage layer, per country, with their map colours. */
+const COVERAGE_COUNTRIES: Country[] = [COUNTRIES.PL, COUNTRIES.RO, COUNTRIES.UA];
+const COVERAGE_COLORS: Record<string, string> = { Plus: '#13a04c', 'T-Mobile': '#e20074', Orange: '#ff7900', Play: '#8c6ec8' };
+export const COVERAGE_NETWORKS: Array<{ operator: string; country: CountryCode; color: string }> = COVERAGE_COUNTRIES.flatMap(c =>
+  networksOf(c).map(op => ({ operator: op.name, country: c.code, color: COVERAGE_COLORS[op.name] ?? op.color })),
+);
+export const COVERAGE_OPERATORS = COVERAGE_NETWORKS.map(n => n.operator);
+const hexRgb = (hex: string): [number, number, number] => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+const OPERATOR_COLORS: Record<string, [number, number, number]> = Object.fromEntries(COVERAGE_NETWORKS.map(n => [n.operator, hexRgb(n.color)]));
 const TECHS = new Set(['LTE', '5G', 'UMTS', 'GSM']);
 const BANDS = new Set(['700', '800', '900', '1500', '1800', '2100', '2300', '2600', '3500', '3600', '3700']);
 
@@ -54,11 +55,15 @@ export function addCoverage(db: DatabaseSync, body: unknown): number {
     for (const raw of list) {
       const s = raw as Partial<CoverageSample>;
       const lat = Number(s.lat), lng = Number(s.lng), rsrp = Math.round(Number(s.rsrp));
-      // Poland and its border area only; RSRP / RSCP / RSSI in a physically possible range.
-      if (!(lat >= 48.5 && lat <= 55.2 && lng >= 13.8 && lng <= 24.5)) continue;
+      // A covered country's network, measured in or near that country (roaming phones report the
+      // visited network); RSRP / RSCP / RSSI in a physically possible range.
+      const country = countryByMcc(Number(s.mcc));
+      if (!country || !COVERAGE_COUNTRIES.includes(country)) continue;
+      const b = country.bounds;
+      if (!(lat >= b.south - 0.5 && lat <= b.north + 0.5 && lng >= b.west - 0.5 && lng <= b.east + 0.5)) continue;
       if (!(rsrp >= -150 && rsrp <= -30)) continue;
-      if (String(s.mcc) !== '260') continue;
-      const operator = OPERATORS_BY_MNC[String(s.mnc).padStart(2, '0')];
+      const operator = operatorByMnc(country, Number(s.mnc));
+      if (!COVERAGE_OPERATORS.includes(operator)) continue;
       const tech = String(s.tech).toUpperCase() === 'NR' ? '5G' : String(s.tech).toUpperCase();
       const band = String(s.band);
       if (!operator || !TECHS.has(tech) || !BANDS.has(band)) continue;
@@ -83,7 +88,7 @@ export function coverageVersion(db: DatabaseSync): string {
 export function coverageMeta(db: DatabaseSync) {
   const rows = db.prepare('SELECT operator, tech, band, COUNT(*) AS cells FROM coverage GROUP BY operator, tech, band ORDER BY operator, tech, CAST(band AS INTEGER)').all() as Array<{ operator: string; tech: string; band: string; cells: number }>;
   const version = coverageVersion(db);
-  return { version, operators: COVERAGE_OPERATORS, layers: rows };
+  return { version, operators: COVERAGE_OPERATORS, networks: COVERAGE_NETWORKS, layers: rows };
 }
 
 // ---- Statistics ----------------------------------------------------------------------------
@@ -115,6 +120,7 @@ export interface CoverageStatsOperator extends CoverageStatsShare {
 }
 export interface CoverageStats {
   version: string;
+  country: CountryCode;
   /** Every square where any network was measured: the base for the operators' percentages. */
   measured: { cells: number; km2: number; samples: number };
   operators: CoverageStatsOperator[];
@@ -127,11 +133,14 @@ const statsCache = new Map<string, CoverageStats>();
  * actually measured (any network), so they compare operators on the same ground; they are not
  * a share of the country.
  */
-export function coverageStats(db: DatabaseSync): CoverageStats {
+export function coverageStats(db: DatabaseSync, rawCountry: string = 'PL'): CoverageStats {
+  const country: CountryCode = rawCountry === 'RO' || rawCountry === 'UA' ? rawCountry : 'PL';
   const version = coverageVersion(db);
-  const cached = statsCache.get(version);
+  const cacheKey = `${country}:${version}`;
+  const cached = statsCache.get(cacheKey);
   if (cached) return cached;
-  const rows = db.prepare('SELECT operator, tech, band, gy, gx, samples, rsrp_sum FROM coverage').all() as Array<{
+  const names = COVERAGE_NETWORKS.filter(n => n.country === country).map(n => n.operator);
+  const rows = (db.prepare(`SELECT operator, tech, band, gy, gx, samples, rsrp_sum FROM coverage WHERE operator IN (${names.map(() => '?').join(',')})`).all(...names)) as Array<{
     operator: string; tech: string; band: string; gy: number; gx: number; samples: number; rsrp_sum: number;
   }>;
   const measured = new Map<string, number>(); // square → km²
@@ -169,7 +178,7 @@ export function coverageStats(db: DatabaseSync): CoverageStats {
   const round = (v: number, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
   const pct = (part: number, whole: number) => (whole > 0 ? round((part / whole) * 100) : 0);
   const techOrder = ['5G', 'LTE', 'UMTS', 'GSM'];
-  const operators: CoverageStatsOperator[] = COVERAGE_OPERATORS.filter(name => ops.has(name)).map(name => {
+  const operators: CoverageStatsOperator[] = names.filter(name => ops.has(name)).map(name => {
     const op = ops.get(name)!;
     const squares = [...op.squares.values()];
     const km2 = squares.reduce((a, s) => a + s.km2, 0);
@@ -189,9 +198,9 @@ export function coverageStats(db: DatabaseSync): CoverageStats {
         .sort((a, b) => b.percent - a.percent || techOrder.indexOf(a.tech) - techOrder.indexOf(b.tech)),
     };
   });
-  const result: CoverageStats = { version, measured: { cells: measured.size, km2: round(measuredKm2, 2), samples }, operators };
-  statsCache.clear();
-  statsCache.set(version, result);
+  const result: CoverageStats = { version, country, measured: { cells: measured.size, km2: round(measuredKm2, 2), samples }, operators };
+  if (statsCache.size > 6) statsCache.clear();
+  statsCache.set(cacheKey, result);
   return result;
 }
 
@@ -238,7 +247,7 @@ export interface CoverageFilter { operator: string; tech?: string; band?: string
  * operators' own maps. Measurement counts are kept server-side only.
  */
 export function coverageTile(db: DatabaseSync, z: number, x: number, y: number, f: CoverageFilter): Buffer {
-  if (!COVERAGE_OPERATORS.includes(f.operator as never)) throw new Error('Nieznany operator.');
+  if (!COVERAGE_OPERATORS.includes(f.operator)) throw new Error('Nieznany operator.');
   if (z < 5 || z > 18) return EMPTY_TILE;
   const north = yToLat(y * TILE, z), south = yToLat((y + 1) * TILE, z);
   const west = xToLng(x * TILE, z), east = xToLng((x + 1) * TILE, z);

@@ -4,7 +4,7 @@ import {api} from '../lib/api';
 
 /** Operator and band of the crowdsourced coverage layer. */
 export interface CoverageSelection { operator: string; tech?: string; band?: string }
-interface CoverageMeta { version: string; operators: string[]; layers: Array<{ operator: string; tech: string; band: string; cells: number }> }
+interface CoverageMeta { version: string; operators: string[]; networks?: Array<{ operator: string; country: string; color: string }>; layers: Array<{ operator: string; tech: string; band: string; cells: number }> }
 
 const COLORS: Record<string,string> = { Plus:'#13a04c', 'T-Mobile':'#e20074', Orange:'#ff7900', Play:'#8c6ec8' };
 
@@ -20,7 +20,7 @@ export function coverageTileUrl(sel: CoverageSelection, version: string) {
  * Picker shown while the coverage layer is on: operator chips and a band list built from the
  * bands that actually have measurements for that operator.
  */
-export default function CoverageControl({value,onChange,onVersion}:{value:CoverageSelection;onChange:(next:CoverageSelection)=>void;onVersion:(v:string)=>void}){
+export default function CoverageControl({country='PL',value,onChange,onVersion}:{country?:string;value:CoverageSelection;onChange:(next:CoverageSelection)=>void;onVersion:(v:string)=>void}){
   const [meta,setMeta]=useState<CoverageMeta|null>(null);
   const [error,setError]=useState('');
   useEffect(()=>{
@@ -32,6 +32,9 @@ export default function CoverageControl({value,onChange,onVersion}:{value:Covera
     return()=>{alive=false;clearInterval(timer);};
   },[onVersion]);
 
+  // Only the networks of the country in view; switching country picks its first network.
+  const networks=useMemo(()=>meta?.networks?.filter(n=>n.country===country)??(country==='PL'?Object.keys(COLORS).map(op=>({operator:op,country,color:COLORS[op]})):[]),[meta,country]);
+  useEffect(()=>{if(networks.length&&!networks.some(n=>n.operator===value.operator))onChange({operator:networks[0].operator});},[networks,value.operator,onChange]);
   const layers=useMemo(()=>(meta?.layers||[]).filter(l=>l.operator===value.operator),[meta,value.operator]);
   const cells=layers.reduce((sum,l)=>sum+l.cells,0);
   const bandKey=value.tech&&value.band?`${value.tech}|${value.band}`:'';
@@ -40,8 +43,8 @@ export default function CoverageControl({value,onChange,onVersion}:{value:Covera
     <div className="coverage-head"><Signal size={13} aria-hidden="true"/><strong>Zasięg od użytkowników</strong>
       <span>{error?error:meta?`${new Intl.NumberFormat('pl-PL').format(cells)} kwadratów ~100 m`:'Wczytywanie…'}</span></div>
     <div className="coverage-operators">
-      {(meta?.operators||Object.keys(COLORS)).map(op=>
-        <button key={op} type="button" className={op===value.operator?'selected':''} style={{['--op' as string]:COLORS[op]}}
+      {networks.map(({operator:op,color})=>
+        <button key={op} type="button" className={op===value.operator?'selected':''} style={{['--op' as string]:color}}
           onClick={()=>onChange({operator:op})} aria-pressed={op===value.operator}><i/>{op}</button>)}
     </div>
     <select value={bandKey} aria-label="Pasmo" onChange={e=>{

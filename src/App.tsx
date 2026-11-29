@@ -70,6 +70,7 @@ export default function App(){
     {id:'radiolines' as const,label:lang==='pl'?'Radiolinie UKE':'UKE Microwave Links'},
     {id:'btmap' as const,label:lang==='pl'?'Wewnętrzna baza':'Internal Database'},
     {id:'romania' as const,label:lang==='pl'?'Rumunia':'Romania'},
+    {id:'ukraine' as const,label:lang==='pl'?'Ukraina':'Ukraine'},
     {id:'coverage' as const,label:lang==='pl'?'Zasięg (pomiary)':'Coverage (measured)'},
     {id:'growth' as const,label:lang==='pl'?'Nowe stacje i pasma':'New Sites & Bands'},
     {id:'quality' as const,label:lang==='pl'?'Jakość danych':'Data Quality'},
@@ -491,7 +492,7 @@ export default function App(){
           {error&&<div className="map-error" role="alert">{error}<button onClick={()=>setRefresh(r=>r+1)}>{t.retry}</button></div>}
           {((showPem || showAzimuths || showRadiolines || showCoverage) && !panel && !selected) && (
             <div className="map-status-stack">
-              {showCoverage && <CoverageControl value={coverage} onChange={setCoverage} onVersion={setCoverageVersion}/>}
+              {showCoverage && <CoverageControl country={country.code} value={coverage} onChange={setCoverage} onVersion={setCoverageVersion}/>}
               {showAzimuths && <div className="azimuth-map-status" role="status"><Compass size={13} aria-hidden="true"/><span>{bounds&&bounds.zoom<14?t.azimuthsZoomHint:t.azimuthsActive}</span></div>}
               {showRadiolines && (
                 <div className="radioline-map-status" role="status">
@@ -554,7 +555,7 @@ export default function App(){
             <button className="map-tool fullscreen-tool" aria-label={t.fullscreen} title={t.fullscreen} onClick={()=>void fullscreen()}><Maximize size={19}/></button>
           </div>
           <BasemapPicker value={basemap} onChange={setBasemap}/>
-          <div className="map-legend" aria-label={t.legendOperators}>{OPERATORS.slice(0,4).map(op=><button key={op.name} aria-label={`${t.filterOperatorPrefix} ${op.name}`} aria-pressed={filters.operators.includes(op.name)} onClick={()=>changeFilters({...filters,operators:filters.operators.length===1&&filters.operators[0]===op.name?[]:[op.name]})}><i style={{background:op.color}}/>{op.name}</button>)}</div>
+          <div className="map-legend" aria-label={t.legendOperators}>{(country.code==='PL'?OPERATORS.slice(0,4):country.operators.filter(op=>op.mnc?.length)).map(op=><button key={op.name} aria-label={`${t.filterOperatorPrefix} ${op.name}`} aria-pressed={filters.operators.includes(op.name)} onClick={()=>changeFilters({...filters,operators:filters.operators.length===1&&filters.operators[0]===op.name?[]:[op.name]})}><i style={{background:op.color}}/>{op.name}</button>)}</div>
           {panel==='filters'&&filterPanel}
           {panel==='stations'&&<aside className="floating-panel stations-drawer" aria-label={t.stationsInArea}><div className="floating-panel-heading"><div><h2>{t.stationsInArea}</h2><p>{t.databaseViewTitle} · {formatNumber(Math.min(result.total, 1000))} {t.locationsCount}</p></div><button className="icon-button" aria-label={t.close} onClick={()=>setPanel(null)}><X size={19}/></button></div><div className="panel-scroll"><TowerList items={result.items.slice(0, 1000)} total={Math.min(result.total, 1000)} loading={loading} error={error} selected={selected?.id} onSelect={selectTower} onRetry={()=>setRefresh(r=>r+1)} hasMore={result.hasMore}/></div></aside>}
           {selected&&<DetailsPanel key={selected.id} tower={selected} nodeLinkSuggestion={nodeLinkSuggestion} onClose={closeTower} onNotice={setNotice} onOpenCreateStation={openCreateStation} onOpenTerrainProfile={openTerrainProfile} onOpenAreaEvaluation={openAreaEvaluation} user={user} onRequireAuth={()=>setDialog('auth')} onSelectTower={(id) => api<Tower>(`/towers/${encodeURIComponent(id)}`).then(selectTower).catch(e => setNotice((e as Error).message))} onSelectSector={(azimuth, sectorNum) => {

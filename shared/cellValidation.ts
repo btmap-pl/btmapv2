@@ -1,5 +1,5 @@
 import { operatorName } from './operators.ts';
-import { countryAt, ROMANIAN_OPERATORS, type Country } from './countries.ts';
+import { countryAt, ROMANIAN_OPERATORS, UKRAINIAN_OPERATORS, type Country, type CountryOperator } from './countries.ts';
 
 export type RatTech = '5G' | 'LTE' | 'UMTS' | 'GSM';
 
@@ -318,19 +318,24 @@ const FULL_RANGES: Record<string, { min: number; max: number }> = {
  * Romania uses the same harmonised EU bands. ANCOM publishes no per-operator channel split, so a cell
  * only has to be inside its band.
  */
-export const ROMANIAN_BAND_PLAN: BandAllocation[] = POLISH_BAND_PLAN.map(b => ({
+const communityBandPlan = (operators: CountryOperator[]): BandAllocation[] => POLISH_BAND_PLAN.map(b => ({
   ...b,
   label: b.bandCode === 'n38' ? '2600 TDD (n41)' : b.label.replace(' DSS', ''),
-  operatorRanges: Object.fromEntries(ROMANIAN_OPERATORS.map(op => [op.name, FULL_RANGES[b.bandCode] ?? { min: 0, max: Number.MAX_SAFE_INTEGER }])),
+  operatorRanges: Object.fromEntries(operators.map(op => [op.name, FULL_RANGES[b.bandCode] ?? { min: 0, max: Number.MAX_SAFE_INTEGER }])),
   notes: undefined,
 }));
+export const ROMANIAN_BAND_PLAN: BandAllocation[] = communityBandPlan(ROMANIAN_OPERATORS);
+/** Ukraine also uses the harmonised bands (900/1800/2100/2600); UCRF's assignments are not public. */
+export const UKRAINIAN_BAND_PLAN: BandAllocation[] = communityBandPlan(UKRAINIAN_OPERATORS);
 
 const isRomanianOperator = (name: string) => ROMANIAN_OPERATORS.some(op => op.name === name);
+const isUkrainianOperator = (name: string) => UKRAINIAN_OPERATORS.some(op => op.name === name);
 
 /** Band plan of the country an operator (or a place) belongs to. */
 export function bandPlanFor(operatorInput: string, country?: Country | null): BandAllocation[] {
-  if (country) return country.code === 'RO' ? ROMANIAN_BAND_PLAN : POLISH_BAND_PLAN;
-  return isRomanianOperator(operatorName(operatorInput)) ? ROMANIAN_BAND_PLAN : POLISH_BAND_PLAN;
+  if (country) return country.code === 'RO' ? ROMANIAN_BAND_PLAN : country.code === 'UA' ? UKRAINIAN_BAND_PLAN : POLISH_BAND_PLAN;
+  const name = operatorName(operatorInput);
+  return isRomanianOperator(name) ? ROMANIAN_BAND_PLAN : isUkrainianOperator(name) ? UKRAINIAN_BAND_PLAN : POLISH_BAND_PLAN;
 }
 
 export function findBandAllocation(tech: string, bandStr: string, plan: BandAllocation[] = POLISH_BAND_PLAN): BandAllocation | undefined {
@@ -409,7 +414,7 @@ export function validateCell(cell: CellInput, rawOperator: string, country?: Cou
   const errors: Record<string, string> = {};
   const op = operatorName(rawOperator);
   const plan = bandPlanFor(rawOperator, country);
-  const where = plan === ROMANIAN_BAND_PLAN ? 'w Rumunii' : 'w Polsce';
+  const where = plan === ROMANIAN_BAND_PLAN ? 'w Rumunii' : plan === UKRAINIAN_BAND_PLAN ? 'na Ukrainie' : 'w Polsce';
   const tech = (cell.tech?.toUpperCase() === 'NR' ? '5G' : cell.tech) as RatTech;
 
   if (!tech || !['5G', 'LTE', 'UMTS', 'GSM'].includes(tech)) {

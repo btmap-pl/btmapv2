@@ -149,7 +149,7 @@ export interface StatsDataQuality {
 
 export interface TelecomStats {
   source: 'ALL' | 'BTMAP' | 'UKE';
-  country: 'PL' | 'RO';
+  country: 'PL' | 'RO' | 'UA';
   summary: {
     totalTowers: number;
     totalPermits: number;
@@ -662,8 +662,8 @@ function buildGrowthTimeline(db: DatabaseSync, source: GrowthSource): StatsTimel
 
 export function getTelecomStats(db: DatabaseSync, rawSource?: string, rawCountry?: string): TelecomStats {
   // Romania has only community stations (no registry), so its view is always the whole set.
-  const country: 'PL' | 'RO' = rawCountry === 'RO' ? 'RO' : 'PL';
-  const source = country === 'RO' ? 'ALL' : rawSource === 'BTMAP' ? 'BTMAP' : rawSource === 'UKE' ? 'UKE' : 'ALL';
+  const country: 'PL' | 'RO' | 'UA' = rawCountry === 'RO' || rawCountry === 'UA' ? rawCountry : 'PL';
+  const source = country !== 'PL' ? 'ALL' : rawSource === 'BTMAP' ? 'BTMAP' : rawSource === 'UKE' ? 'UKE' : 'ALL';
   const cacheKey = `${country}:${source}`;
   const cached = cache.get(cacheKey);
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
@@ -724,7 +724,7 @@ export function getTelecomStats(db: DatabaseSync, rawSource?: string, rawCountry
     if (prov) {
       withExplicitProvince++;
     } else {
-      prov = country === 'RO' ? romanianCounty(row.address) : inferProvinceFromCoords(row.lat, row.lng);
+      prov = country === 'RO' ? romanianCounty(row.address) : country === 'UA' ? 'Nieznany' : inferProvinceFromCoords(row.lat, row.lng);
       inferredProvince++;
     }
 

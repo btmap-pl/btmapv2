@@ -7,6 +7,7 @@ import { openDatabase } from '../server/database.ts';
 import { applySeeds } from '../server/seeds.ts';
 import { getTowers } from '../server/query.ts';
 import { countryAt } from '../shared/countries.ts';
+import { addCoverage, coverageStats, ensureCoverageSchema } from '../server/coverage.ts';
 import { validateStationSubmission } from '../shared/cellValidation.ts';
 import { parseCellSearch } from '../shared/cellSearch.ts';
 import { bandOfChannel } from '../shared/radioBands.ts';
@@ -95,4 +96,24 @@ test('statistics are kept per country', async () => {
   assert.deepEqual(pl.operators.map(o => o.name), ['Play']);
   assert.equal(romanianCounty('CJ, Cluj-Napoca'), 'Cluj');
   assert.equal(romanianCounty('Satu bez kodu'), 'Nieznany');
+});
+
+test('ukraine is told apart from its neighbours and takes coverage', () => {
+  assert.equal(countryAt(50.45, 30.52)?.code, 'UA'); // Kyiv
+  assert.equal(countryAt(49.84, 24.03)?.code, 'UA'); // Lviv, inside the Polish box
+  assert.equal(countryAt(50.05, 22.0)?.code, 'PL'); // Rzeszów
+  assert.equal(countryAt(51.25, 22.57)?.code, 'PL'); // Lublin
+  assert.equal(countryAt(48.29, 25.94)?.code, 'UA'); // Chernivtsi, inside the Romanian box
+  assert.equal(countryAt(47.65, 26.26)?.code, 'RO'); // Suceava
+  assert.equal(countryAt(47.66, 23.58)?.code, 'RO'); // Baia Mare
+  assert.equal(countryAt(45.35, 28.84)?.code, 'UA'); // Izmail, north of the Danube
+  assert.equal(countryAt(45.18, 28.8)?.code, 'RO'); // Tulcea
+  assert.equal(countryAt(46.48, 30.73)?.code, 'UA'); // Odesa
+  const db = openDatabase(':memory:'); ensureCoverageSchema(db);
+  const kyiv = { lat: 50.45, lng: 30.52, mcc: '255', tech: 'LTE', band: '1800', rsrp: -95 };
+  assert.equal(addCoverage(db, { samples: [{ ...kyiv, mnc: '03' }, { ...kyiv, mnc: '06' }, { ...kyiv, mnc: '99' }, { ...kyiv, mnc: '03', lat: 60 }] }), 2);
+  const stats = coverageStats(db, 'UA');
+  assert.deepEqual(stats.operators.map(o => o.operator), ['Kyivstar', 'lifecell']);
+  assert.equal(coverageStats(db, 'PL').measured.cells, 0);
+  db.close();
 });

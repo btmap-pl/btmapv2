@@ -1115,7 +1115,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
     const e: Record<string, string> = {};
     const a = mapCenter[0];
     const b = mapCenter[1];
-    if (!countryAt(a, b)) e.lat = 'Stacja musi leżeć w Polsce albo w Rumunii.';
+    if (!countryAt(a, b)) e.lat = 'Stacja musi leżeć w Polsce, w Rumunii albo na Ukrainie.';
     if (!city.trim()) e.city = 'Podaj miejscowość.';
     if (!stationId.trim()) e.stationId = 'Podaj identyfikator stacji.';
     if (sectors.some(s => s.azimuth.trim() !== '' && !azimuthValid(Number(s.azimuth)))) e.azimuths = 'Azymut musi mieścić się w zakresie 0-359°.';

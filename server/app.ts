@@ -135,7 +135,7 @@ export function createApp(
   // A phone uploads at most every few minutes; 120 batches per 10 min leaves room for retries.
   const coverageLimit=limiter(120,600000);
   app.post('/api/coverage',coverageLimit,(req,res)=>{try{res.json({accepted:addCoverage(db,req.body)});}catch(e){res.status(400).json({error:(e as Error).message});}});
-  app.get('/api/coverage/stats',(_req,res)=>{try{res.json(coverageStats(db));}catch(e){serverError(res,e,'Błąd statystyk zasięgu.');}});
+  app.get('/api/coverage/stats',(req,res)=>{try{res.json(coverageStats(db,typeof req.query.country==='string'?req.query.country:'PL'));}catch(e){serverError(res,e,'Błąd statystyk zasięgu.');}});
   app.get('/api/coverage/meta',(_req,res)=>{try{res.json(coverageMeta(db));}catch(e){serverError(res,e,'Błąd mapy zasięgu.');}});
   app.get('/api/coverage/tiles/:z/:x/:y.png',(req,res)=>{
     try{

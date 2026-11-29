@@ -1,4 +1,4 @@
-import { ROMANIAN_OPERATORS } from '../../shared/countries';
+import { ROMANIAN_OPERATORS, UKRAINIAN_OPERATORS } from '../../shared/countries';
 import { useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from 'react';
 import {
   Activity,
@@ -24,7 +24,7 @@ import { api, formatNumber } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import '../stats.css';
 
-export type StatsSection = 'uke' | 'radiolines' | 'btmap' | 'romania' | 'coverage' | 'growth' | 'quality';
+export type StatsSection = 'uke' | 'radiolines' | 'btmap' | 'romania' | 'ukraine' | 'coverage' | 'growth' | 'quality';
 
 interface StatsGrowthOperatorBar {
   operator: string;
@@ -234,6 +234,12 @@ interface Segment {
 /** Networks of another country, matched by exact name (Romania). */
 type Primaries = Array<{ name: string; color: string }>;
 const RO_PRIMARIES: Primaries = ROMANIAN_OPERATORS.map(op => ({ name: op.name, color: op.color }));
+const UA_PRIMARIES: Primaries = UKRAINIAN_OPERATORS.map(op => ({ name: op.name, color: op.color }));
+/** Countries whose stations come only from the community, by statistics section. */
+const FOREIGN: Partial<Record<StatsSection, { code: 'RO' | 'UA'; primaries: Primaries; pl: string; en: string; inPl: string }>> = {
+  romania: { code: 'RO', primaries: RO_PRIMARIES, pl: 'Rumunia', en: 'Romania', inPl: 'w Rumunii' },
+  ukraine: { code: 'UA', primaries: UA_PRIMARIES, pl: 'Ukraina', en: 'Ukraine', inPl: 'na Ukrainie' },
+};
 
 function operatorSegments(parts: Array<{ operator: string; count: number }>, othersLabel: string, primaries?: Primaries): Segment[] {
   const sums = new Map<string, number>();
@@ -280,6 +286,7 @@ interface CoverageStats {
   }>;
 }
 const QUALITY_COLORS = { good: '#22c55e', fair: '#eab308', poor: '#ef4444' } as const;
+const coverageColor = (op: string) => OP_COLORS[op] ?? [...ROMANIAN_OPERATORS, ...UKRAINIAN_OPERATORS].find((o) => o.name === op)?.color ?? OTHERS_COLOR;
 const formatArea = (km2: number) => `${new Intl.NumberFormat('pl-PL', { maximumFractionDigits: km2 < 10 ? 2 : km2 < 100 ? 1 : 0 }).format(km2)} km²`;
 
 const formatKm = (value: number) => `${new Intl.NumberFormat('pl-PL', { maximumFractionDigits: value < 100 ? 1 : 0 }).format(value)} km`;
@@ -324,7 +331,7 @@ export function StatsView({
 
   const apiSource = activeSection === 'growth' ? growthSource : (activeSection === 'btmap' ? 'BTMAP' : 'UKE');
   // Romania is its own data set (community stations only).
-  const apiKey: 'UKE' | 'BTMAP' | 'RO' = activeSection === 'romania' ? 'RO' : apiSource;
+  const apiKey: 'UKE' | 'BTMAP' | 'RO' | 'UA' = FOREIGN[activeSection]?.code ?? apiSource;
 
   const statsCacheRef = useRef<Record<string, TelecomStats>>({});
 
@@ -332,19 +339,20 @@ export function StatsView({
   const [coverage, setCoverage] = useState<CoverageStats | null>(null);
   const [coverageError, setCoverageError] = useState('');
   const [coverageLoading, setCoverageLoading] = useState(false);
+  const [coverageCountry, setCoverageCountry] = useState<'PL' | 'RO' | 'UA'>('PL');
   const loadCoverage = useCallback(() => {
     setCoverageLoading(true);
     setCoverageError('');
-    api<CoverageStats>('/coverage/stats')
+    api<CoverageStats>(`/coverage/stats?country=${coverageCountry}`)
       .then(setCoverage)
       .catch((e) => setCoverageError(e.message || (isPl ? 'Nie udało się pobrać statystyk zasięgu.' : 'Failed to load coverage statistics.')))
       .finally(() => setCoverageLoading(false));
-  }, [isPl]);
+  }, [isPl, coverageCountry]);
   useEffect(() => {
     if (activeSection === 'coverage') loadCoverage();
   }, [activeSection, loadCoverage]);
 
-  const fetchStats = useCallback((src: 'UKE' | 'BTMAP' | 'RO') => {
+  const fetchStats = useCallback((src: 'UKE' | 'BTMAP' | 'RO' | 'UA') => {
     if (statsCacheRef.current[src]) {
       setStats(statsCacheRef.current[src]);
       setLoading(false);
@@ -354,7 +362,7 @@ export function StatsView({
       setError('');
     }
 
-    api<TelecomStats>(src === 'RO' ? '/stats?country=RO' : `/stats?source=${src}`)
+    api<TelecomStats>(src === 'RO' || src === 'UA' ? `/stats?country=${src}` : `/stats?source=${src}`)
       .then((data) => {
         statsCacheRef.current[src] = data;
         setStats(data);
@@ -371,7 +379,7 @@ export function StatsView({
 
   useEffect(() => {
     fetchStats(apiKey);
-    if (apiKey === 'RO') return;
+    if (apiKey === 'RO' || apiKey === 'UA') return;
     const otherSource: 'UKE' | 'BTMAP' = apiSource === 'UKE' ? 'BTMAP' : 'UKE';
     if (!statsCacheRef.current[otherSource]) {
       api<TelecomStats>(`/stats?source=${otherSource}`)
@@ -792,7 +800,7 @@ export function StatsView({
     );
   };
 
-  const legendSegments = operatorSegments([], othersLabel, activeSection === 'romania' ? RO_PRIMARIES : undefined).concat([{ key: '__others', label: othersLabel, value: 0, color: OTHERS_COLOR }]);
+  const legendSegments = operatorSegments([], othersLabel, FOREIGN[activeSection]?.primaries).concat([{ key: '__others', label: othersLabel, value: 0, color: OTHERS_COLOR }]);
 
   const segmentedControl = <T extends string>(value: T, options: Array<{ value: T; label: string }>, onChange: (next: T) => void, label: string) => (
     <div className="gr-segmented st-filter" role="group" aria-label={label}>
@@ -809,6 +817,7 @@ export function StatsView({
     radiolines: { pl: 'Radiolinie UKE', en: 'UKE radio links' },
     btmap: { pl: 'Baza BTMap', en: 'BTMap database' },
     romania: { pl: 'Rumunia', en: 'Romania' },
+    ukraine: { pl: 'Ukraina', en: 'Ukraine' },
     coverage: { pl: 'Zasięg z pomiarów', en: 'Measured coverage' },
     quality: { pl: 'Jakość danych', en: 'Data quality' },
   };
@@ -823,6 +832,8 @@ export function StatsView({
       ? (isPl ? 'Stacje zgłoszone i zweryfikowane przez społeczność' : 'Stations submitted and verified by the community')
       : section === 'romania'
       ? (isPl ? 'Stacje społeczności (NetMonster i zgłoszenia) · ANCOM nie publikuje wykazu stacji' : 'Community stations (NetMonster and submissions) · ANCOM publishes no station registry')
+      : section === 'ukraine'
+      ? (isPl ? 'Stacje społeczności (NetMonster i zgłoszenia) · rejestry UCRF nie są publiczne' : 'Community stations (NetMonster and submissions) · UCRF registries are not public')
       : section === 'coverage'
       ? (isPl ? 'Pomiary sygnału z aplikacji BTMap · siatka ~100 m' : 'Signal measurements from the BTMap app · ~100 m grid')
       : (isPl ? 'Kompletność danych i stan źródeł' : 'Completeness and source status');
@@ -831,15 +842,20 @@ export function StatsView({
   // Registry / BTMap view
   // ---------------------------------------------------------------------------
   const renderStations = (s: TelecomStats) => {
-    const isBtmap = section === 'btmap' || section === 'romania';
-    const primaries = section === 'romania' ? RO_PRIMARIES : undefined;
+    const foreign = FOREIGN[section];
+    const isBtmap = section === 'btmap' || !!foreign;
+    const primaries = foreign?.primaries;
     const total = s.summary.totalTowers;
     if (isBtmap && total === 0) {
       return (
         <div className="gr-notice" role="note">
           <Info size={16} aria-hidden="true" />
           <span>
-            {isPl
+            {foreign
+              ? isPl
+                ? `Nie ma jeszcze stacji ${foreign.inPl}. Dodaj je z widoku mapy albo prześlij log NetMonstera (.ntm) do zaimportowania.`
+                : `No stations in ${foreign.en} yet. Add them from the map or send a NetMonster log (.ntm) to import.`
+              : isPl
               ? `Baza BTMap nie ma jeszcze zatwierdzonych stacji. W rejestrze UKE jest ${formatNumber(s.summary.ukeTowers)} lokalizacji – stacje możesz dodawać z widoku mapy.`
               : `The BTMap database has no approved stations yet. The UKE registry holds ${formatNumber(s.summary.ukeTowers)} locations – add stations from the map.`}
           </span>
@@ -854,9 +870,9 @@ export function StatsView({
     return (
       <>
         <div className="st-tiles">
-          {tile(isBtmap ? (isPl ? 'Stacje w bazie' : 'Stations') : (isPl ? 'Lokalizacje w rejestrze' : 'Registry locations'), formatNumber(total), isBtmap ? (section === 'romania' ? (isPl ? 'stacje społeczności w Rumunii' : 'community stations in Romania') : isPl ? 'zatwierdzone stacje BTMap' : 'approved BTMap stations') : (isPl ? 'unikalne lokalizacje stacji' : 'unique station locations'), <RadioTower size={16} />)}
+          {tile(isBtmap ? (isPl ? 'Stacje w bazie' : 'Stations') : (isPl ? 'Lokalizacje w rejestrze' : 'Registry locations'), formatNumber(total), isBtmap ? (foreign ? (isPl ? `stacje społeczności ${foreign.inPl}` : `community stations in ${foreign.en}`) : isPl ? 'zatwierdzone stacje BTMap' : 'approved BTMap stations') : (isPl ? 'unikalne lokalizacje stacji' : 'unique station locations'), <RadioTower size={16} />)}
           {isBtmap
-            ? section === 'romania'
+            ? foreign
               ? tile(isPl ? 'Komórki' : 'Cells', formatNumber(s.summary.totalCells), total > 0 ? (isPl ? `średnio ${percentFormat.format(s.summary.totalCells / total)} na stację` : `${percentFormat.format(s.summary.totalCells / total)} per site on average`) : undefined, <Layers size={16} />)
               : tile(isPl ? 'Sektory' : 'Sectors', formatNumber(s.summary.totalCells), isPl ? 'z danymi komórek' : 'with cell data', <Layers size={16} />)
             : tile(isPl ? 'Pozwolenia radiowe' : 'Radio permits', formatNumber(s.summary.totalPermits), total > 0 ? (isPl ? `średnio ${percentFormat.format(s.summary.totalPermits / total)} na lokalizację` : `${percentFormat.format(s.summary.totalPermits / total)} per location on average`) : undefined, <Layers size={16} />)}
@@ -923,7 +939,7 @@ export function StatsView({
               ),
             }
           )}
-          {card(
+          {section !== 'ukraine' && card(
             section === 'romania' ? (isPl ? 'Okręgi (județe)' : 'Counties (județe)') : (isPl ? 'Województwa' : 'Provinces'),
             section === 'romania'
               ? (isPl ? 'Stacje w każdym okręgu (z kodu w nazwie stacji), z podziałem na operatorów' : 'Sites per county (from the code in the site name), split by operator')
@@ -1128,8 +1144,8 @@ export function StatsView({
             isPl ? 'Pokrycie zasięgiem' : 'Coverage',
             isPl ? 'Część zmierzonego obszaru, na której telefon miał sieć operatora' : 'Share of the measured area where the phone had the operator\'s network',
             percentRows(ops.map((o) => ({
-              key: o.operator, name: o.operator, label: dotLabel(o.operator, OP_COLORS[o.operator] ?? OTHERS_COLOR), percent: o.percent,
-              color: OP_COLORS[o.operator] ?? OTHERS_COLOR, note: formatArea(o.km2),
+              key: o.operator, name: o.operator, label: dotLabel(o.operator, coverageColor(o.operator)), percent: o.percent,
+              color: coverageColor(o.operator), note: formatArea(o.km2),
             })))
           )}
           {card(
@@ -1144,7 +1160,7 @@ export function StatsView({
                     className="st-stack-row"
                     title={[o.operator, ...(['good', 'fair', 'poor'] as const).map((q) => `${qualityLabels[q]}: ${formatPct(o.quality[q])}`), o.avgDbm != null ? `${isPl ? 'średnio' : 'average'} ${o.avgDbm} dBm` : ''].filter(Boolean).join('\n')}
                   >
-                    <span className="st-stack-label">{dotLabel(o.operator, OP_COLORS[o.operator] ?? OTHERS_COLOR)}</span>
+                    <span className="st-stack-label">{dotLabel(o.operator, coverageColor(o.operator))}</span>
                     <span className="st-stack-track" aria-hidden="true">
                       <span className="st-stack-bar" style={{ width: '100%' }}>
                         {(['good', 'fair', 'poor'] as const).filter((q) => o.quality[q] > 0).map((q) => (
@@ -1179,7 +1195,7 @@ export function StatsView({
                   </>
                 ),
                 percent: b.percent,
-                color: OP_COLORS[o.operator] ?? OTHERS_COLOR,
+                color: coverageColor(o.operator),
                 note: `${formatArea(b.km2)} · ${isPl ? 'śr.' : 'avg'} ${b.avgDbm} dBm`,
               })))}
             </>,
@@ -1207,6 +1223,11 @@ export function StatsView({
           </p>
         </div>
         <div className="gr-actions">
+          {section === 'coverage' && segmentedControl(coverageCountry, [
+            { value: 'PL', label: isPl ? 'Polska' : 'Poland' },
+            { value: 'RO', label: isPl ? 'Rumunia' : 'Romania' },
+            { value: 'UA', label: isPl ? 'Ukraina' : 'Ukraine' },
+          ], setCoverageCountry, isPl ? 'Kraj' : 'Country')}
           {section !== 'coverage' && <button type="button" className="st-btn" onClick={exportCsv} disabled={!stats || loading} title={isPl ? 'Pobierz dane tego widoku jako CSV' : 'Download this view as CSV'}>
             <ArrowDownToLine size={15} />
             <span>CSV</span>
@@ -1230,14 +1251,14 @@ export function StatsView({
         </div>
       ) : stats ? (
         <>
-          {(section === 'uke' || section === 'btmap' || section === 'romania') && renderStations(stats)}
+          {(section === 'uke' || section === 'btmap' || !!FOREIGN[section]) && renderStations(stats)}
           {section === 'radiolines' && renderRadiolines(stats)}
           {section === 'quality' && renderQuality(stats)}
           <p className="st-footnote">
-            {section === 'romania'
+            {FOREIGN[section]
               ? (isPl
-                ? `Dane z bazy aplikacji: ${formatNumber(stats.summary.totalTowers)} stacji w Rumunii, ${formatNumber(stats.summary.totalPermits)} komórek z logów NetMonstera i zgłoszeń użytkowników.`
-                : `From the app database: ${formatNumber(stats.summary.totalTowers)} stations in Romania, ${formatNumber(stats.summary.totalPermits)} cells from NetMonster logs and user submissions.`)
+                ? `Dane z bazy aplikacji: ${formatNumber(stats.summary.totalTowers)} stacji ${FOREIGN[section]!.inPl}, ${formatNumber(stats.summary.totalPermits)} komórek z logów NetMonstera i zgłoszeń użytkowników.`
+                : `From the app database: ${formatNumber(stats.summary.totalTowers)} stations in ${FOREIGN[section]!.en}, ${formatNumber(stats.summary.totalPermits)} cells from NetMonster logs and user submissions.`)
               : isPl
               ? `Dane z bazy aplikacji: ${formatNumber(stats.summary.ukeTowers)} lokalizacji UKE (${formatNumber(stats.summary.totalPermits)} pozwoleń), ${formatNumber(stats.radiolines.totalLinks)} linii radiowych i ${formatNumber(stats.summary.btmapTowers)} stacji BTMap.`
               : `From the app database: ${formatNumber(stats.summary.ukeTowers)} UKE locations (${formatNumber(stats.summary.totalPermits)} permits), ${formatNumber(stats.radiolines.totalLinks)} radio links and ${formatNumber(stats.summary.btmapTowers)} BTMap stations.`}
