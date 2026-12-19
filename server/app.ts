@@ -520,7 +520,7 @@ export function createApp(
     const photo = photoRow(String(req.params.id), String(req.params.photoId));
     if (!photo) return res.status(404).json({ error: 'Nie znaleziono zdjęcia.' });
     if (!photoOwnerOrAdmin(photo, res)) return res.status(403).json({ error: 'Opis może zmienić autor zdjęcia albo administrator.' });
-    const changes: Record<string, unknown> = {};
+    const changes: { caption?: string; takenAt?: string | null } = {};
     if (req.body.caption !== undefined) changes.caption = text(req.body.caption, 500);
     if (req.body.takenAt !== undefined) {
       const takenAt = takenMonth(req.body.takenAt);
@@ -529,8 +529,8 @@ export function createApp(
     }
     // An administrator's edit, or one to a photo still waiting for approval, applies at once.
     if (isAdminUser(res) || photo.status !== 'APPROVED') {
-      if ('caption' in changes) db.prepare('UPDATE photos SET caption=? WHERE id=?').run(changes.caption || null, photo.id);
-      if ('takenAt' in changes) db.prepare('UPDATE photos SET takenAt=? WHERE id=?').run(changes.takenAt, photo.id);
+      if (changes.caption !== undefined) db.prepare('UPDATE photos SET caption=? WHERE id=?').run(changes.caption || null, photo.id);
+      if (changes.takenAt !== undefined) db.prepare('UPDATE photos SET takenAt=? WHERE id=?').run(changes.takenAt, photo.id);
       return res.json(publicPhoto(photo.id));
     }
     content.enqueue('PHOTO_EDIT', { towerId: photo.towerId, photoId: photo.id, url: photo.url, before: { caption: photo.caption ?? null }, ...changes }, actor(res));
