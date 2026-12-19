@@ -22,6 +22,7 @@ import {
 import type { Health } from '../types';
 import { api, formatNumber } from '../lib/api';
 import { useI18n } from '../lib/i18n';
+import { CountrySwitch, type FlagCountry } from './CountryFlag';
 import '../stats.css';
 
 export type StatsSection = 'uke' | 'radiolines' | 'btmap' | 'romania' | 'ukraine' | 'coverage' | 'growth' | 'quality';
@@ -308,11 +309,31 @@ export function StatsView({
   const isPl = lang === 'pl';
 
   const [internalSection, setInternalSection] = useState<StatsSection>('uke');
-  const activeSection = externalSection ?? internalSection;
+  const requested = externalSection ?? internalSection;
   const setSection = (next: StatsSection) => {
     setInternalSection(next);
     onSectionChange?.(next);
   };
+  // The country is a switch above every view, not a section of its own. Romania and Ukraine have
+  // community stations and measured coverage only, so other views show their station statistics.
+  const [country, setCountryState] = useState<FlagCountry>(() => {
+    if (requested === 'romania') return 'RO';
+    if (requested === 'ukraine') return 'UA';
+    try { const saved = localStorage.getItem('btmap-stats-country'); return saved === 'RO' || saved === 'UA' ? saved : 'PL'; } catch { return 'PL'; }
+  });
+  const setCountry = (next: FlagCountry) => {
+    setCountryState(next);
+    try { localStorage.setItem('btmap-stats-country', next); } catch { /* private mode */ }
+  };
+  useEffect(() => {
+    if (requested === 'romania') setCountry('RO');
+    else if (requested === 'ukraine') setCountry('UA');
+  }, [requested]);
+  const activeSection: StatsSection = requested === 'coverage' ? 'coverage'
+    : country === 'RO' ? 'romania'
+    : country === 'UA' ? 'ukraine'
+    : requested === 'romania' || requested === 'ukraine' ? 'uke'
+    : requested;
 
   const [stats, setStats] = useState<TelecomStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -339,7 +360,7 @@ export function StatsView({
   const [coverage, setCoverage] = useState<CoverageStats | null>(null);
   const [coverageError, setCoverageError] = useState('');
   const [coverageLoading, setCoverageLoading] = useState(false);
-  const [coverageCountry, setCoverageCountry] = useState<'PL' | 'RO' | 'UA'>('PL');
+  const coverageCountry = country;
   const loadCoverage = useCallback(() => {
     setCoverageLoading(true);
     setCoverageError('');
@@ -1223,11 +1244,7 @@ export function StatsView({
           </p>
         </div>
         <div className="gr-actions">
-          {section === 'coverage' && segmentedControl(coverageCountry, [
-            { value: 'PL', label: isPl ? 'Polska' : 'Poland' },
-            { value: 'RO', label: isPl ? 'Rumunia' : 'Romania' },
-            { value: 'UA', label: isPl ? 'Ukraina' : 'Ukraine' },
-          ], setCoverageCountry, isPl ? 'Kraj' : 'Country')}
+          <CountrySwitch value={country} onChange={setCountry} isPl={isPl} />
           {section !== 'coverage' && <button type="button" className="st-btn" onClick={exportCsv} disabled={!stats || loading} title={isPl ? 'Pobierz dane tego widoku jako CSV' : 'Download this view as CSV'}>
             <ArrowDownToLine size={15} />
             <span>CSV</span>
