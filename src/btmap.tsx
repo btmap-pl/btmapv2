@@ -19,6 +19,12 @@ class ErrorBoundary extends React.Component<{children:React.ReactNode},{failed:b
 }
 ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><ErrorBoundary><App/></ErrorBoundary></React.StrictMode>);
 
+// Installable app (PWA): the service worker caches the page shell for a quick start and offline use.
+// Only in production builds, so the dev server never serves stale code.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+}
+
 import './workspace.css';
 import './filters.css';
 import './station.css';

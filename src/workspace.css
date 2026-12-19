@@ -1140,3 +1140,18 @@
   background: rgba(255, 255, 255, 0.3);
   color: #fff;
 }
+
+/*
+ * Installed as an app on iPhone (black-translucent status bar), the page runs under the status bar
+ * and the home indicator: keep the layout inside the safe area. The insets are 0 in a normal browser tab.
+ */
+.app-layout {
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+@media (max-width:760px) {
+  .app-sidebar,.nav-compact .app-sidebar {
+    padding-top: calc(24px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+}
