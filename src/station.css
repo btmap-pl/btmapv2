@@ -1,4 +1,5 @@
-.map-workspace .details-panel.station-sheet { top:80px; right:18px; bottom:24px; width:min(860px,calc(100% - 36px)); height:auto; border-radius:16px; background:var(--surface); overflow:clip; }
+.map-workspace .details-panel.station-sheet { top:80px; left:0; right:0; margin-inline:auto; bottom:24px; width:min(860px,calc(100% - 36px)); height:auto; border-radius:16px; background:var(--surface); overflow:clip; animation:station-sheet-in .22s ease-out; }
+@keyframes station-sheet-in { from { opacity:0; transform:translateY(14px) scale(.985); } to { opacity:1; transform:none; } }
 .station-sheet-header { position:relative; flex-shrink:0; padding:20px 24px 18px; border-bottom:1px solid var(--line); }
 .station-sheet-header-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
 .station-sheet-identity { display:flex; align-items:center; gap:8px 10px; min-height:32px; flex-wrap:wrap; flex:1 1 auto; min-width:0; }
@@ -1074,3 +1075,5 @@
 }
 .cell-date-badge.is-new { color: #10b981; background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.35); }
 .cell-date-badge.is-modified { color: #ca8a04; background: rgba(234, 179, 8, 0.16); border: 1px solid rgba(234, 179, 8, 0.4); }
+
+@media (prefers-reduced-motion: reduce) { .map-workspace .details-panel.station-sheet { animation:none; } }

@@ -11,7 +11,13 @@ interface Props {
   user: User | null;
   onRequireAuth: () => void;
   onNotice: (msg: string) => void;
+  /** "hero": the main photo only, across the top of the card; "gallery": every photo, for the Photos tab. */
+  variant?: 'hero' | 'gallery';
 }
+
+/** Tells every photo view of a station (the hero and the gallery tab) to reload. */
+const PHOTOS_CHANGED = 'btmap:photos-changed';
+const announce = (towerId: string) => window.dispatchEvent(new CustomEvent(PHOTOS_CHANGED, { detail: towerId }));
 
 const MONTHS_PL = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -49,7 +55,7 @@ const readDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
  * with the caption, author, month taken and the main-photo star, and adding with a caption and
  * the month taken. Authors and administrators edit, delete or promote photos.
  */
-export default function StationPhotos({ tower, user, onRequireAuth, onNotice }: Props) {
+export default function StationPhotos({ tower, user, onRequireAuth, onNotice, variant = 'gallery' }: Props) {
   const { lang } = useI18n();
   const isPl = lang === 'pl';
   const L = (pl: string, en: string) => (isPl ? pl : en);
@@ -62,7 +68,17 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice }: 
   const load = useCallback(() => {
     api<Photo[]>(towerPath).then(setPhotos).catch(() => setPhotos([]));
   }, [towerPath]);
-  useEffect(() => { setPhotos(null); load(); }, [load]);
+  useEffect(() => { setPhotos(null); load(); }, [load, user?.nick]);
+  useEffect(() => {
+    const onChange = (e: Event) => { if ((e as CustomEvent).detail === tower.id) load(); };
+    window.addEventListener(PHOTOS_CHANGED, onChange);
+    return () => window.removeEventListener(PHOTOS_CHANGED, onChange);
+  }, [load, tower.id]);
+  /** After a change: what the server said (it may wait for an administrator) and a reload everywhere. */
+  const done = (reply: { note?: string; pending?: boolean; message?: string } | null | undefined, ok: string) => {
+    onNotice(reply?.note || reply?.message || ok);
+    announce(tower.id);
+  };
 
   const canEdit = (p: Photo) => Boolean(user && (user.nick === p.userNick || user.role === 'ADMIN'));
 
@@ -78,44 +94,50 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice }: 
     if (fileInput.current) fileInput.current.value = '';
   };
 
-  if (photos === null) return <section className="station-photos is-loading"><div className="sp-hero sp-skeleton" /></section>;
-  const main = photos[0];
+  if (photos === null) return variant === 'hero' ? <section className="station-photos is-loading"><div className="sp-hero sp-skeleton" /></section> : <p className="sp-loading">{L('Wczytuję zdjęcia…', 'Loading photos…')}</p>;
+  const published = photos.filter(p => p.status !== 'PENDING');
+  const main = published[0];
+  // The hero shows the published main photo; nothing when the station has none yet.
+  if (variant === 'hero' && !main) return null;
 
   return (
-    <section className="station-photos" aria-label={L('Zdjęcia stacji', 'Station photos')}>
+    <section className={`station-photos ${variant === 'gallery' ? 'is-gallery' : ''}`} aria-label={L('Zdjęcia stacji', 'Station photos')}>
       <input ref={fileInput} type="file" accept="image/*" hidden onChange={e => onFile(e.target.files?.[0])} />
-      {main ? (
-        <button type="button" className="sp-hero" onClick={() => setViewer(0)} aria-label={L('Otwórz zdjęcia stacji', 'Open station photos')}>
+      {variant === 'hero' && main && (
+        <button type="button" className="sp-hero" onClick={() => setViewer(photos.indexOf(main))} aria-label={L('Otwórz zdjęcia stacji', 'Open station photos')}>
           <img src={main.url} alt={main.caption || L('Zdjęcie stacji', 'Station photo')} loading="lazy" />
           <span className="sp-hero-shade" />
           <span className="sp-hero-info">
             {main.caption && <strong>{main.caption}</strong>}
             <small>@{main.userNick} · {photoMonth(main, isPl)}</small>
           </span>
-          {photos.length > 1 && <span className="sp-hero-count">{L(`${photos.length} zdjęć`, `${photos.length} photos`)}</span>}
-        </button>
-      ) : (
-        <button type="button" className="sp-empty" onClick={pick}>
-          <ImagePlus size={22} />
-          <span>
-            <strong>{L('Dodaj pierwsze zdjęcie stacji', 'Add the first photo of the station')}</strong>
-            <small>{L('Zostanie zdjęciem głównym · +15 pkt', 'It becomes the main photo · +15 pts')}</small>
-          </span>
+          {published.length > 1 && <span className="sp-hero-count">{L(`${published.length} zdjęć`, `${published.length} photos`)}</span>}
         </button>
       )}
-      {main && (
-        <div className="sp-strip">
-          {photos.slice(1).map((p, i) => (
-            <button type="button" key={p.id} className="sp-thumb" onClick={() => setViewer(i + 1)} title={p.caption || undefined}>
-              <img src={p.url} alt={p.caption || L('Zdjęcie stacji', 'Station photo')} loading="lazy" />
-              <span>{photoMonth(p, isPl)}</span>
+      {variant === 'gallery' && (
+        <>
+          <div className="sp-grid">
+            <button type="button" className="sp-card sp-card-add" onClick={pick}>
+              <ImagePlus size={24} />
+              <strong>{L('Dodaj zdjęcie', 'Add photo')}</strong>
+              <small>{L('Po akceptacji +15 pkt', '+15 pts once approved')}</small>
             </button>
-          ))}
-          <button type="button" className="sp-thumb sp-add" onClick={pick}>
-            <ImagePlus size={20} />
-            <span>{L('Dodaj', 'Add')}</span>
-          </button>
-        </div>
+            {photos.map((p, i) => (
+              <button type="button" key={p.id} className={`sp-card ${p.status === 'PENDING' ? 'is-pending' : ''}`} onClick={() => setViewer(i)} title={p.caption || undefined}>
+                <img src={p.url} alt={p.caption || L('Zdjęcie stacji', 'Station photo')} loading="lazy" />
+                <span className="sp-card-shade" />
+                {p.isMain && p.status !== 'PENDING' && <span className="sp-badge sp-badge-main"><Star size={12} fill="currentColor" /> {L('Główne', 'Main')}</span>}
+                {p.status === 'PENDING' && <span className="sp-badge sp-badge-pending">{L('Czeka na akceptację', 'Awaiting approval')}</span>}
+                <span className="sp-card-info">
+                  {p.caption && <strong>{p.caption}</strong>}
+                  <small>@{p.userNick} · {photoMonth(p, isPl)}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+          {photos.length === 0 && <p className="sp-note">{L('Ta stacja nie ma jeszcze zdjęć. Dodaj pierwsze: po akceptacji administratora zostanie zdjęciem głównym.', 'This station has no photos yet. Add the first: once an administrator approves it, it becomes the main photo.')}</p>}
+          {user && user.role !== 'ADMIN' && photos.length > 0 && <p className="sp-note">{L('Nowe zdjęcia, zmiany opisu i usunięcia sprawdza administrator, zanim zobaczą je inni.', 'New photos, caption changes and deletions are checked by an administrator before others see them.')}</p>}
+        </>
       )}
 
       {viewer !== null && photos[viewer] && createPortal(
@@ -128,12 +150,12 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice }: 
           onClose={() => setViewer(null)}
           onEdit={p => setForm({ photo: p })}
           onMain={async p => {
-            try { await post(`${towerPath}/${encodeURIComponent(p.id)}/main`, {}); onNotice(L('Ustawiono jako zdjęcie główne.', 'Set as the main photo.')); setViewer(0); load(); }
+            try { const r = await post<{ note?: string }>(`${towerPath}/${encodeURIComponent(p.id)}/main`, {}); setViewer(null); done(r, L('Ustawiono jako zdjęcie główne.', 'Set as the main photo.')); }
             catch (e) { onNotice((e as Error).message); }
           }}
           onDelete={async p => {
             if (!window.confirm(L('Usunąć to zdjęcie na stałe?', 'Delete this photo for good?'))) return;
-            try { await del(`${towerPath}/${encodeURIComponent(p.id)}`); setViewer(null); load(); onNotice(L('Zdjęcie usunięte.', 'Photo deleted.')); }
+            try { const r = await del<{ message?: string }>(`${towerPath}/${encodeURIComponent(p.id)}`); setViewer(null); done(r, L('Zdjęcie usunięte.', 'Photo deleted.')); }
             catch (e) { onNotice((e as Error).message); }
           }}
         />,
@@ -148,17 +170,16 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice }: 
           photo={form.photo}
           onClose={() => { if (form.preview) URL.revokeObjectURL(form.preview); setForm(null); }}
           onSave={async ({ caption, takenAt, main: makeMain }) => {
+            let reply: { note?: string } | undefined;
             if (form.photo) {
-              await post(`${towerPath}/${encodeURIComponent(form.photo.id)}`, { caption, takenAt });
-              onNotice(L('Zapisano opis zdjęcia.', 'Photo details saved.'));
+              reply = await post<{ note?: string }>(`${towerPath}/${encodeURIComponent(form.photo.id)}`, { caption, takenAt });
             } else if (form.file) {
-              const added = await post<Photo>(towerPath, { imageBase64: await readDataUrl(form.file), caption, takenAt });
-              if (makeMain && !added.isMain) await post(`${towerPath}/${encodeURIComponent(added.id)}/main`, {});
-              onNotice(L('Dodano zdjęcie! (+15 pkt)', 'Photo added! (+15 pts)'));
+              // The main-photo wish travels with the photo and is applied when it is approved.
+              reply = await post<Photo & { note?: string }>(towerPath, { imageBase64: await readDataUrl(form.file), caption, takenAt, makeMain });
             }
             if (form.preview) URL.revokeObjectURL(form.preview);
             setForm(null);
-            load();
+            done(reply, form.photo ? L('Zapisano opis zdjęcia.', 'Photo details saved.') : L('Dodano zdjęcie! (+15 pkt)', 'Photo added! (+15 pts)'));
           }}
         />,
         document.body,
@@ -207,7 +228,9 @@ function PhotoViewer({ photos, index, isPl, canEdit, onIndex, onClose, onEdit, o
           <Camera size={15} />
           <span>{photoMonth(p, isPl)}</span>
           <span className="sp-sep">·</span>
-          {p.isMain
+          {p.status === 'PENDING'
+            ? <span className="sp-main is-muted">{L('Czeka na akceptację administratora', 'Awaiting approval')}</span>
+            : p.isMain
             ? <span className="sp-main"><Star size={15} fill="currentColor" /> {L('Główne zdjęcie', 'Main photo')}</span>
             : editable
               ? <button type="button" className="sp-main" onClick={() => onMain(p)}><Star size={15} /> {L('Ustaw jako główne', 'Set as main')}</button>

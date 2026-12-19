@@ -30,8 +30,8 @@ import { COUNTRIES, countryAt, type CountryCode } from '../../shared/countries';
 import { channelMhz } from '../../shared/radioBands';
 import { calculateEci } from '../../shared/cellValidation';
 import PemReportList from './PemReportList';
-import StationComments from './StationComments';
 import StationPhotos from './StationPhotos';
+import StationCommunity from './StationCommunity';
 import NodeLinksSection from './NodeLinksSection';
 import StationHistoryDialog from './StationHistoryDialog';
 import NavigationDialog from './NavigationDialog';
@@ -690,7 +690,7 @@ export default function DetailsPanel({
       <div className="station-sheet-scroll">
         {/* Photos of a BTMap station: the main one first (UKE records take none) */}
         {tower.source === 'BTMAP' && (
-          <StationPhotos key={tower.id} tower={tower} user={user ?? null} onRequireAuth={onRequireAuth || (() => {})} onNotice={onNotice} />
+          <StationPhotos key={tower.id} tower={tower} user={user ?? null} onRequireAuth={onRequireAuth || (() => {})} onNotice={onNotice} variant="hero" />
         )}
         {/* Change history: only for stations of the BTMap database, and only their changes there */}
         {tower.source === 'BTMAP' && (
@@ -845,8 +845,9 @@ export default function DetailsPanel({
           </section>
         )}
 
-        {/* Komentarze i zdjęcia terenowe (tylko dla stacji w bazie BTMap) */}
-        <StationComments
+        {/* Photos and comments in tabs (only for stations of the BTMap database) */}
+        <StationCommunity
+          key={`c:${tower.id}`}
           tower={tower}
           user={user ?? null}
           onRequireAuth={onRequireAuth || (() => {})}

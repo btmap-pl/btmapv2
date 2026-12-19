@@ -175,6 +175,36 @@ export function GuidesView(){
 }
 
 /** Submissions waiting for review, with approve / reject (admin panel tab). */
+/** Comments and photos waiting for a decision (server/content.ts). */
+const CONTENT_LABELS:Record<string,string>={
+  COMMENT:'Nowy komentarz',
+  PHOTO:'Nowe zdjęcie',
+  PHOTO_EDIT:'Zmiana opisu zdjęcia',
+  PHOTO_MAIN:'Zmiana zdjęcia głównego',
+  PHOTO_DELETE:'Usunięcie zdjęcia',
+  COMMENT_DELETE:'Usunięcie komentarza',
+};
+const monthLabel=(ym?:string|null)=>{ if(!ym) return '—'; const m=Number(ym.slice(5,7)); return m?`${['sty','lut','mar','kwi','maj','cze','lip','sie','wrz','paź','lis','gru'][m-1]} ${ym.slice(0,4)}`:ym; };
+
+function ContentChange({item}:{item:Submission}){
+  const d=item.data||{};
+  const image=d.url||d.photoUrl;
+  return <div className="moderation-content">
+    {image&&<a href={image} target="_blank" rel="noreferrer" className={item.type==='PHOTO_DELETE'?'is-removed':''}><img src={image} alt="Zdjęcie ze zgłoszenia"/></a>}
+    <div>
+      {item.type==='COMMENT'&&<p className="moderation-quote">{d.text||<em>(bez treści)</em>}</p>}
+      {item.type==='COMMENT_DELETE'&&<p className="moderation-quote is-removed">{d.text||<em>(bez treści)</em>}</p>}
+      {item.type==='PHOTO'&&<><p className="moderation-quote">{d.caption||<em>(bez opisu)</em>}</p><p>Zrobione: {monthLabel(d.takenAt)}{d.makeMain?' · ma zostać zdjęciem głównym':''}</p></>}
+      {item.type==='PHOTO_EDIT'&&<>
+        {'caption' in d&&<p>Opis: <s>{d.before?.caption||'(brak)'}</s> → <strong>{d.caption||'(brak)'}</strong></p>}
+        {'takenAt' in d&&<p>Zrobione: <strong>{monthLabel(d.takenAt)}</strong></p>}
+      </>}
+      {item.type==='PHOTO_MAIN'&&<p>To zdjęcie ma zostać zdjęciem głównym stacji{d.caption?` („${d.caption}”)`:''}.</p>}
+      {item.type==='PHOTO_DELETE'&&<p>Autor prosi o usunięcie zdjęcia{d.caption?` „${d.caption}”`:''}.</p>}
+    </div>
+  </div>;
+}
+
 export function ModerationQueue({onUpdate}:{onUpdate:()=>void}){
   const {t} = useI18n();
   const [items,setItems]=useState<Submission[]>([]);
@@ -209,13 +239,14 @@ export function ModerationQueue({onUpdate}:{onUpdate:()=>void}){
       <p className="muted">{t.filterLoading}</p>
     ) : items.length ? items.map(item=><article className="moderation-item" key={item.id}>
       <div className="section-label">
-        <span>{item.type==='REPORT' ? t.profileReportItem : item.type==='NEW_STATION' ? t.profileNewStationItem : item.type==='NODE_LINK' ? 'Przypisanie gNB/eNB' : t.profileOlderItem}</span>
+        <span>{CONTENT_LABELS[item.type] ?? (item.type==='REPORT' ? t.profileReportItem : item.type==='NEW_STATION' ? t.profileNewStationItem : item.type==='NODE_LINK' ? 'Przypisanie gNB/eNB' : t.profileOlderItem)}</span>
         <span>{formatDate(item.createdAt)}</span>
       </div>
       <h2>{item.data?.address || t.dbNoAddress} {item.data?.stationId ? `(${item.data.stationId})` : ''}</h2>
       <p>{item.userNick} · {item.data?.lat}, {item.data?.lng}</p>
-      <p>{item.type==='NEW_STATION'?`${item.data?.operator} · Maszt: ${item.data?.mastType || '—'} · Komórki: ${item.data?.cells?.length || 0}`:item.type==='NODE_LINK'?`${item.data?.operator} · ${item.data?.tech==='LTE'?'eNB':'gNB'} ${item.data?.nodeId} → stacja ${item.data?.stationId || item.data?.towerId}`:(item.data?.operators?.map((op:any)=>op.name).join(' · ') || '—')}</p>
+      {!CONTENT_LABELS[item.type]&&<p>{item.type==='NEW_STATION'?`${item.data?.operator} · Maszt: ${item.data?.mastType || '—'} · Komórki: ${item.data?.cells?.length || 0}`:item.type==='NODE_LINK'?`${item.data?.operator} · ${item.data?.tech==='LTE'?'eNB':'gNB'} ${item.data?.nodeId} → stacja ${item.data?.stationId || item.data?.towerId}`:(item.data?.operators?.map((op:any)=>op.name).join(' · ') || '—')}</p>}
       <p>{item.data?.notes}</p>
+      {CONTENT_LABELS[item.type]&&<ContentChange item={item}/>}
       {item.type==='NEW_STATION'&&item.data?.cells?.length>0&&(
         <div className="table-scroll">
           <table className="cell-table">
@@ -250,7 +281,7 @@ export function ModerationQueue({onUpdate}:{onUpdate:()=>void}){
       </details>
       <div className="moderation-actions">
         <button className="secondary-button" disabled={!!busy} onClick={()=>void decide(item.id,'REJECT')}><X size={16}/>{t.adminReject}</button>
-        <button className="primary-button" disabled={!!busy} onClick={()=>void decide(item.id,'APPROVE')}><Check size={16}/>{busy===item.id?t.adminSaving:item.type==='NEW_STATION'?t.adminApprove:t.adminMarkApproved}</button>
+        <button className="primary-button" disabled={!!busy} onClick={()=>void decide(item.id,'APPROVE')}><Check size={16}/>{busy===item.id?t.adminSaving:CONTENT_LABELS[item.type]?'Zatwierdź':item.type==='NEW_STATION'?t.adminApprove:t.adminMarkApproved}</button>
       </div>
     </article>) : (
       <div className="empty-state spacious">

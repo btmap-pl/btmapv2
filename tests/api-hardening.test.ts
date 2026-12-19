@@ -56,7 +56,8 @@ test('comments are limited per account, so points and photo storage cannot be fa
     const blocked = await spammer.call('POST', '/towers/community/comments', {text: 'Jeszcze jeden'});
     assert.equal(blocked.status, 429);
     assert.match((await blocked.json()).error, /Za dużo prób/);
-    assert.equal(db.prepare('SELECT points FROM users WHERE id=?').get(spammer.id)!.points, 100);
+    // Points come with an administrator's approval, not with posting.
+    assert.equal(db.prepare('SELECT points FROM users WHERE id=?').get(spammer.id)!.points, 0);
     assert.equal(Number(db.prepare("SELECT COUNT(*) AS count FROM comments WHERE userNick='User1'").get()!.count), 20);
     // Another account from the same address is not affected.
     assert.equal((await other.call('POST', '/towers/community/comments', {text: 'Pierwszy komentarz'})).status, 201);

@@ -141,7 +141,7 @@ export default function StationComments({
       setText('');
       clearPhoto();
 
-      onNotice(
+      onNotice(newComment.note ? (isPl ? 'Komentarz czeka na akceptację administratora.' : 'The comment is awaiting approval.') :
         selectedFile
           ? (isPl ? 'Opublikowano komentarz ze zdjęciem WebP! (+15 pkt)' : 'Comment posted with WebP photo! (+15 pts)')
           : (isPl ? 'Opublikowano komentarz! (+5 pkt)' : 'Comment posted! (+5 pts)')
@@ -160,7 +160,9 @@ export default function StationComments({
     if (!window.confirm(confirmMsg)) return;
 
     try {
-      await del(`/towers/${encodeURIComponent(tower.id)}/comments/${encodeURIComponent(commentId)}`);
+      const reply = await del<{ pending?: boolean }>(`/towers/${encodeURIComponent(tower.id)}/comments/${encodeURIComponent(commentId)}`);
+      // A published comment stays until an administrator approves its deletion.
+      if (reply?.pending) { onNotice(isPl ? 'Usunięcie czeka na akceptację administratora.' : 'The deletion is awaiting approval.'); return; }
       setComments(prev => prev.filter(c => c.id !== commentId));
       onNotice(isPl ? 'Komentarz został usunięty.' : 'Comment has been deleted.');
     } catch (err) {
@@ -348,6 +350,7 @@ export default function StationComments({
                     <time className="comment-date" dateTime={c.createdAt}>
                       {formatDate(c.createdAt)}
                     </time>
+                    {c.status === 'PENDING' && <span className="comment-pending">{isPl ? 'Czeka na akceptację' : 'Awaiting approval'}</span>}
                   </div>
 
                   {canDelete && (

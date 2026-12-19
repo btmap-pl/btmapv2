@@ -27,6 +27,7 @@ import {cleanNodeLinkRequest, resolveNodeLink, saveNodeLink, withNodeLinks, getN
 import { countryAt } from '../shared/countries.ts';
 import { stampCells } from '../shared/cellStamps.ts';
 import { ensureGoogleSchema, googleAccount, googleKeys as defaultGoogleKeys, verifyGoogleIdToken, type GoogleKeyProvider } from './googleAuth.ts';
+import { contentModeration, ensureContentSchema, isContentType } from './content.ts';
 import { registerAdminRoutes, type SyncJobs } from './admin.ts';
 
 type User = { id: string; email: string; nick: string; role: string; points: number; level: number };
@@ -379,116 +380,99 @@ export function createApp(
     res.json(history);
   });
 
-  // Station Comments & Field Photos
+  // Station Comments & Field Photos. What users add, edit or delete waits for an administrator
+  // (server/content.ts); a waiting comment or photo is shown only to its author.
+  ensureContentSchema(db);
+  const content = contentModeration(db);
+  const isAdminUser = (res: Response) => res.locals.user.role === 'ADMIN';
+  const viewerNick = (req: Request) => String(currentUser(req)?.nick ?? '');
+  const actor = (res: Response) => ({ id: String(res.locals.user.id), nick: String(res.locals.user.nick) });
+
+  /** Saves an uploaded image as WebP under data/uploads; returns its URL, or an error for the client. */
+  const storeImage = async (imageBase64: string, id: string): Promise<{ url: string } | { error: string }> => {
+    const raw = imageBase64.match(/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/)?.[1] ?? imageBase64;
+    const buffer = Buffer.from(raw, 'base64');
+    if (buffer.length > MAX_PHOTO_BYTES) return { error: 'Zdjęcie przekracza dopuszczalny rozmiar 15 MB.' };
+    const uploadsDir = resolve(process.cwd(), 'data', 'uploads');
+    if (!existsSync(uploadsDir)) mkdirSync(uploadsDir, { recursive: true });
+    const filePath = resolve(uploadsDir, `${id}.webp`);
+    try {
+      // Auto-orient from EXIF, downscale phone-camera sizes, compress to WebP.
+      await sharp(buffer).rotate().resize({ width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82, effort: 4 }).toFile(filePath);
+    } catch {
+      // Not an image, or a format the decoder cannot read: the sender's problem, not a server fault.
+      try { unlinkSync(filePath); } catch { /* nothing was written */ }
+      return { error: 'Nie udało się odczytać zdjęcia. Użyj pliku JPG, PNG lub WebP.' };
+    }
+    return { url: `/api/uploads/${id}.webp` };
+  };
+  const btmapTower = (towerId: string) => {
+    const tower = db.prepare('SELECT id, source FROM towers WHERE id=?').get(towerId) as { id: string; source: string } | undefined;
+    if (!tower) return { status: 404, error: 'Nie znaleziono stacji.' };
+    // Only stations of the BTMap database take comments and photos, not raw UKE permits.
+    if (tower.source !== 'BTMAP' && tower.source !== 'User') return { status: 403, error: 'Komentarze i zdjęcia można dodawać wyłącznie do stacji w bazie BTMap. Stacje z surowego rejestru UKE ich nie obsługują.' };
+    return null;
+  };
+  const PENDING_NOTE = 'Czeka na akceptację administratora.';
+
   app.get('/api/towers/:id/comments', (req, res) => {
-    const comments = db.prepare('SELECT * FROM comments WHERE towerId=? ORDER BY createdAt DESC LIMIT 200').all(String(req.params.id));
-    res.json(comments);
+    res.json(db.prepare("SELECT * FROM comments WHERE towerId=? AND (status='APPROVED' OR userNick=?) ORDER BY createdAt DESC LIMIT 200").all(String(req.params.id), viewerNick(req)));
   });
 
   app.post('/api/towers/:id/comments', requireUser, commentLimit, async (req, res) => {
     try {
       const towerId = String(req.params.id);
-      const tower = db.prepare('SELECT id, source FROM towers WHERE id=?').get(towerId) as { id: string; source: string } | undefined;
-      if (!tower) return res.status(404).json({ error: 'Nie znaleziono stacji.' });
-
-      // Only allow comments on stations added to our BTMap database (not raw UKE permits)
-      const isBtmap = tower.source === 'BTMAP' || tower.source === 'User';
-      if (!isBtmap) {
-        return res.status(403).json({
-          error: 'Komentarze i zdjęcia można dodawać wyłącznie do stacji w bazie BTMap. Stacje z surowego rejestru UKE nie obsługują komentarzy.'
-        });
-      }
-
+      const bad = btmapTower(towerId);
+      if (bad) return res.status(bad.status).json({ error: bad.error });
       const message = text(req.body.text, 2000);
       const imageBase64 = typeof req.body.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
-
-      if (!message && !imageBase64) {
-        return res.status(400).json({ error: 'Wpisz treść komentarza lub dołącz zdjęcie.' });
-      }
-
+      if (!message && !imageBase64) return res.status(400).json({ error: 'Wpisz treść komentarza lub dołącz zdjęcie.' });
+      const status = isAdminUser(res) ? 'APPROVED' : 'PENDING';
+      const createdAt = new Date().toISOString();
       let photoUrl: string | null = null;
       if (imageBase64) {
-        const match = imageBase64.match(/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/);
-        const rawData = match ? match[1] : imageBase64;
-        const buffer = Buffer.from(rawData, 'base64');
-
-        if (buffer.length > MAX_PHOTO_BYTES) {
-          return res.status(400).json({ error: 'Zdjęcie przekracza dopuszczalny rozmiar 15 MB.' });
-        }
-
         const photoId = randomUUID();
-        const uploadsDir = resolve(process.cwd(), 'data', 'uploads');
-        if (!existsSync(uploadsDir)) {
-          mkdirSync(uploadsDir, { recursive: true });
-        }
-        const filename = `${photoId}.webp`;
-        const filePath = resolve(uploadsDir, filename);
-
-        // Auto-orient based on EXIF, downscale large phone camera resolutions, and compress to crisp WebP
-        try {
-          await sharp(buffer)
-            .rotate()
-            .resize({ width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true })
-            .webp({ quality: 82, effort: 4 })
-            .toFile(filePath);
-        } catch {
-          // Not an image, or a format the decoder cannot read: the sender's problem, not a server fault.
-          try { unlinkSync(filePath); } catch { /* nothing was written */ }
-          return res.status(400).json({ error: 'Nie udało się odczytać zdjęcia. Użyj pliku JPG, PNG lub WebP.' });
-        }
-
-        photoUrl = `/api/uploads/${filename}`;
-        const hasMain = db.prepare('SELECT 1 FROM photos WHERE towerId=? AND isMain=1').get(towerId);
-        db.prepare('INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, isMain) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .run(photoId, towerId, res.locals.user.nick, photoUrl, message || null, new Date().toISOString(), hasMain ? 0 : 1);
+        const stored = await storeImage(imageBase64, photoId);
+        if ('error' in stored) return res.status(400).json({ error: stored.error });
+        photoUrl = stored.url;
+        db.prepare('INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, isMain, status) VALUES (?, ?, ?, ?, ?, ?, 0, ?)')
+          .run(photoId, towerId, res.locals.user.nick, photoUrl, message || null, createdAt, status);
       }
-
       const commentId = randomUUID();
-      const createdAt = new Date().toISOString();
-      db.prepare('INSERT INTO comments (id, towerId, userNick, text, photoUrl, createdAt) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(commentId, towerId, res.locals.user.nick, message, photoUrl, createdAt);
-
-      // Award points (+15 for photo, +5 for text comment)
-      const points = photoUrl ? 15 : 5;
-      db.prepare('UPDATE users SET points = points + ? WHERE id = ?').run(points, res.locals.user.id);
-
-      const comment = {
-        id: commentId,
-        towerId,
-        userNick: res.locals.user.nick,
-        text: message,
-        photoUrl,
-        createdAt,
-      };
-      res.status(201).json(comment);
+      db.prepare('INSERT INTO comments (id, towerId, userNick, text, photoUrl, createdAt, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(commentId, towerId, res.locals.user.nick, message, photoUrl, createdAt, status);
+      if (status === 'APPROVED') {
+        if (photoUrl) content.ensureMain(towerId);
+        db.prepare('UPDATE users SET points = points + ? WHERE id = ?').run(photoUrl ? 15 : 5, res.locals.user.id);
+      } else {
+        content.enqueue('COMMENT', { towerId, commentId, text: message, photoUrl }, actor(res));
+      }
+      res.status(201).json({ id: commentId, towerId, userNick: res.locals.user.nick, text: message, photoUrl, createdAt, status, ...(status === 'PENDING' ? { note: PENDING_NOTE } : {}) });
     } catch (err) {
       serverError(res, err, 'Wystąpił błąd podczas dodawania komentarza.');
     }
   });
 
   app.delete('/api/towers/:towerId/comments/:commentId', requireUser, (req, res) => {
-    const comment = db.prepare('SELECT * FROM comments WHERE id=? AND towerId=?').get(String(req.params.commentId), String(req.params.towerId)) as { id: string; userNick: string; photoUrl?: string } | undefined;
+    const comment = db.prepare('SELECT * FROM comments WHERE id=? AND towerId=?').get(String(req.params.commentId), String(req.params.towerId)) as { id: string; towerId: string; userNick: string; text: string; photoUrl?: string; status: string } | undefined;
     if (!comment) return res.status(404).json({ error: 'Nie znaleziono komentarza.' });
     const isAuthor = comment.userNick === res.locals.user.nick;
-    const isAdmin = res.locals.user.role === 'ADMIN';
-    if (!isAuthor && !isAdmin) {
-      return res.status(403).json({ error: 'Brak uprawnień do usunięcia tego komentarza.' });
+    if (!isAuthor && !isAdminUser(res)) return res.status(403).json({ error: 'Brak uprawnień do usunięcia tego komentarza.' });
+    // An administrator deletes at once; so does an author taking back a comment nobody has approved yet.
+    if (isAdminUser(res) || comment.status !== 'APPROVED') {
+      if (comment.status !== 'APPROVED') content.withdraw('COMMENT', 'commentId', comment.id);
+      content.removeComment(comment.id);
+      return res.json({ success: true, message: 'Komentarz został usunięty.' });
     }
-    db.prepare('DELETE FROM comments WHERE id=?').run(comment.id);
-    if (comment.photoUrl) {
-      const fn = basename(comment.photoUrl);
-      const fp = resolve(process.cwd(), 'data', 'uploads', fn);
-      if (existsSync(fp)) {
-        try { unlinkSync(fp); } catch {}
-      }
-      db.prepare('DELETE FROM photos WHERE url=?').run(comment.photoUrl);
-    }
-    res.json({ success: true, message: 'Komentarz został usunięty.' });
+    if (content.waiting('COMMENT_DELETE', 'commentId', comment.id)) return res.status(409).json({ error: 'Usunięcie tego komentarza już czeka na akceptację.' });
+    content.enqueue('COMMENT_DELETE', { towerId: comment.towerId, commentId: comment.id, text: comment.text, photoUrl: comment.photoUrl ?? null }, actor(res));
+    res.status(202).json({ success: true, pending: true, message: 'Usunięcie czeka na akceptację administratora.' });
   });
 
   // ---- Station photos: a gallery with one main photo, a caption and the month it was taken ----
   app.get('/api/towers/:id/photos', (req, res) => res.json(
-    db.prepare('SELECT * FROM photos WHERE towerId=? ORDER BY isMain DESC, COALESCE(takenAt, substr(createdAt,1,7)) DESC, createdAt DESC').all(String(req.params.id))
+    db.prepare("SELECT * FROM photos WHERE towerId=? AND (status='APPROVED' OR userNick=?) ORDER BY status='APPROVED' DESC, isMain DESC, COALESCE(takenAt, substr(createdAt,1,7)) DESC, createdAt DESC")
+      .all(String(req.params.id), viewerNick(req))
       .map(p => ({ ...p, isMain: Boolean(p.isMain) })),
   ));
   /** "YYYY-MM", not in the future; '' clears it, anything else is invalid (undefined). */
@@ -497,40 +481,35 @@ export function createApp(
     if (typeof value !== 'string' || !/^(19|20)\d{2}-(0[1-9]|1[0-2])$/.test(value)) return undefined;
     return value <= new Date().toISOString().slice(0, 7) ? value : undefined;
   };
-  const photoOwnerOrAdmin = (photo: { userNick: string }, res: Response) => photo.userNick === res.locals.user.nick || res.locals.user.role === 'ADMIN';
-  const photoRow = (towerId: string, photoId: string) => db.prepare('SELECT * FROM photos WHERE id=? AND towerId=?').get(photoId, towerId) as { id: string; url: string; userNick: string; isMain: number } | undefined;
-  const publicPhoto = (id: string) => { const p = db.prepare('SELECT * FROM photos WHERE id=?').get(id) as Record<string, unknown>; return { ...p, isMain: Boolean(p.isMain) }; };
+  const photoOwnerOrAdmin = (photo: { userNick: string }, res: Response) => photo.userNick === res.locals.user.nick || isAdminUser(res);
+  const photoRow = (towerId: string, photoId: string) => db.prepare('SELECT * FROM photos WHERE id=? AND towerId=?').get(photoId, towerId) as { id: string; towerId: string; url: string; userNick: string; isMain: number; caption?: string; status: string } | undefined;
+  const publicPhoto = (id: string, extra: Record<string, unknown> = {}) => { const p = db.prepare('SELECT * FROM photos WHERE id=?').get(id) as Record<string, unknown>; return { ...p, isMain: Boolean(p.isMain), ...extra }; };
 
   app.post('/api/towers/:id/photos', requireUser, commentLimit, async (req, res) => {
     try {
       const towerId = String(req.params.id);
-      const tower = db.prepare('SELECT id, source FROM towers WHERE id=?').get(towerId) as { source: string } | undefined;
-      if (!tower) return res.status(404).json({ error: 'Nie znaleziono stacji.' });
-      if (tower.source !== 'BTMAP' && tower.source !== 'User') return res.status(403).json({ error: 'Zdjęcia można dodawać wyłącznie do stacji w bazie BTMap.' });
+      const bad = btmapTower(towerId);
+      if (bad) return res.status(bad.status).json({ error: bad.error });
       const caption = text(req.body.caption, 500);
       const takenAt = takenMonth(req.body.takenAt ?? null);
       if (takenAt === undefined) return res.status(400).json({ error: 'Data zdjęcia: podaj miesiąc i rok (nie z przyszłości).' });
       const imageBase64 = typeof req.body.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
       if (!imageBase64) return res.status(400).json({ error: 'Dołącz zdjęcie.' });
-      const raw = imageBase64.match(/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/)?.[1] ?? imageBase64;
-      const buffer = Buffer.from(raw, 'base64');
-      if (buffer.length > MAX_PHOTO_BYTES) return res.status(400).json({ error: 'Zdjęcie przekracza dopuszczalny rozmiar 15 MB.' });
       const id = randomUUID();
-      const uploadsDir = resolve(process.cwd(), 'data', 'uploads');
-      if (!existsSync(uploadsDir)) mkdirSync(uploadsDir, { recursive: true });
-      const filePath = resolve(uploadsDir, `${id}.webp`);
-      try {
-        await sharp(buffer).rotate().resize({ width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82, effort: 4 }).toFile(filePath);
-      } catch {
-        try { unlinkSync(filePath); } catch { /* nothing was written */ }
-        return res.status(400).json({ error: 'Nie udało się odczytać zdjęcia. Użyj pliku JPG, PNG lub WebP.' });
+      const stored = await storeImage(imageBase64, id);
+      if ('error' in stored) return res.status(400).json({ error: stored.error });
+      const status = isAdminUser(res) ? 'APPROVED' : 'PENDING';
+      const makeMain = req.body.makeMain === true;
+      db.prepare('INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, takenAt, isMain, status) VALUES (?,?,?,?,?,?,?,0,?)')
+        .run(id, towerId, res.locals.user.nick, stored.url, caption || null, new Date().toISOString(), takenAt, status);
+      if (status === 'APPROVED') {
+        // The first photo of a station becomes its main photo.
+        if (makeMain) content.setMain(towerId, id); else content.ensureMain(towerId);
+        db.prepare('UPDATE users SET points = points + 15 WHERE id = ?').run(res.locals.user.id);
+        return res.status(201).json(publicPhoto(id));
       }
-      // The first photo of a station becomes its main photo.
-      const hasMain = db.prepare('SELECT 1 FROM photos WHERE towerId=? AND isMain=1').get(towerId);
-      db.prepare('INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, takenAt, isMain) VALUES (?,?,?,?,?,?,?,?)')
-        .run(id, towerId, res.locals.user.nick, `/api/uploads/${id}.webp`, caption || null, new Date().toISOString(), takenAt, hasMain ? 0 : 1);
-      db.prepare('UPDATE users SET points = points + 15 WHERE id = ?').run(res.locals.user.id);
-      res.status(201).json(publicPhoto(id));
+      content.enqueue('PHOTO', { towerId, photoId: id, url: stored.url, caption, takenAt, makeMain }, actor(res));
+      res.status(201).json(publicPhoto(id, { note: PENDING_NOTE }));
     } catch (err) {
       serverError(res, err, 'Wystąpił błąd podczas dodawania zdjęcia.');
     }
@@ -541,13 +520,21 @@ export function createApp(
     const photo = photoRow(String(req.params.id), String(req.params.photoId));
     if (!photo) return res.status(404).json({ error: 'Nie znaleziono zdjęcia.' });
     if (!photoOwnerOrAdmin(photo, res)) return res.status(403).json({ error: 'Opis może zmienić autor zdjęcia albo administrator.' });
-    if (req.body.caption !== undefined) db.prepare('UPDATE photos SET caption=? WHERE id=?').run(text(req.body.caption, 500) || null, photo.id);
+    const changes: Record<string, unknown> = {};
+    if (req.body.caption !== undefined) changes.caption = text(req.body.caption, 500);
     if (req.body.takenAt !== undefined) {
       const takenAt = takenMonth(req.body.takenAt);
       if (takenAt === undefined) return res.status(400).json({ error: 'Data zdjęcia: podaj miesiąc i rok (nie z przyszłości).' });
-      db.prepare('UPDATE photos SET takenAt=? WHERE id=?').run(takenAt, photo.id);
+      changes.takenAt = takenAt;
     }
-    res.json(publicPhoto(photo.id));
+    // An administrator's edit, or one to a photo still waiting for approval, applies at once.
+    if (isAdminUser(res) || photo.status !== 'APPROVED') {
+      if ('caption' in changes) db.prepare('UPDATE photos SET caption=? WHERE id=?').run(changes.caption || null, photo.id);
+      if ('takenAt' in changes) db.prepare('UPDATE photos SET takenAt=? WHERE id=?').run(changes.takenAt, photo.id);
+      return res.json(publicPhoto(photo.id));
+    }
+    content.enqueue('PHOTO_EDIT', { towerId: photo.towerId, photoId: photo.id, url: photo.url, before: { caption: photo.caption ?? null }, ...changes }, actor(res));
+    res.status(202).json(publicPhoto(photo.id, { pending: true, note: 'Zmiana opisu czeka na akceptację administratora.' }));
   };
   app.patch('/api/towers/:id/photos/:photoId', requireUser, editPhoto);
   app.post('/api/towers/:id/photos/:photoId', requireUser, editPhoto);
@@ -557,8 +544,11 @@ export function createApp(
     const photo = photoRow(towerId, String(req.params.photoId));
     if (!photo) return res.status(404).json({ error: 'Nie znaleziono zdjęcia.' });
     if (!photoOwnerOrAdmin(photo, res)) return res.status(403).json({ error: 'Zdjęcie główne ustawia autor zdjęcia albo administrator.' });
-    db.prepare('UPDATE photos SET isMain = CASE WHEN id=? THEN 1 ELSE 0 END WHERE towerId=?').run(photo.id, towerId);
-    res.json(publicPhoto(photo.id));
+    if (photo.status !== 'APPROVED') return res.status(400).json({ error: 'Zdjęcie czeka jeszcze na akceptację.' });
+    if (isAdminUser(res)) { content.setMain(towerId, photo.id); return res.json(publicPhoto(photo.id)); }
+    if (content.waiting('PHOTO_MAIN', 'photoId', photo.id)) return res.status(409).json({ error: 'Ta zmiana już czeka na akceptację.' });
+    content.enqueue('PHOTO_MAIN', { towerId, photoId: photo.id, url: photo.url, caption: photo.caption ?? null }, actor(res));
+    res.status(202).json(publicPhoto(photo.id, { pending: true, note: 'Zmiana zdjęcia głównego czeka na akceptację administratora.' }));
   });
 
   app.delete('/api/towers/:id/photos/:photoId', requireUser, (req, res) => {
@@ -566,16 +556,14 @@ export function createApp(
     const photo = photoRow(towerId, String(req.params.photoId));
     if (!photo) return res.status(404).json({ error: 'Nie znaleziono zdjęcia.' });
     if (!photoOwnerOrAdmin(photo, res)) return res.status(403).json({ error: 'Zdjęcie może usunąć autor albo administrator.' });
-    db.prepare('DELETE FROM photos WHERE id=?').run(photo.id);
-    db.prepare('UPDATE comments SET photoUrl=NULL WHERE photoUrl=?').run(photo.url);
-    const file = resolve(process.cwd(), 'data', 'uploads', basename(photo.url));
-    if (existsSync(file)) { try { unlinkSync(file); } catch { /* already gone */ } }
-    // Losing the main photo promotes the newest one left.
-    if (photo.isMain) {
-      const next = db.prepare('SELECT id FROM photos WHERE towerId=? ORDER BY createdAt DESC LIMIT 1').get(towerId) as { id: string } | undefined;
-      if (next) db.prepare('UPDATE photos SET isMain=1 WHERE id=?').run(next.id);
+    if (isAdminUser(res) || photo.status !== 'APPROVED') {
+      if (photo.status !== 'APPROVED') content.withdraw('PHOTO', 'photoId', photo.id);
+      content.removePhoto(photo.id);
+      return res.json({ ok: true });
     }
-    res.json({ ok: true });
+    if (content.waiting('PHOTO_DELETE', 'photoId', photo.id)) return res.status(409).json({ error: 'Usunięcie tego zdjęcia już czeka na akceptację.' });
+    content.enqueue('PHOTO_DELETE', { towerId, photoId: photo.id, url: photo.url, caption: photo.caption ?? null }, actor(res));
+    res.status(202).json({ ok: true, pending: true, message: 'Usunięcie czeka na akceptację administratora.' });
   });
   type StationData = {
     operator: string; stationId: string; address: string; province: string; lat: number; lng: number;
@@ -762,6 +750,10 @@ export function createApp(
     try {
       // Reviewing a REPORT never changes station data. Approving a NEW_STATION publishes it as a BTMap record.
       let towerId: string | undefined;
+      // Comments and photos (new ones, edits, deletions): server/content.ts applies or drops them.
+      if(isContentType(item.type)){
+        if(req.body.action==='APPROVE') content.approve(item as never); else content.reject(item as never);
+      }
       if(req.body.action==='APPROVE'){
         if(item.type==='TOWER') throw new Error('Starsze zgłoszenie nie jest już obsługiwane.');
         if(item.type==='NODE_LINK'){
