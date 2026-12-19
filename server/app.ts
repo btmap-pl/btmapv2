@@ -157,6 +157,13 @@ export function createApp(
   const coverageTiles=createTileCache();
   // A phone uploads at most every few minutes; 120 batches per 10 min leaves room for retries.
   const coverageLimit=limiter(120,600000);
+  // Crashes of the web app (its error screen), so they can be found in the server log.
+  const clientErrorLimit = limiter(20,3600000);
+  app.post('/api/client-errors',clientErrorLimit,(req,res)=>{
+    const cut=(v:unknown,n:number)=>typeof v==='string'?v.slice(0,n).replace(/[\r\n]+/g,' | '):'';
+    console.warn(`[client-error] ${cut(req.body?.message,300)} @ ${cut(req.body?.url,200)} :: ${cut(req.body?.stack,1500)} :: ${cut(req.body?.component,800)} :: ${cut(req.headers['user-agent'],160)}`);
+    res.status(204).end();
+  });
   app.post('/api/coverage',coverageLimit,(req,res)=>{try{res.json({accepted:addCoverage(db,req.body)});}catch(e){res.status(400).json({error:(e as Error).message});}});
   app.get('/api/coverage/stats',(req,res)=>{try{res.json(coverageStats(db,typeof req.query.country==='string'?req.query.country:'PL'));}catch(e){serverError(res,e,'Błąd statystyk zasięgu.');}});
   app.get('/api/coverage/meta',(_req,res)=>{try{res.json(coverageMeta(db));}catch(e){serverError(res,e,'Błąd mapy zasięgu.');}});

@@ -644,7 +644,9 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
     [activeSourceTower]
   );
 
-  const [stationMode, setStationMode] = useState<'new' | 'existing'>('new');
+  // Opening a BTMap station (its "Edit" button) is an update of that station, not a new one.
+  const [stationMode, setStationMode] = useState<'new' | 'existing'>(sourceTower?.source === 'BTMAP' ? 'existing' : 'new');
+  const isEdit = stationMode === 'existing' && activeSourceTower?.source === 'BTMAP';
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showErrorList, setShowErrorList] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -1322,7 +1324,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
           <CheckCircle2 size={48} className="ss-success-icon" />
           <h2>Zgłoszenie zostało wysłane</h2>
           <p>
-            Stacja <strong>{stationId}</strong> ({operator}, {city}) trafiła do kolejki moderacji.
+            {isEdit ? 'Zmiany stacji' : 'Stacja'} <strong>{stationId}</strong> ({operator}, {city}) {isEdit ? 'trafiły' : 'trafiła'} do kolejki moderacji.
           </p>
           <button type="button" className="ss-btn" onClick={onClose}>
             <Check size={15} /> Zamknij
@@ -1562,7 +1564,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
           <nav className="ss-crumbs" aria-label="Ścieżka">
             <span>Baza BTMap</span>
             <ChevronRight size={13} />
-            <strong>{activeSourceTower?.stationId ? `Zgłoszenie stacji: ${activeSourceTower.stationId}` : 'Nowe zgłoszenie stacji'}</strong>
+            <strong>{isEdit ? `Edycja stacji: ${activeSourceTower?.stationId || activeSourceTower?.address || ''}` : activeSourceTower?.stationId ? `Zgłoszenie stacji: ${activeSourceTower.stationId}` : 'Nowe zgłoszenie stacji'}</strong>
           </nav>
           <div className="ss-topbar-right">
             {totalErrors > 0 && !submitAttempted ? null : totalErrors > 0 ? (
@@ -1624,7 +1626,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                     <RadioTower size={15} /> Tryb zgłoszenia
                   </span>
                   <div className="ss-seg">
-                    <button type="button" className={stationMode === 'new' ? 'active' : ''} onClick={() => setStationMode('new')}>
+                    <button type="button" className={stationMode === 'new' ? 'active' : ''} onClick={() => { setStationMode('new'); if (activeSourceTower?.source === 'BTMAP') setActiveSourceTower(null); }}>
                       <Plus size={13} /> Nowa stacja
                     </button>
                     <button type="button" className={stationMode === 'existing' ? 'active' : ''} onClick={() => setStationMode('existing')}>
@@ -1723,8 +1725,8 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                     <div className="ss-uke-selected-info">
                       <CheckCircle2 size={16} className="ss-uke-selected-icon" />
                       <div>
-                        <strong>Wybrano stację UKE: {activeSourceTower.operators?.map(o => o.name).join(' / ')} {activeSourceTower.stationId || ''}</strong>
-                        <span>{activeSourceTower.address || activeSourceTower.province} · Załadowano pasma i parametry UKE</span>
+                        <strong>{activeSourceTower.source === 'BTMAP' ? 'Edytujesz stację BTMap' : 'Wybrano stację UKE'}: {activeSourceTower.operators?.map(o => o.name).join(' / ')} {activeSourceTower.stationId || ''}</strong>
+                        <span>{activeSourceTower.address || activeSourceTower.province} · {activeSourceTower.source === 'BTMAP' ? 'Wczytano obecne pasma i komórki' : 'Załadowano pasma i parametry UKE'}</span>
                       </div>
                     </div>
                     <button type="button" className="ss-btn-subtle" onClick={handleClearUkeTower} title="Odłącz to pozwolenie">
