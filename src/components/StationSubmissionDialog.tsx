@@ -45,7 +45,8 @@ import {
   bandPlanFor,
   POLISH_BAND_PLAN,
 } from '../../shared/cellValidation';
-import { COUNTRIES, countryAt } from '../../shared/countries';
+import { COUNTRIES, countryAt, type CountryCode } from '../../shared/countries';
+import { CountrySwitch } from './CountryFlag';
 import { splitAddress } from '../../shared/address';
 
 const PROVINCES = [
@@ -625,6 +626,13 @@ function OwnerSelect({ value, options, onChange }: { value: string; options: str
   );
 }
 
+/** Where the pin goes when the country is switched: the capital. */
+const COUNTRY_START: Record<CountryCode, [number, number]> = {
+  PL: [52.2297, 21.0122],
+  RO: [44.4268, 26.1025],
+  UA: [50.4501, 30.5234],
+};
+
 export default function StationSubmissionDialog({ sourceTower, initialCenter, onClose, onSuccess }: Props) {
   const [activeSourceTower, setActiveSourceTower] = useState<Tower | null>(sourceTower || null);
   const [showUkeLocations, setShowUkeLocations] = useState(true);
@@ -995,6 +1003,17 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
   }, []);
 
   const handleClearUkeTower = () => {
+    setActiveSourceTower(null);
+  };
+
+  // Choosing a country moves the pin to its capital; the pin then decides the operators and bands.
+  const chooseCountry = (code: CountryCode) => {
+    if (country?.code === code) return;
+    const [a, b] = COUNTRY_START[code];
+    setLat(a.toFixed(6));
+    setLng(b.toFixed(6));
+    setMapCenter([a, b]);
+    setMastTower(null);
     setActiveSourceTower(null);
   };
 
@@ -1613,6 +1632,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                   <span className="ss-card-title">
                     <Signal size={15} /> Operator
                   </span>
+                  <CountrySwitch value={country?.code ?? 'PL'} onChange={chooseCountry} isPl />
                 </div>
                 <div className="ss-card-body">
                   <div className="ss-operator-selector" role="radiogroup" aria-label="Wybierz operatora sieci">

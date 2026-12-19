@@ -2108,3 +2108,11 @@
 /* Map layer switches above the mini map: UKE points and stations already in the database. */
 .ss-map-layers { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: flex-end; }
 .ss-backdrop .ss-mast-banner { margin-top: 8px; }
+
+/* Country switch in the operator card: compact, next to the title */
+.ss-card-operator .ss-card-head { flex-wrap: wrap; }
+.ss-card-operator .country-switch { padding: 3px; border-radius: 10px; }
+.ss-card-operator .country-switch button { min-height: 28px; padding: 3px 10px 3px 8px; border-radius: 7px; }
+@media (max-width: 640px) {
+  .ss-card-operator .country-switch { width: 100%; }
+}
