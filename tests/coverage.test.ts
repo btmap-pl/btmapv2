@@ -70,3 +70,18 @@ test('coverage stats give each operator its share of the measured area and of it
   assert.equal(coverageQuality('GSM',-80),'fair');
   db.close();
 });
+
+test('romanian and ukrainian measurements land on their networks, including band 2 (1900)',()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);
+  const accepted=addCoverage(db,{samples:[
+    // Vodafone RO B2 in Baia Mare, Orange RO n78, Kyivstar LTE in Kyiv, lifecell B40.
+    {lat:47.66,lng:23.58,mcc:'226',mnc:'01',tech:'LTE',band:'1900',rsrp:-69},
+    {lat:47.66,lng:23.58,mcc:'226',mnc:'10',tech:'NR',band:'3500',rsrp:-95},
+    {lat:50.45,lng:30.52,mcc:'255',mnc:'03',tech:'LTE',band:'1800',rsrp:-90},
+    {lat:50.45,lng:30.52,mcc:'255',mnc:'06',tech:'LTE',band:'2300',rsrp:-100},
+  ]});
+  assert.equal(accepted,4);
+  assert.deepEqual(coverageStats(db,'RO').operators.map(o=>o.operator).sort(),['Orange RO','Vodafone RO']);
+  assert.ok(coverageStats(db,'UA').operators.some(o=>o.operator==='Kyivstar'));
+  db.close();
+});

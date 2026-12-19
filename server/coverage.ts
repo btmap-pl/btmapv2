@@ -23,7 +23,7 @@ export const COVERAGE_OPERATORS = COVERAGE_NETWORKS.map(n => n.operator);
 const hexRgb = (hex: string): [number, number, number] => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 const OPERATOR_COLORS: Record<string, [number, number, number]> = Object.fromEntries(COVERAGE_NETWORKS.map(n => [n.operator, hexRgb(n.color)]));
 const TECHS = new Set(['LTE', '5G', 'UMTS', 'GSM']);
-const BANDS = new Set(['700', '800', '900', '1500', '1800', '2100', '2300', '2600', '3500', '3600', '3700']);
+const BANDS = new Set(['700', '800', '900', '1500', '1800', '1900', '2100', '2300', '2600', '3500', '3600', '3700']);
 
 export function ensureCoverageSchema(db: DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS coverage (
