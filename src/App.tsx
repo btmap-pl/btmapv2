@@ -12,7 +12,8 @@ import DetailsPanel from './components/DetailsPanel';
 import ChangelogView from './components/ChangelogView';
 import KmzView from './components/KmzView';
 import {AuthDialog,ProfileDialog,SubmitDialog} from './components/Forms';
-import {DatabaseView,GuidesView,StatsView,type StatsSection} from './components/Views';
+import {DatabaseView,GuidesView,StatsView,readStatsCountry,statsSectionsFor,type StatsSection} from './components/Views';
+import type {FlagCountry} from './components/CountryFlag';
 import {AdminView} from './components/AdminPanel';
 import StationSubmissionDialog from './components/StationSubmissionDialog';
 import TerrainProfileDialog from './components/TerrainProfileDialog';
@@ -65,15 +66,21 @@ export default function App(){
   }),[t]);
   const [view,setView]=useState<View>(readView);
   const [statsSection,setStatsSection]=useState<StatsSection>('uke');
+  // The statistics country (flag switch) decides which sections the side menu offers.
+  const [statsCountry,setStatsCountryState]=useState<FlagCountry>(readStatsCountry);
+  const setStatsCountry=(next:FlagCountry)=>{
+    setStatsCountryState(next);
+    if(!statsSectionsFor(next).includes(statsSection))setStatsSection('btmap');
+  };
   const [statsExpanded,setStatsExpanded]=useState<boolean>(()=>readView()==='stats');
   const statsSubItems=useMemo(()=>[
     {id:'uke' as const,label:lang==='pl'?'Rejestr UKE':'UKE Registry'},
     {id:'radiolines' as const,label:lang==='pl'?'Radiolinie UKE':'UKE Microwave Links'},
-    {id:'btmap' as const,label:lang==='pl'?'Wewnętrzna baza':'Internal Database'},
+    {id:'btmap' as const,label:statsCountry==='PL'?(lang==='pl'?'Wewnętrzna baza':'Internal Database'):(lang==='pl'?'Stacje społeczności':'Community stations')},
     {id:'coverage' as const,label:lang==='pl'?'Zasięg (pomiary)':'Coverage (measured)'},
     {id:'growth' as const,label:lang==='pl'?'Nowe stacje i pasma':'New Sites & Bands'},
     {id:'quality' as const,label:lang==='pl'?'Jakość danych':'Data Quality'},
-  ],[lang]);
+  ].filter(item=>statsSectionsFor(statsCountry).includes(item.id)),[lang,statsCountry]);
   const [filters,setFilters]=useState<Filters>(DEFAULT_FILTERS);
   const [showPem,setShowPem]=useState(false);
   const [showAzimuths,setShowAzimuths]=useState(false);
@@ -571,7 +578,7 @@ export default function App(){
               }
             }
           }}/>}
-        </div>:<div className="page-workspace">{view==='database'?<><div className="database-filter-action"><button className="secondary-button" aria-expanded={panel==='filters'} onClick={()=>togglePanel('filters')}><SlidersHorizontal size={16}/>{t.filters}{filterTotal?` (${filterTotal})`:''}</button></div><DatabaseView result={result} loading={loading} error={error} query={query} onQuery={q=>{setQuery(q);setPage(0);}} page={page} onPage={setPage} onSelect={openOnMap} onRetry={()=>setRefresh(r=>r+1)} onOpenCreateStation={()=>openCreateStation(null)} source={filters.source}/>{panel==='filters'&&filterPanel}</>:view==='changelog'?<ChangelogView/>:view==='stats'?<StatsView health={health} error={healthError} onRetry={loadHealth} section={statsSection} onSectionChange={setStatsSection}/>:view==='kmz'?<KmzView/>:view==='guides'?<GuidesView/>:user?.role==='ADMIN'?<AdminView user={user} onUpdate={()=>setRefresh(r=>r+1)}/>:<div className="empty-state"><h2>{t.adminRequired}</h2><button className="primary-button" onClick={()=>changeView('map')}>{t.backToMap}</button></div>}</div>}
+        </div>:<div className="page-workspace">{view==='database'?<><div className="database-filter-action"><button className="secondary-button" aria-expanded={panel==='filters'} onClick={()=>togglePanel('filters')}><SlidersHorizontal size={16}/>{t.filters}{filterTotal?` (${filterTotal})`:''}</button></div><DatabaseView result={result} loading={loading} error={error} query={query} onQuery={q=>{setQuery(q);setPage(0);}} page={page} onPage={setPage} onSelect={openOnMap} onRetry={()=>setRefresh(r=>r+1)} onOpenCreateStation={()=>openCreateStation(null)} source={filters.source}/>{panel==='filters'&&filterPanel}</>:view==='changelog'?<ChangelogView/>:view==='stats'?<StatsView health={health} error={healthError} onRetry={loadHealth} section={statsSection} onSectionChange={setStatsSection} country={statsCountry} onCountryChange={setStatsCountry}/>:view==='kmz'?<KmzView/>:view==='guides'?<GuidesView/>:user?.role==='ADMIN'?<AdminView user={user} onUpdate={()=>setRefresh(r=>r+1)}/>:<div className="empty-state"><h2>{t.adminRequired}</h2><button className="primary-button" onClick={()=>changeView('map')}>{t.backToMap}</button></div>}</div>}
       </main>
     </section>
     {notice&&<div className="toast" role="status"><Info size={19}/><span>{notice}</span><button className="icon-button" aria-label={t.close} onClick={()=>setNotice('')}><X size={17}/></button></div>}

@@ -25,6 +25,19 @@ import { useI18n } from '../lib/i18n';
 import { CountrySwitch, type FlagCountry } from './CountryFlag';
 import '../stats.css';
 
+/** The country last chosen in statistics, kept per browser. */
+export function readStatsCountry(): FlagCountry {
+  try { const saved = localStorage.getItem('btmap-stats-country'); return saved === 'RO' || saved === 'UA' ? saved : 'PL'; } catch { return 'PL'; }
+}
+function saveStatsCountry(c: FlagCountry) {
+  try { localStorage.setItem('btmap-stats-country', c); } catch { /* private mode */ }
+}
+
+/** Sections that exist for a country: Romania and Ukraine have no UKE registry, radio links or growth data. */
+export function statsSectionsFor(country: FlagCountry): StatsSection[] {
+  return country === 'PL' ? ['uke', 'radiolines', 'btmap', 'coverage', 'growth', 'quality'] : ['btmap', 'coverage'];
+}
+
 export type StatsSection = 'uke' | 'radiolines' | 'btmap' | 'romania' | 'ukraine' | 'coverage' | 'growth' | 'quality';
 
 interface StatsGrowthOperatorBar {
@@ -298,12 +311,16 @@ export function StatsView({
   onRetry,
   section: externalSection,
   onSectionChange,
+  country: externalCountry,
+  onCountryChange,
 }: {
   health: Health | null;
   error: string;
   onRetry: () => void;
   section?: StatsSection;
   onSectionChange?: (s: StatsSection) => void;
+  country?: FlagCountry;
+  onCountryChange?: (c: FlagCountry) => void;
 }) {
   const { lang } = useI18n();
   const isPl = lang === 'pl';
@@ -316,19 +333,13 @@ export function StatsView({
   };
   // The country is a switch above every view, not a section of its own. Romania and Ukraine have
   // community stations and measured coverage only, so other views show their station statistics.
-  const [country, setCountryState] = useState<FlagCountry>(() => {
-    if (requested === 'romania') return 'RO';
-    if (requested === 'ukraine') return 'UA';
-    try { const saved = localStorage.getItem('btmap-stats-country'); return saved === 'RO' || saved === 'UA' ? saved : 'PL'; } catch { return 'PL'; }
-  });
+  const [internalCountry, setInternalCountry] = useState<FlagCountry>(readStatsCountry);
+  const country = externalCountry ?? internalCountry;
   const setCountry = (next: FlagCountry) => {
-    setCountryState(next);
-    try { localStorage.setItem('btmap-stats-country', next); } catch { /* private mode */ }
+    setInternalCountry(next);
+    saveStatsCountry(next);
+    onCountryChange?.(next);
   };
-  useEffect(() => {
-    if (requested === 'romania') setCountry('RO');
-    else if (requested === 'ukraine') setCountry('UA');
-  }, [requested]);
   const activeSection: StatsSection = requested === 'coverage' ? 'coverage'
     : country === 'RO' ? 'romania'
     : country === 'UA' ? 'ukraine'
