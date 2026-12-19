@@ -208,5 +208,8 @@
 /* Sign in with Google: Google's own button, then a divider above the password form. */
 .google-signin { display:flex; flex-direction:column; gap:14px; margin-bottom:17px; }
 .google-signin-button { min-height:44px; display:flex; justify-content:center; }
+/* Google draws the button in an iframe; under the page's dark colour scheme the browser paints that
+   iframe's canvas white, a white frame around the button. Light scheme keeps the canvas transparent. */
+.google-signin-button iframe { color-scheme: light; }
 .auth-divider { display:flex; align-items:center; gap:12px; color:var(--muted); font-size:11px; }
 .auth-divider::before,.auth-divider::after { content:''; flex:1; height:1px; background:var(--line); }
