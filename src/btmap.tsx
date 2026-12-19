@@ -26,6 +26,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 }
 
 import './workspace.css';
+import './admin.css';
 import './filters.css';
 import './station.css';
 import './station-history.css';

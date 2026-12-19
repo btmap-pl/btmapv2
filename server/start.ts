@@ -20,7 +20,7 @@ const ukeSync = createUkeSync(db);
 const radiolineSync = createRadiolineSync(db);
 const port = Number(process.env.PORT || 3001);
 
-const server = createApp(db, si2pem).listen(port, process.env.HOST || '127.0.0.1', () => {
+const server = createApp(db, si2pem, { syncs: { uke: ukeSync, radiolines: radiolineSync } }).listen(port, process.env.HOST || '127.0.0.1', () => {
   console.log(`BTMap v2 API: http://127.0.0.1:${port}`);
   si2pem.start();
   ukeSync.start();

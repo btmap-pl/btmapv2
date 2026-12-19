@@ -174,7 +174,8 @@ export function GuidesView(){
   </section>;
 }
 
-export function AdminView({user,onUpdate}:{user:User;onUpdate:()=>void}){
+/** Submissions waiting for review, with approve / reject (admin panel tab). */
+export function ModerationQueue({onUpdate}:{onUpdate:()=>void}){
   const {t} = useI18n();
   const [items,setItems]=useState<Submission[]>([]);
   const [error,setError]=useState('');
@@ -202,14 +203,7 @@ export function AdminView({user,onUpdate}:{user:User;onUpdate:()=>void}){
     }
   };
 
-  return <section className="content-view">
-    <div className="page-heading">
-      <div>
-        <h1>{t.adminTitle}</h1>
-        <p>{t.adminSubtitle(user.nick)}</p>
-      </div>
-      <ShieldCheck size={26}/>
-    </div>
+  return <div className="moderation-queue">
     {error&&<p className="form-error">{error}</p>}
     {loading ? (
       <p className="muted">{t.filterLoading}</p>
@@ -266,5 +260,5 @@ export function AdminView({user,onUpdate}:{user:User;onUpdate:()=>void}){
         <button className="secondary-button" onClick={load}>{t.adminRefresh}</button>
       </div>
     )}
-  </section>;
+  </div>;
 }

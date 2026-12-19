@@ -27,6 +27,7 @@ import {cleanNodeLinkRequest, resolveNodeLink, saveNodeLink, withNodeLinks, getN
 import { countryAt } from '../shared/countries.ts';
 import { stampCells } from '../shared/cellStamps.ts';
 import { ensureGoogleSchema, googleAccount, googleKeys as defaultGoogleKeys, verifyGoogleIdToken, type GoogleKeyProvider } from './googleAuth.ts';
+import { registerAdminRoutes, type SyncJobs } from './admin.ts';
 
 type User = { id: string; email: string; nick: string; role: string; points: number; level: number };
 const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level });
@@ -55,7 +56,8 @@ export function createApp(
     trustProxy = process.env.TRUST_PROXY,
     googleClientId = process.env.GOOGLE_CLIENT_ID || '',
     googleKeys = defaultGoogleKeys,
-  }: { trustProxy?: string; googleClientId?: string; googleKeys?: GoogleKeyProvider } = {},
+    syncs = {},
+  }: { trustProxy?: string; googleClientId?: string; googleKeys?: GoogleKeyProvider; syncs?: SyncJobs } = {},
 ) {
   const app = express();
   // Behind a reverse proxy req.ip is the proxy itself, so every visitor would share one rate-limit bucket.
@@ -86,9 +88,11 @@ export function createApp(
     next();
   });
   const sessionToken = (req: Request) => req.headers.cookie?.split(';').map(c=>c.trim()).find(c=>c.startsWith('btmap_session='))?.slice(14) || '';
-  const currentUser = (req: Request) => db.prepare('SELECT u.* FROM users u JOIN sessions s ON s.userId=u.id WHERE s.token=? AND s.expiresAt>?').get(digest(sessionToken(req)), Date.now()) as (User & Record<string, unknown>) | undefined;
+  // A blocked account has no session that counts, even one that has not expired yet.
+  const currentUser = (req: Request) => db.prepare("SELECT u.* FROM users u JOIN sessions s ON s.userId=u.id WHERE s.token=? AND s.expiresAt>? AND COALESCE(u.role,'USER')!='BLOCKED'").get(digest(sessionToken(req)), Date.now()) as (User & Record<string, unknown>) | undefined;
   const requireUser = (req: Request,res: Response,next: NextFunction) => { const user=currentUser(req); if(!user) return res.status(401).json({error:'Zaloguj się, aby kontynuować.'}); res.locals.user=user; next(); };
   const requireAdmin = (req: Request,res: Response,next: NextFunction) => { const user=currentUser(req); if(user?.role!=='ADMIN') return res.status(403).json({error:'Ta sekcja wymaga konta administratora.'}); res.locals.user=user; next(); };
+  const BLOCKED = 'To konto zostało zablokowane przez administratora.';
   const log = (nick:string,action:string,target:string) => db.prepare('INSERT INTO logs (id,userNick,action,target,status,createdAt) VALUES (?,?,?,?,?,?)').run(randomUUID(),nick,action,target,'SUCCESS',new Date().toISOString());
   const setSession = (res:Response,id:string) => {
     const token=randomBytes(32).toString('hex');
@@ -130,6 +134,7 @@ export function createApp(
     const ident=text(req.body.email,254);
     const user=db.prepare('SELECT * FROM users WHERE (email=? OR nick=?) COLLATE NOCASE').get(ident,ident) as Record<string,unknown> | undefined;
     if(!user?.password || !await bcrypt.compare(text(req.body.password,128),String(user.password))) return res.status(401).json({error:'Nieprawidłowy login, e-mail lub hasło.'});
+    if(user.role==='BLOCKED') return res.status(403).json({error:BLOCKED});
     setSession(res,String(user.id)); res.json(publicUser(user));
   });
   // Sign-in with Google (Google Identity Services); off until GOOGLE_CLIENT_ID is set.
@@ -141,6 +146,7 @@ export function createApp(
     try{ claims=await verifyGoogleIdToken(text(req.body.credential,4096),googleClientId,googleKeys); }
     catch(e){ return res.status(401).json({error:(e as Error).message}); }
     const account=googleAccount(db,claims);
+    if((db.prepare('SELECT role FROM users WHERE id=?').get(account.id) as {role?:string}|undefined)?.role==='BLOCKED') return res.status(403).json({error:BLOCKED});
     if(account.created) log(String((db.prepare('SELECT nick FROM users WHERE id=?').get(account.id) as {nick:string}).nick),'REGISTER_GOOGLE',account.id);
     setSession(res,account.id); res.status(account.created?201:200).json(publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(account.id)!));
   });
@@ -649,7 +655,6 @@ export function createApp(
   app.get('/api/my/submissions',requireUser,(_req,res)=>res.json(db.prepare('SELECT id,type,status,createdAt FROM queue WHERE userId=? ORDER BY createdAt DESC').all(res.locals.user.id)));
   app.use('/api/admin',requireAdmin);
   app.get('/api/admin/queue',(_req,res)=>res.json(db.prepare("SELECT * FROM queue WHERE status='PENDING' ORDER BY createdAt").all().map(r=>({...r,data:JSON.parse(String(r.data))}))));
-  app.get('/api/admin/users',(_req,res)=>res.json(db.prepare('SELECT id,email,nick,role,points,createdAt FROM users ORDER BY createdAt DESC').all()));
   app.get('/api/admin/logs',(_req,res)=>res.json(db.prepare('SELECT * FROM logs ORDER BY createdAt DESC LIMIT 100').all()));
   app.post('/api/admin/moderate',(req,res)=>{
     const item=db.prepare("SELECT * FROM queue WHERE id=? AND status='PENDING'").get(text(req.body.id,200));
@@ -698,6 +703,7 @@ export function createApp(
       log(res.locals.user.nick,req.body.action,String(item.id));db.exec('COMMIT');cachedStats=null;invalidateStatsCache();res.json(towerId?{ok:true,towerId}:{ok:true});
     } catch(e){db.exec('ROLLBACK');res.status(400).json({error:(e as Error).message});}
   });
+  registerAdminRoutes(app, db, { version: APP_VERSION, syncs: { ...(si2pem ? { si2pem } : {}), ...syncs }, onDataChanged: () => { cachedStats=null; invalidateStatsCache(); }, log });
   app.use('/api',(_req,res)=>res.status(404).json({error:'Nie znaleziono tej funkcji API.'}));
   app.use((error:Error&{type?:string},_req:Request,res:Response,_next:NextFunction)=>{
     if(error.type==='entity.too.large')return res.status(413).json({error:'Przesyłane dane są za duże. Zdjęcie może mieć maksymalnie 15 MB.'});

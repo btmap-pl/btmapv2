@@ -744,5 +744,9 @@ export function createRadiolineSync(db: DatabaseSync) {
       // Let a sync in progress finish its transaction before the database is closed.
       await running;
     },
+    /** Checks for a new monthly list now (admin panel). */
+    syncNow() {
+      return checkAndSyncMonthlyRadiolines();
+    },
   };
 }

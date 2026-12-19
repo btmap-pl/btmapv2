@@ -12,7 +12,8 @@ import DetailsPanel from './components/DetailsPanel';
 import ChangelogView from './components/ChangelogView';
 import KmzView from './components/KmzView';
 import {AuthDialog,ProfileDialog,SubmitDialog} from './components/Forms';
-import {AdminView,DatabaseView,GuidesView,StatsView,type StatsSection} from './components/Views';
+import {DatabaseView,GuidesView,StatsView,type StatsSection} from './components/Views';
+import {AdminView} from './components/AdminPanel';
 import StationSubmissionDialog from './components/StationSubmissionDialog';
 import TerrainProfileDialog from './components/TerrainProfileDialog';
 import AreaEvaluationDialog from './components/AreaEvaluationDialog';
@@ -69,8 +70,6 @@ export default function App(){
     {id:'uke' as const,label:lang==='pl'?'Rejestr UKE':'UKE Registry'},
     {id:'radiolines' as const,label:lang==='pl'?'Radiolinie UKE':'UKE Microwave Links'},
     {id:'btmap' as const,label:lang==='pl'?'Wewnętrzna baza':'Internal Database'},
-    {id:'romania' as const,label:lang==='pl'?'Rumunia':'Romania'},
-    {id:'ukraine' as const,label:lang==='pl'?'Ukraina':'Ukraine'},
     {id:'coverage' as const,label:lang==='pl'?'Zasięg (pomiary)':'Coverage (measured)'},
     {id:'growth' as const,label:lang==='pl'?'Nowe stacje i pasma':'New Sites & Bands'},
     {id:'quality' as const,label:lang==='pl'?'Jakość danych':'Data Quality'},
