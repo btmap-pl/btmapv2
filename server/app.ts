@@ -73,7 +73,7 @@ export function createApp(
   // Only the photo comment endpoint accepts large bodies; everything else stays small.
   const jsonBody = express.json({ limit: MAX_JSON_BODY_BYTES });
   const photoBody = express.json({ limit: MAX_PHOTO_BODY_BYTES });
-  app.use((req, res, next) => (/^\/api\/towers\/[^/]+\/comments\/?$/.test(req.path) ? photoBody : jsonBody)(req, res, next));
+  app.use((req, res, next) => (/^\/api\/towers\/[^/]+\/(comments|photos)\/?$/.test(req.path) ? photoBody : jsonBody)(req, res, next));
   app.use((req,res,next) => {
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cache-Control','no-store');
@@ -438,8 +438,9 @@ export function createApp(
         }
 
         photoUrl = `/api/uploads/${filename}`;
-        db.prepare('INSERT INTO photos (id, towerId, userNick, url, caption, createdAt) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(photoId, towerId, res.locals.user.nick, photoUrl, message || null, new Date().toISOString());
+        const hasMain = db.prepare('SELECT 1 FROM photos WHERE towerId=? AND isMain=1').get(towerId);
+        db.prepare('INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, isMain) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(photoId, towerId, res.locals.user.nick, photoUrl, message || null, new Date().toISOString(), hasMain ? 0 : 1);
       }
 
       const commentId = randomUUID();
@@ -485,7 +486,94 @@ export function createApp(
     res.json({ success: true, message: 'Komentarz został usunięty.' });
   });
 
-  app.get('/api/towers/:id/photos', (req, res) => res.json(db.prepare('SELECT * FROM photos WHERE towerId=? ORDER BY createdAt DESC').all(String(req.params.id))));
+  // ---- Station photos: a gallery with one main photo, a caption and the month it was taken ----
+  app.get('/api/towers/:id/photos', (req, res) => res.json(
+    db.prepare('SELECT * FROM photos WHERE towerId=? ORDER BY isMain DESC, COALESCE(takenAt, substr(createdAt,1,7)) DESC, createdAt DESC').all(String(req.params.id))
+      .map(p => ({ ...p, isMain: Boolean(p.isMain) })),
+  ));
+  /** "YYYY-MM", not in the future; '' clears it, anything else is invalid (undefined). */
+  const takenMonth = (value: unknown): string | null | undefined => {
+    if (value === null || value === '') return null;
+    if (typeof value !== 'string' || !/^(19|20)\d{2}-(0[1-9]|1[0-2])$/.test(value)) return undefined;
+    return value <= new Date().toISOString().slice(0, 7) ? value : undefined;
+  };
+  const photoOwnerOrAdmin = (photo: { userNick: string }, res: Response) => photo.userNick === res.locals.user.nick || res.locals.user.role === 'ADMIN';
+  const photoRow = (towerId: string, photoId: string) => db.prepare('SELECT * FROM photos WHERE id=? AND towerId=?').get(photoId, towerId) as { id: string; url: string; userNick: string; isMain: number } | undefined;
+  const publicPhoto = (id: string) => { const p = db.prepare('SELECT * FROM photos WHERE id=?').get(id) as Record<string, unknown>; return { ...p, isMain: Boolean(p.isMain) }; };
+
+  app.post('/api/towers/:id/photos', requireUser, commentLimit, async (req, res) => {
+    try {
+      const towerId = String(req.params.id);
+      const tower = db.prepare('SELECT id, source FROM towers WHERE id=?').get(towerId) as { source: string } | undefined;
+      if (!tower) return res.status(404).json({ error: 'Nie znaleziono stacji.' });
+      if (tower.source !== 'BTMAP' && tower.source !== 'User') return res.status(403).json({ error: 'Zdjęcia można dodawać wyłącznie do stacji w bazie BTMap.' });
+      const caption = text(req.body.caption, 500);
+      const takenAt = takenMonth(req.body.takenAt ?? null);
+      if (takenAt === undefined) return res.status(400).json({ error: 'Data zdjęcia: podaj miesiąc i rok (nie z przyszłości).' });
+      const imageBase64 = typeof req.body.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+      if (!imageBase64) return res.status(400).json({ error: 'Dołącz zdjęcie.' });
+      const raw = imageBase64.match(/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/)?.[1] ?? imageBase64;
+      const buffer = Buffer.from(raw, 'base64');
+      if (buffer.length > MAX_PHOTO_BYTES) return res.status(400).json({ error: 'Zdjęcie przekracza dopuszczalny rozmiar 15 MB.' });
+      const id = randomUUID();
+      const uploadsDir = resolve(process.cwd(), 'data', 'uploads');
+      if (!existsSync(uploadsDir)) mkdirSync(uploadsDir, { recursive: true });
+      const filePath = resolve(uploadsDir, `${id}.webp`);
+      try {
+        await sharp(buffer).rotate().resize({ width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82, effort: 4 }).toFile(filePath);
+      } catch {
+        try { unlinkSync(filePath); } catch { /* nothing was written */ }
+        return res.status(400).json({ error: 'Nie udało się odczytać zdjęcia. Użyj pliku JPG, PNG lub WebP.' });
+      }
+      // The first photo of a station becomes its main photo.
+      const hasMain = db.prepare('SELECT 1 FROM photos WHERE towerId=? AND isMain=1').get(towerId);
+      db.prepare('INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, takenAt, isMain) VALUES (?,?,?,?,?,?,?,?)')
+        .run(id, towerId, res.locals.user.nick, `/api/uploads/${id}.webp`, caption || null, new Date().toISOString(), takenAt, hasMain ? 0 : 1);
+      db.prepare('UPDATE users SET points = points + 15 WHERE id = ?').run(res.locals.user.id);
+      res.status(201).json(publicPhoto(id));
+    } catch (err) {
+      serverError(res, err, 'Wystąpił błąd podczas dodawania zdjęcia.');
+    }
+  });
+
+  app.patch('/api/towers/:id/photos/:photoId', requireUser, (req, res) => {
+    const photo = photoRow(String(req.params.id), String(req.params.photoId));
+    if (!photo) return res.status(404).json({ error: 'Nie znaleziono zdjęcia.' });
+    if (!photoOwnerOrAdmin(photo, res)) return res.status(403).json({ error: 'Opis może zmienić autor zdjęcia albo administrator.' });
+    if (req.body.caption !== undefined) db.prepare('UPDATE photos SET caption=? WHERE id=?').run(text(req.body.caption, 500) || null, photo.id);
+    if (req.body.takenAt !== undefined) {
+      const takenAt = takenMonth(req.body.takenAt);
+      if (takenAt === undefined) return res.status(400).json({ error: 'Data zdjęcia: podaj miesiąc i rok (nie z przyszłości).' });
+      db.prepare('UPDATE photos SET takenAt=? WHERE id=?').run(takenAt, photo.id);
+    }
+    res.json(publicPhoto(photo.id));
+  });
+
+  app.post('/api/towers/:id/photos/:photoId/main', requireUser, (req, res) => {
+    const towerId = String(req.params.id);
+    const photo = photoRow(towerId, String(req.params.photoId));
+    if (!photo) return res.status(404).json({ error: 'Nie znaleziono zdjęcia.' });
+    if (!photoOwnerOrAdmin(photo, res)) return res.status(403).json({ error: 'Zdjęcie główne ustawia autor zdjęcia albo administrator.' });
+    db.prepare('UPDATE photos SET isMain = CASE WHEN id=? THEN 1 ELSE 0 END WHERE towerId=?').run(photo.id, towerId);
+    res.json(publicPhoto(photo.id));
+  });
+
+  app.delete('/api/towers/:id/photos/:photoId', requireUser, (req, res) => {
+    const towerId = String(req.params.id);
+    const photo = photoRow(towerId, String(req.params.photoId));
+    if (!photo) return res.status(404).json({ error: 'Nie znaleziono zdjęcia.' });
+    if (!photoOwnerOrAdmin(photo, res)) return res.status(403).json({ error: 'Zdjęcie może usunąć autor albo administrator.' });
+    db.prepare('DELETE FROM photos WHERE id=?').run(photo.id);
+    db.prepare('UPDATE comments SET photoUrl=NULL WHERE photoUrl=?').run(photo.url);
+    const file = resolve(process.cwd(), 'data', 'uploads', basename(photo.url));
+    if (existsSync(file)) { try { unlinkSync(file); } catch { /* already gone */ } }
+    // Losing the main photo promotes the newest one left.
+    if (photo.isMain) {
+      const next = db.prepare('SELECT id FROM photos WHERE towerId=? ORDER BY createdAt DESC LIMIT 1').get(towerId) as { id: string } | undefined;
+      if (next) db.prepare('UPDATE photos SET isMain=1 WHERE id=?').run(next.id);
+    }
+    res.json({ ok: true });
+  });
   type StationData = {
     operator: string; stationId: string; address: string; province: string; lat: number; lng: number;
     mastType: string; owner: string; height: number | null; notes: string; cells: unknown; sourceTowerId: string | null;

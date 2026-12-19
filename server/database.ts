@@ -124,6 +124,11 @@ export function openDatabase(
   const towerColumns = db.prepare('PRAGMA table_info(towers)').all() as Array<{ name: string }>;
   if (!towerColumns.some(c => c.name === 'country')) db.exec("ALTER TABLE towers ADD COLUMN country TEXT NOT NULL DEFAULT 'PL'");
   db.exec('CREATE INDEX IF NOT EXISTS towers_country ON towers(country)');
+  // Station photos: the month a photo was taken (YYYY-MM, as the author remembers it) and the one shown first.
+  const photoColumns = db.prepare('PRAGMA table_info(photos)').all() as Array<{ name: string }>;
+  if (!photoColumns.some(c => c.name === 'takenAt')) db.exec('ALTER TABLE photos ADD COLUMN takenAt TEXT');
+  if (!photoColumns.some(c => c.name === 'isMain')) db.exec('ALTER TABLE photos ADD COLUMN isMain INTEGER NOT NULL DEFAULT 0');
+  db.exec('CREATE INDEX IF NOT EXISTS photos_tower ON photos(towerId)');
   const queueColumns = db.prepare('PRAGMA table_info(queue)').all();
   if (!queueColumns.some(column => column.name === 'userId')) db.exec('ALTER TABLE queue ADD COLUMN userId TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS queue_user ON queue(userId)');
