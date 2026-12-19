@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BadgeCheck, Link2 } from 'lucide-react';
+import { Link2 } from 'lucide-react';
 import type { Tower } from '../types';
 import { api } from '../lib/api';
 import { operatorColor } from '../lib/constants';
@@ -28,70 +28,47 @@ export function OperatorTile({ name, size = 28 }: { name: string; size?: number 
 }
 
 /**
- * Stations standing at the same place, as chips to switch between them. UKE lists every operator's
- * site separately, and the community adds stations of its own (in the BTMap database): when an
- * operator is there in both, the BTMap station is the one shown, marked as such.
+ * Other operators' stations at the same place in the BTMap database (stations added or confirmed
+ * by the community; the UKE registry is not listed), as chips to switch to them.
  */
 export function SameLocation({ tower, onSelect, isPl }: { tower: Tower; onSelect?: (id: string) => void; isPl: boolean }) {
   const [near, setNear] = useState<Tower[]>([]);
   useEffect(() => {
     let active = true;
-    // ~50 m around the station: a submitted station is rarely put exactly on the UKE point.
+    // ~50 m around the station: a submitted station is rarely put exactly on the same point.
     const d = 0.00045, dl = d / Math.max(0.2, Math.cos((tower.lat * Math.PI) / 180));
-    const q = `minLat=${(tower.lat - d).toFixed(6)}&maxLat=${(tower.lat + d).toFixed(6)}&minLng=${(tower.lng - dl).toFixed(6)}&maxLng=${(tower.lng + dl).toFixed(6)}&view=map&limit=30`;
+    const q = `minLat=${(tower.lat - d).toFixed(6)}&maxLat=${(tower.lat + d).toFixed(6)}&minLng=${(tower.lng - dl).toFixed(6)}&maxLng=${(tower.lng + dl).toFixed(6)}&view=map&source=BTMAP&limit=30`;
     api<{ items: Tower[] }>(`/towers?${q}`)
-      .then(r => { if (active) setNear((r?.items || []).filter(t => t.id !== tower.id)); })
+      .then(r => { if (active) setNear((r?.items || []).filter(t => t.id !== tower.id && t.source === 'BTMAP')); })
       .catch(() => { if (active) setNear([]); });
     return () => { active = false; };
   }, [tower.id, tower.lat, tower.lng]);
-
-  const key = (t: Tower) => `${t.operators[0]?.name || '?'}|${(t.stationId || t.operators[0]?.stationIds?.[0] || '').toUpperCase()}`;
-  // One chip per operator's station, the BTMap one when both exist.
-  const byKey = new Map<string, Tower>();
-  for (const t of near) {
-    const k = key(t);
-    const seen = byKey.get(k);
-    if (!seen || (seen.source !== 'BTMAP' && t.source === 'BTMAP')) byKey.set(k, t);
-  }
-  // The station being viewed keeps its own chip; its BTMap twin (same operator and ID) shows next to it.
-  const others = [...byKey.values()].filter(t => !(key(t) === key(tower) && t.source === tower.source));
-  if (!others.length) return null;
-  const inBtmap = [tower, ...others].filter(t => t.source === 'BTMAP');
+  if (!near.length) return null;
 
   const chip = (t: Tower, current: boolean) => {
     const op = t.operators[0]?.name || '?';
     const id = t.stationId || t.operators[0]?.stationIds?.[0] || op;
-    const ours = t.source === 'BTMAP';
     return (
       <button
         key={t.id}
         type="button"
-        className={`same-location-chip ${current ? 'is-current' : ''} ${ours ? 'is-btmap' : ''}`}
+        className={`same-location-chip ${current ? 'is-current' : ''}`}
         onClick={() => !current && onSelect?.(t.id)}
         aria-current={current ? 'true' : undefined}
-        title={`${op} ${id} · ${ours ? (isPl ? 'w bazie BTMap' : 'in the BTMap database') : (isPl ? 'rejestr UKE' : 'UKE registry')}${t.address ? ` · ${t.address}` : ''}`}
+        title={`${op} ${id}${t.address ? ` · ${t.address}` : ''}`}
       >
         <OperatorTile name={op} size={20} />
         <span>{id}</span>
-        {ours && <BadgeCheck size={14} className="same-location-ours" aria-label={isPl ? 'w bazie BTMap' : 'in the BTMap database'} />}
         {t.nodeLinks?.length ? <Link2 size={13} className="same-location-link" /> : null}
       </button>
     );
   };
-  const ordered = [tower, ...others].sort((a, b) =>
-    (a.operators[0]?.name || '').localeCompare(b.operators[0]?.name || '') || (a.source === 'BTMAP' ? -1 : 1));
+  // The station being viewed is shown among them when it is a BTMap station too.
+  const all = tower.source === 'BTMAP' ? [tower, ...near] : near;
+  const ordered = all.sort((a, b) => (a.operators[0]?.name || '').localeCompare(b.operators[0]?.name || ''));
   return (
     <div className="same-location">
-      <div className="same-location-head">
-        <span className="same-location-label">{isPl ? 'W tej lokalizacji' : 'At this location'}</span>
-        {inBtmap.length > 0 && (
-          <span className="same-location-summary">
-            <BadgeCheck size={13} />
-            {isPl ? 'W bazie BTMap: ' : 'In the BTMap database: '}
-            {[...new Set(inBtmap.map(t => t.operators[0]?.name).filter(Boolean))].join(', ')}
-          </span>
-        )}
-      </div>
+      <span className="same-location-label">{isPl ? 'W tej lokalizacji w bazie BTMap' : 'At this location in the BTMap database'}</span>
       <div className="same-location-chips">{ordered.map(t => chip(t, t.id === tower.id))}</div>
     </div>
   );
@@ -116,6 +93,8 @@ export function AzimuthsTab({ tower, isPl, sourceLabel, onSelectSector }: {
 }) {
   const azimuths = tower.azimuths || [];
   const [hover, setHover] = useState<number | null>(null);
+  // The beams take the operator's colour.
+  const color = operatorColor(tower.operators[0]?.name || '');
   if (!azimuths.length) {
     return <p className="azimuths-empty">{isPl
       ? 'Brak azymutów. Pokazujemy je tylko z raportu SI2PEM, pozwoleń UKE albo zgłoszenia z terenu, bez szacowania.'
@@ -152,8 +131,11 @@ export function AzimuthsTab({ tower, isPl, sourceLabel, onSelectSector }: {
           const [x1, y1] = at(deg, r + 2), [x2, y2] = at(deg, r + 7);
           return <line key={deg} x1={x1} y1={y1} x2={x2} y2={y2} className="az2-tick" />;
         })}
-        <text x={c} y={c - r - 13} className="az2-north">N</text>
-        {azimuths.map((az, i) => <path key={`b${i}`} d={beam(az)} className={`az2-beam ${hover === i ? 'is-hover' : ''}`} />)}
+        {/* Inside the dial, so a beam near north keeps its bearing label clear. */}
+        <text x={c} y={c - r + 11} className="az2-north">N</text>
+        {azimuths.map((az, i) => (
+          <path key={`b${i}`} d={beam(az)} className="az2-beam" fill={color} fillOpacity={hover === i ? 0.55 : 0.3} stroke={color} />
+        ))}
         {azimuths.map((az, i) => {
           const [x, y] = at(az, r + 17);
           return <text key={`t${i}`} x={x} y={y} className="az2-deg">{az}°</text>;

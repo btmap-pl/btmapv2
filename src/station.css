@@ -1160,8 +1160,7 @@
 .az2-inner { fill: none; stroke: var(--m3-outline); stroke-width: 1; }
 .az2-tick { stroke: var(--m3-on-variant); stroke-width: 1.2; opacity: .6; }
 .az2-north { fill: var(--m3-on-variant); font-size: 11px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
-.az2-beam { fill: rgba(240, 170, 40, .32); stroke: #f0aa28; stroke-width: 1.4; stroke-linejoin: round; transition: fill .15s ease; }
-.az2-beam.is-hover { fill: rgba(240, 170, 40, .55); }
+.az2-beam { stroke-width: 1.4; stroke-linejoin: round; transition: fill-opacity .15s ease; }
 .az2-deg { fill: var(--text); font-size: 11px; font-weight: 500; text-anchor: middle; dominant-baseline: central; }
 .az2-hub { fill: #fff; }
 .az2-table { display: flex; flex-direction: column; min-width: 0; }
@@ -1178,11 +1177,7 @@ button.az2-row:hover { background: var(--m3-state); }
 .az2-note { margin: 14px 8px 0; color: var(--m3-on-variant); font-size: 12px; }
 .azimuths-empty { margin: 0; padding: 24px; border-radius: 16px; background: var(--m3-container); color: var(--m3-on-variant); font-size: 14px; text-align: center; }
 
-/* Same mast: our database first */
-.same-location-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; width: 100%; }
-.same-location-summary { display: inline-flex; align-items: center; gap: 5px; color: var(--m3-primary); font-size: 12px; font-weight: 600; }
-.same-location-ours { color: var(--m3-primary); }
-.same-location-chip.is-current .same-location-ours { color: var(--m3-on-primary-container); }
+/* Same mast in the BTMap database */
 .same-location { flex-direction: column; align-items: flex-start; gap: 8px; }
 
 /* Cell tables: quiet rows; a thin accent bar marks new (green) or changed (amber) entries */
