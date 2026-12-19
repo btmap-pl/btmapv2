@@ -7,7 +7,11 @@ export async function api<T>(path:string,init:RequestInit = {}):Promise<T> {
   try{response=await fetch(`/api${path}`,{credentials:'same-origin',...init,signal,headers:{...(init.body?{'Content-Type':'application/json'}:{}),...init.headers}});}
   catch(e){if((e as Error).name==='TimeoutError')throw new Error('Serwer odpowiada zbyt długo. Spróbuj ponownie.');throw e;}
   // A proxy error page (e.g. while the server restarts) is HTML, not JSON: never hand it to the UI as data.
-  const text=await response.text().catch(()=>'');
+  // Reading the body can be cut short when the request is cancelled (a new map view, a closed
+  // panel): that is a cancellation, not an empty answer.
+  let text:string;
+  try{text=await response.text();}
+  catch(e){if(signal.aborted)throw new DOMException('Przerwano.','AbortError');throw new Error('Nie udało się połączyć z serwerem. Spróbuj ponownie.');}
   let data:any=null, parsed=true;
   if(text){try{data=JSON.parse(text);}catch{parsed=false;}}
   if(!response.ok||!parsed)throw new Error(data?.error || 'Nie udało się połączyć z serwerem. Spróbuj ponownie.');

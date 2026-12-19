@@ -22,6 +22,10 @@ import {
   History,
   ChevronRight,
   Navigation,
+  Share2,
+  Pencil,
+  MessageSquare,
+  Image as ImageIcon,
 } from 'lucide-react';
 import type { Tower, Operator, Band, User, NodeLinkSuggestion } from '../types';
 import { cachedPemReports, freshPemReports, loadPemReports, pemSummary } from '../lib/pemCache';
@@ -31,7 +35,8 @@ import { channelMhz } from '../../shared/radioBands';
 import { calculateEci } from '../../shared/cellValidation';
 import PemReportList from './PemReportList';
 import StationPhotos from './StationPhotos';
-import StationCommunity from './StationCommunity';
+import StationComments from './StationComments';
+import { AzimuthsTab, OperatorTile, SameLocation } from './StationSheetParts';
 import NodeLinksSection from './NodeLinksSection';
 import StationHistoryDialog from './StationHistoryDialog';
 import NavigationDialog from './NavigationDialog';
@@ -432,6 +437,7 @@ export default function DetailsPanel({
   const [copied, setCopied] = useState<'link' | 'gps' | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [tab, setTab] = useState<'spec' | 'azimuths' | 'comments' | 'photos'>('spec');
 
   const pemOperator = tower.operators[operator]?.name || '';
   const [reportData, setReportData] = useState<{ towerId: string; operator: string; result: PemReportsResult | null }>(
@@ -451,6 +457,7 @@ export default function DetailsPanel({
     setCopied(null);
     setHistoryOpen(false);
     setNavOpen(false);
+    setTab('spec');
   }, [tower.id]);
 
   const towerCountry = tower.country ? COUNTRIES[tower.country as CountryCode] : countryAt(tower.lat, tower.lng);
@@ -528,189 +535,113 @@ export default function DetailsPanel({
 
   return (
     <aside className="details-panel station-sheet" aria-labelledby="station-sheet-title">
-      <header className="station-sheet-header">
-        <div className="station-sheet-header-top">
-          <div className="station-sheet-identity">
-            <span className="station-sheet-brands">
-              {tower.operators.map(item => (
-                <span key={item.name}>
-                  <i style={{ background: operatorColor(item.name) }} />
-                  {item.name}
+      <header className="station-sheet-header sh2">
+        <div className="sh2-top">
+          <div className="sh2-identity">
+            <OperatorTile name={tower.operators[0]?.name || '?'} size={36} />
+            <div className="sh2-ident-text">
+              <div className="sh2-line1">
+                <strong className="sh2-operator">{tower.operators.map(o => o.name).join(' · ') || (isPl ? 'Stacja' : 'Station')}</strong>
+                <span className="sh2-id">
+                  {tower.operators.length > 1
+                    ? tower.operators.map(o => o.stationIds?.[0] || tower.stationId).filter(Boolean).join(' · ')
+                    : tower.stationId || tower.operators[0]?.stationIds?.[0] || tower.id}
                 </span>
-              ))}
-            </span>
-            <span className="station-sheet-id">
-              {tower.operators.length > 1
-                ? tower.operators.map(o => o.stationIds?.[0] || tower.stationId).filter(Boolean).join(' · ')
-                : tower.stationId || tower.operators[0]?.stationIds?.[0] || tower.id}
-            </span>
-            <span className="station-sheet-source">
-              <Database size={12} aria-hidden="true" />
-              {tower.source === 'BTMAP' ? t.detailsSourceBtmap : t.detailsSourceUke}
-            </span>
-            {newPermitsCount > 0 && (
-              <span className="station-sheet-new-badge" title={isPl ? `${newPermitsCount} nowych pozwoleń / wpisów w rejestrze UKE` : `${newPermitsCount} new UKE permits / registry entries`}>
-                ★ {isPl ? `${newPermitsCount} nowych pozwoleń` : `${newPermitsCount} new permits`}
-              </span>
-            )}
-            {tower.operators.some(o => o.name === 'Orange' || o.name === 'T-Mobile') && (
-              <span className="station-networks-badge" title="Stacja współdzielona w ramach sojuszu NetWorkS! (Orange + T-Mobile)">
-                <span className="networks-n-badge">N!</span>
-                <span className="networks-text">NetWorkS!</span>
-              </span>
-            )}
+                {tower.source === 'BTMAP'
+                  ? <span className="sh2-status is-ok"><Check size={13} aria-hidden="true" />{isPl ? 'Potwierdzona' : 'Confirmed'}</span>
+                  : <span className="sh2-status"><Database size={12} aria-hidden="true" />{t.detailsSourceUke}</span>}
+                {newPermitsCount > 0 && (
+                  <span className="station-sheet-new-badge" title={isPl ? `${newPermitsCount} nowych pozwoleń / wpisów w rejestrze UKE` : `${newPermitsCount} new UKE permits / registry entries`}>
+                    ★ {isPl ? `${newPermitsCount} nowych` : `${newPermitsCount} new`}
+                  </span>
+                )}
+                {tower.operators.some(o => o.name === 'Orange' || o.name === 'T-Mobile') && (
+                  <span className="station-networks-badge" title="Stacja współdzielona w ramach sojuszu NetWorkS! (Orange + T-Mobile)">
+                    <span className="networks-n-badge">N!</span>
+                    <span className="networks-text">NetWorkS!</span>
+                  </span>
+                )}
+              </div>
+              <h2 id="station-sheet-title">{tower.address || (isPl ? 'Stacja bazowa' : 'Base station')}</h2>
+            </div>
           </div>
-
-          {/* Action buttons on top right */}
-          <div className="station-sheet-actions">
-            {onOpenAreaEvaluation && towerCountry?.features.areaEvaluation !== false && (
-              <button
-                type="button"
-                className="header-profile-btn"
-                onClick={() => onOpenAreaEvaluation([tower.lat, tower.lng])}
-                title="Audyt i ocena 4 operatorów w tej lokalizacji (maks. 3.0 km²)"
-                aria-label="Audyt i ocena 4 operatorów w tej lokalizacji"
-              >
-                <Radar size={14} />
-                <span>{t.detailsAudit}</span>
-              </button>
-            )}
-            {onOpenTerrainProfile && towerCountry?.features.terrainProfile !== false && (
-              <button
-                type="button"
-                className="header-profile-btn"
-                onClick={() => onOpenTerrainProfile(tower)}
-                title="Profil terenu i widoczność optyczna (Line-of-Sight)"
-                aria-label="Profil terenu i widoczność optyczna"
-              >
-                <Mountain size={14} />
-                <span>{t.detailsTerrainProfile}</span>
-              </button>
-            )}
+          <div className="sh2-actions">
+            <button className="icon-button" onClick={() => void copy('link')} aria-label={copied === 'link' ? t.detailsLinkCopied : t.detailsCopyLink} title={t.detailsCopyLink}>
+              {copied === 'link' ? <Check size={17} /> : <Share2 size={17} />}
+            </button>
             {onOpenCreateStation && (
-              <button
-                type="button"
-                className="header-create-station-btn"
-                onClick={() => onOpenCreateStation(tower)}
-                title="Zgłoś aktualizację lub edycję stacji w bazie BTMap"
-                aria-label="Zgłoś aktualizację lub edycję stacji w bazie BTMap"
-              >
-                <Plus size={14} />
-                <span>{tower.source === 'BTMAP' ? t.detailsEditStation : t.detailsCreateStation}</span>
+              <button type="button" className="sh2-edit" onClick={() => onOpenCreateStation(tower)} title={isPl ? 'Zgłoś aktualizację lub edycję stacji w bazie BTMap' : 'Submit an update of the station to BTMap'}>
+                {tower.source === 'BTMAP' ? <Pencil size={14} /> : <Plus size={14} />}
+                <span>{tower.source === 'BTMAP' ? (isPl ? 'Edytuj' : 'Edit') : t.detailsCreateStation}</span>
               </button>
             )}
-            <button
-              type="button"
-              className="header-profile-btn header-nav-btn"
-              onClick={() => setNavOpen(true)}
-              title={isPl ? "Nawiguj do stacji (Google Maps, Waze, Apple Maps, GPX)" : "Navigate to station (Google Maps, Waze, Apple Maps, GPX)"}
-              aria-label={isPl ? "Nawiguj do stacji" : "Navigate to station"}
-            >
-              <Navigation size={14} />
-              <span>{t.detailsNavigate}</span>
-            </button>
-            {tower.source === 'BTMAP' && (
-              <button
-                type="button"
-                className="header-profile-btn"
-                onClick={() => setHistoryOpen(true)}
-                title={isPl ? "Historia zmian stacji w bazie BTMap" : "Station change history in the BTMap database"}
-                aria-label={isPl ? "Historia zmian stacji w bazie BTMap" : "Station change history in the BTMap database"}
-              >
-                <History size={14} />
-                <span>{isPl ? 'Historia' : 'History'}</span>
-              </button>
-            )}
-            <button
-              className="icon-button"
-              onClick={() => void copy('link')}
-              aria-label={copied === 'link' ? t.detailsLinkCopied : t.detailsCopyLink}
-              title={t.detailsCopyLink}
-            >
-              {copied === 'link' ? <Check size={17} /> : <Copy size={17} />}
-            </button>
-            <button
-              className="icon-button"
-              onClick={onClose}
-              aria-label={t.detailsCloseAria}
-              title="Zamknij"
-            >
+            <button className="icon-button" onClick={onClose} aria-label={t.detailsCloseAria} title={isPl ? 'Zamknij' : 'Close'}>
               <X size={19} />
             </button>
           </div>
         </div>
 
-        <h2 id="station-sheet-title">{tower.address || 'Stacja bazowa'}</h2>
-        <div className="station-sheet-meta">
-          <span>
-            <MapPin size={13} aria-hidden="true" />
-            {isPolish ? (tower.province || 'Polska') : [tower.province, towerCountry?.name[isPl ? 'pl' : 'en']].filter(Boolean).join(', ')}
-          </span>
-          {tower.mastType && (
-            <span>
-              <Building2 size={13} aria-hidden="true" />
-              {tower.mastType}
-            </span>
-          )}
+        <p className="sh2-sub">
+          <span><MapPin size={13} aria-hidden="true" />{isPolish ? (tower.province || 'Polska') : [tower.province, towerCountry?.name[isPl ? 'pl' : 'en']].filter(Boolean).join(', ')}</span>
+          {tower.mastType && <span><Building2 size={13} aria-hidden="true" />{tower.mastType}</span>}
+          {tower.height != null && tower.height > 0 && <span><Ruler size={13} aria-hidden="true" />{tower.height} m</span>}
+        </p>
+        {tower.createdAt && (
+          <p className="sh2-dates">
+            {tower.source === 'BTMAP' ? (isPl ? 'Dodano do BTMap' : 'Added to BTMap') : (isPl ? 'Wpis w bazie' : 'In the database')}: {formatRelativeTime(tower.createdAt, isPl)}
+          </p>
+        )}
+
+        <div className="sh2-tools">
+          <div className="sh2-tool-buttons">
+            {tower.source === 'BTMAP' && (
+              <button type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{isPl ? 'Historia zmian' : 'Change history'}</button>
+            )}
+            <button type="button" onClick={() => setNavOpen(true)}><Navigation size={14} />{t.detailsNavigate}</button>
+            {onOpenTerrainProfile && towerCountry?.features.terrainProfile !== false && (
+              <button type="button" onClick={() => onOpenTerrainProfile(tower)}><Mountain size={14} />{isPl ? 'Profil terenu' : 'Terrain profile'}</button>
+            )}
+            {onOpenAreaEvaluation && towerCountry?.features.areaEvaluation !== false && (
+              <button type="button" onClick={() => onOpenAreaEvaluation([tower.lat, tower.lng])}><Radar size={14} />{t.detailsAudit}</button>
+            )}
+          </div>
+          <div className="station-sheet-techs" aria-label={isPl ? 'Technologie na stacji' : 'Technologies'}>
+            {towerTechs(tower).map(tech => <span key={tech}>{technologyNames[tech] || tech}</span>)}
+          </div>
         </div>
-        <div className="station-sheet-techs" aria-label="Technologie na stacji">
-          {towerTechs(tower).map(t => (
-            <span key={t}>{technologyNames[t] || t}</span>
-          ))}
-          {tower.azimuths && tower.azimuths.length > 0 && (
-            <div className="station-azimuths-group" title={`${isPl ? 'Kierunki sektorów anten nadawczych' : 'Antenna sector directions'} · ${azimuthSourceLabel} (${isPl ? 'kliknij, aby podświetlić na mapie' : 'click to highlight on the map'})`}>
-              <Compass size={11} aria-hidden="true" />
-              {tower.azimuths.map((a, idx) => (
-                <button
-                  key={`${a}-${idx}`}
-                  type="button"
-                  className="station-azimuth-chip-btn"
-                  onClick={() => onSelectSector?.(a, idx + 1)}
-                  title={isPl ? `Podświetl Sektor ${idx + 1} (${a}°) na mapie` : `Highlight Sector ${idx + 1} (${a}°) on map`}
-                >
-                  S{idx + 1}: {a}°
-                </button>
-              ))}
-              <small style={{ opacity: 0.75, marginLeft: '4px' }}>{azimuthSourceLabel}</small>
-            </div>
-          )}
-          {tower.azimuthsSource === 'unknown' && (
-            <div className="station-azimuths-group" title={isPl ? 'Azymuty pokazujemy tylko wtedy, gdy pochodzą z raportu SI2PEM, pozwoleń UKE lub zgłoszenia terenowego. Nie są szacowane.' : 'Azimuths are shown only when they come from an SI2PEM report, UKE permits or a field submission. They are never estimated.'}>
-              <Compass size={11} aria-hidden="true" />
-              <small style={{ opacity: 0.75 }}>{isPl ? 'Azymuty: brak danych' : 'Azimuths: no data'}</small>
-            </div>
-          )}
-        </div>
+        <SameLocation tower={tower} onSelect={onSelectTower} isPl={isPl} />
         <span className="sr-only" role="status">
           {copied === 'link' ? t.detailsLinkCopied : copied === 'gps' ? t.detailsGpsCopied : ''}
         </span>
       </header>
 
-      {/* Main scrollable body with facts and bands */}
+      {/* Main scrollable body: specification, azimuths, comments and photos in tabs */}
       <div className="station-sheet-scroll">
+        <div className="sh2-tabs" role="tablist" aria-label={isPl ? 'Informacje o stacji' : 'Station information'}>
+          {([
+            ['spec', <Signal size={15} key="i" />, isPl ? 'Specyfikacja' : 'Specification', 0],
+            ['azimuths', <Compass size={15} key="i" />, isPl ? 'Azymuty' : 'Azimuths', tower.azimuths?.length || 0],
+            ['comments', <MessageSquare size={15} key="i" />, isPl ? 'Komentarze' : 'Comments', 0],
+            ['photos', <ImageIcon size={15} key="i" />, isPl ? 'Zdjęcia' : 'Photos', 0],
+          ] as const).map(([key, icon, label, count]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-active' : ''} onClick={() => setTab(key)}>
+              {icon}<span>{label}</span>{count > 0 && <em>{count}</em>}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'azimuths' && <AzimuthsTab tower={tower} isPl={isPl} sourceLabel={azimuthSourceLabel} onSelectSector={onSelectSector} />}
+        {tab === 'comments' && (
+          <StationComments key={`c:${tower.id}`} tower={tower} user={user ?? null} onRequireAuth={onRequireAuth || (() => {})} onNotice={onNotice} onOpenCreateStation={onOpenCreateStation} />
+        )}
+        {tab === 'photos' && (tower.source === 'BTMAP'
+          ? <StationPhotos key={`g:${tower.id}`} tower={tower} user={user ?? null} onRequireAuth={onRequireAuth || (() => {})} onNotice={onNotice} variant="gallery" />
+          : <p className="azimuths-empty">{isPl ? 'Zdjęcia można dodawać do stacji w bazie BTMap. Ta pochodzi z rejestru UKE: utwórz z niej stację BTMap, aby dodać zdjęcia.' : 'Photos can be added to stations in the BTMap database. This one comes from the UKE registry: create a BTMap station from it to add photos.'}</p>)}
+        {tab === 'spec' && <>
         {/* Photos of a BTMap station: the main one first (UKE records take none) */}
         {tower.source === 'BTMAP' && (
           <StationPhotos key={tower.id} tower={tower} user={user ?? null} onRequireAuth={onRequireAuth || (() => {})} onNotice={onNotice} variant="hero" />
         )}
-        {/* Change history: only for stations of the BTMap database, and only their changes there */}
-        {tower.source === 'BTMAP' && (
-          <button
-            type="button"
-            className="station-history-meta-bar"
-            onClick={() => setHistoryOpen(true)}
-          >
-            <span className="sh-meta-bar-dates">
-              {isPl
-                ? `Dodano do BTMap: ${formatRelativeTime(tower.createdAt, true)}`
-                : `Added to BTMap: ${formatRelativeTime(tower.createdAt, false)}`}
-            </span>
-            <span className="sh-meta-bar-action">
-              <span>{isPl ? 'Oś czasu zmian' : 'Change history'}</span>
-              <ChevronRight size={13} />
-            </span>
-          </button>
-        )}
-
         <dl className="station-facts">
           <div>
             <dt>
@@ -845,20 +776,11 @@ export default function DetailsPanel({
           </section>
         )}
 
-        {/* Photos and comments in tabs (only for stations of the BTMap database) */}
-        <StationCommunity
-          key={`c:${tower.id}`}
-          tower={tower}
-          user={user ?? null}
-          onRequireAuth={onRequireAuth || (() => {})}
-          onNotice={onNotice}
-          onOpenCreateStation={onOpenCreateStation}
-        />
-
         <p className="station-data-note">
           <Info size={15} />
           <span>{t.detailsPermitNotice}</span>
         </p>
+        </>}
       </div>
 
       {reportOpen && reports && (
