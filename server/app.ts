@@ -536,7 +536,8 @@ export function createApp(
     }
   });
 
-  app.patch('/api/towers/:id/photos/:photoId', requireUser, (req, res) => {
+  // PATCH, and POST for clients without PATCH (Android's HttpURLConnection).
+  const editPhoto = (req: Request, res: Response) => {
     const photo = photoRow(String(req.params.id), String(req.params.photoId));
     if (!photo) return res.status(404).json({ error: 'Nie znaleziono zdjęcia.' });
     if (!photoOwnerOrAdmin(photo, res)) return res.status(403).json({ error: 'Opis może zmienić autor zdjęcia albo administrator.' });
@@ -547,7 +548,9 @@ export function createApp(
       db.prepare('UPDATE photos SET takenAt=? WHERE id=?').run(takenAt, photo.id);
     }
     res.json(publicPhoto(photo.id));
-  });
+  };
+  app.patch('/api/towers/:id/photos/:photoId', requireUser, editPhoto);
+  app.post('/api/towers/:id/photos/:photoId', requireUser, editPhoto);
 
   app.post('/api/towers/:id/photos/:photoId/main', requireUser, (req, res) => {
     const towerId = String(req.params.id);

@@ -43,6 +43,8 @@ test('station photos: the first is main, captions and months can be edited, the 
     const edited = await (await author('PATCH', `/towers/st/photos/${second.id}`, {caption: 'po dowieszeniu', takenAt: '2026-11'})).json() as {caption: string; takenAt: string};
     assert.equal(edited.caption, 'po dowieszeniu'); assert.equal(edited.takenAt, '2026-11');
 
+    // POST does the same, for clients that cannot send PATCH.
+    assert.equal(((await (await author('POST', `/towers/st/photos/${a.id}`, {caption: 'z daleka'})).json()) as {caption: string}).caption, 'z daleka');
     assert.equal((await author('POST', `/towers/st/photos/${second.id}/main`)).status, 200);
     const list = await (await fetch(base + '/towers/st/photos')).json() as Array<{id: string; isMain: boolean}>;
     assert.deepEqual(list.map(p => [p.id, p.isMain]), [[second.id, true], [a.id, false]]);
