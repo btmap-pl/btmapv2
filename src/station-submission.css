@@ -2109,10 +2109,65 @@
 .ss-map-layers { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: flex-end; }
 .ss-backdrop .ss-mast-banner { margin-top: 8px; }
 
-/* Country switch in the operator card: compact, next to the title */
-.ss-card-operator .ss-card-head { flex-wrap: wrap; }
-.ss-card-operator .country-switch { padding: 3px; border-radius: 10px; }
-.ss-card-operator .country-switch button { min-height: 28px; padding: 3px 10px 3px 8px; border-radius: 7px; }
-@media (max-width: 640px) {
-  .ss-card-operator .country-switch { width: 100%; }
+/* Country of the pin, shown next to the operator title */
+.ss-backdrop .ss-country-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--text); white-space: nowrap; }
+
+/* ---- Phones: the station and its cells are two tabs, the submit bar stays at the bottom ---- */
+.ss-mobile-tabs { display: none; }
+@media (max-width: 860px) {
+  .ss-backdrop .ss-topbar { height: 52px; min-height: 52px; padding: 0 8px 0 14px; padding-top: env(safe-area-inset-top); box-sizing: content-box; }
+  .ss-backdrop .ss-crumbs > span, .ss-backdrop .ss-crumbs > svg { display: none; }
+  .ss-backdrop .ss-crumbs strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ss-backdrop .ss-crumbs { min-width: 0; }
+  .ss-backdrop .ss-topbar-right .ss-icon-btn { width: 40px; height: 40px; }
+  .ss-backdrop .ss-err-list { position: fixed; left: 12px; right: 12px; top: calc(56px + env(safe-area-inset-top)); width: auto; max-height: 50vh; overflow-y: auto; }
+
+  .ss-mobile-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 10px 12px 0; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-alt); }
+  .ss-mobile-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+  .ss-mobile-tabs button.is-active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+  .ss-mobile-count { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--line); color: var(--text); font-size: 11.5px; line-height: 18px; }
+
+  .ss-backdrop .ss-body { display: flex; flex-direction: column; overflow: hidden; }
+  .ss-backdrop .ss-left { display: contents; }
+  .ss-backdrop .ss-left-scroll { order: 1; flex: 1; padding: 12px 12px 20px; -webkit-overflow-scrolling: touch; }
+  .ss-backdrop .ss-right { order: 2; flex: 1; min-height: 0; }
+  .ss-backdrop .ss-left-foot { order: 3; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); gap: 8px; box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.35); }
+  .ss-backdrop .ss-tab-station .ss-right,
+  .ss-backdrop .ss-tab-cells .ss-left-scroll { display: none; }
+
+  /* The submit bar: a one-line note next to nothing else, a big button */
+  .ss-backdrop .ss-left-foot .ss-foot-row { display: none; }
+  .ss-backdrop .ss-left-foot .ss-textarea { min-height: 42px; height: 42px; resize: none; }
+  .ss-backdrop .ss-left-foot .ss-submit { height: 48px; border-radius: 12px; font-size: 15px; }
+
+  /* Cells: full width, the table scrolls sideways inside its card */
+  .ss-backdrop .ss-right-head { padding: 12px 12px 4px; }
+  .ss-backdrop .ss-right-head .ss-menu-wrap { display: none; }
+  .ss-backdrop .ss-right-scroll { padding: 8px 12px 20px; -webkit-overflow-scrolling: touch; }
+  /* Each cell is a card: fields in two columns with their labels above, no sideways scrolling */
+  .ss-backdrop .ss-table-wrap { overflow: visible; }
+  .ss-backdrop .ss-table, .ss-backdrop .ss-table tbody { display: block; width: 100%; }
+  .ss-backdrop .ss-table thead { display: none; }
+  .ss-backdrop .ss-table tr.ss-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; border-bottom: 1px solid var(--line); }
+  .ss-backdrop .ss-table tr.ss-row:last-child { border-bottom: 0; }
+  .ss-backdrop .ss-table tr.ss-row.has-error { border-bottom: 0; }
+  .ss-backdrop .ss-table tr.ss-row > td { display: flex; flex-direction: column; justify-content: flex-end; gap: 5px; min-width: 0; padding: 0; border: 0; }
+  .ss-backdrop .ss-table tr.ss-row > td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: 11.5px; font-weight: 700; }
+  .ss-backdrop .ss-table tr.ss-row > td.ss-center { align-items: flex-start; }
+  .ss-backdrop .ss-table tr.ss-row > td.ss-computed { justify-content: flex-start; padding: 0 !important; font-size: 14px; }
+  .ss-backdrop .ss-table tr.ss-row > td.ss-computed::before { font-family: var(--font, inherit); }
+  .ss-backdrop .ss-table tr.ss-row > td.ss-cell-notes { grid-column: 1 / -1; }
+  .ss-backdrop .ss-table tr.ss-row > td.ss-cell-actions { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; }
+  .ss-backdrop .ss-table tr.ss-row input:not([type='checkbox']),
+  .ss-backdrop .ss-table tr.ss-row .ss-select,
+  .ss-backdrop .ss-table tr.ss-row button.ss-select-trigger { width: 100%; max-width: none; min-height: 42px; }
+  .ss-backdrop .ss-table tr.ss-row-errors { display: block; padding: 0 12px 12px; border-bottom: 1px solid var(--line); }
+  .ss-backdrop .ss-table tr.ss-row-errors > td { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 0; border: 0; }
+  .ss-backdrop .ss-table tr > td.ss-table-empty { display: block; padding: 16px 12px; }
+  .ss-backdrop .ss-row-actions button { width: 40px; height: 40px; }
+
+  /* Touch targets and no zoom-in on focus (iOS zooms into inputs under 16 px) */
+  .ss-backdrop input:not([type='checkbox']):not([type='radio']), .ss-backdrop textarea, .ss-backdrop select { font-size: 16px; }
+  .ss-backdrop .ss-operator-btn { min-height: 46px; }
+  .ss-backdrop .ss-map { height: 260px; }
 }

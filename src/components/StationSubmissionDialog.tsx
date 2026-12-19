@@ -45,8 +45,8 @@ import {
   bandPlanFor,
   POLISH_BAND_PLAN,
 } from '../../shared/cellValidation';
-import { COUNTRIES, countryAt, type CountryCode } from '../../shared/countries';
-import { CountrySwitch } from './CountryFlag';
+import { COUNTRIES, countryAt } from '../../shared/countries';
+import { CountryFlag } from './CountryFlag';
 import { splitAddress } from '../../shared/address';
 
 const PROVINCES = [
@@ -626,13 +626,6 @@ function OwnerSelect({ value, options, onChange }: { value: string; options: str
   );
 }
 
-/** Where the pin goes when the country is switched: the capital. */
-const COUNTRY_START: Record<CountryCode, [number, number]> = {
-  PL: [52.2297, 21.0122],
-  RO: [44.4268, 26.1025],
-  UA: [50.4501, 30.5234],
-};
-
 export default function StationSubmissionDialog({ sourceTower, initialCenter, onClose, onSuccess }: Props) {
   const [activeSourceTower, setActiveSourceTower] = useState<Tower | null>(sourceTower || null);
   const [showUkeLocations, setShowUkeLocations] = useState(true);
@@ -655,6 +648,8 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showErrorList, setShowErrorList] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  // Phones show one half of the form at a time: the station, or its cells.
+  const [mobileTab, setMobileTab] = useState<'station' | 'cells'>('station');
 
   // Station
   const [operator, setOperator] = useState(initialOperator);
@@ -1006,16 +1001,20 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
     setActiveSourceTower(null);
   };
 
-  // Choosing a country moves the pin to its capital; the pin then decides the operators and bands.
-  const chooseCountry = (code: CountryCode) => {
-    if (country?.code === code) return;
-    const [a, b] = COUNTRY_START[code];
+  // Zooming the map into another country brings the pin along, so the operators, bands and
+  // validation follow what the user is looking at without an extra click.
+  useEffect(() => {
+    if (!mapBounds) return;
+    const a = (mapBounds.minLat + mapBounds.maxLat) / 2;
+    const b = (mapBounds.minLng + mapBounds.maxLng) / 2;
+    const viewed = countryAt(a, b);
+    if (!viewed || viewed.code === country?.code) return;
     setLat(a.toFixed(6));
     setLng(b.toFixed(6));
     setMapCenter([a, b]);
     setMastTower(null);
-    setActiveSourceTower(null);
-  };
+    if (activeSourceTower && countryAt(activeSourceTower.lat, activeSourceTower.lng)?.code !== viewed.code) setActiveSourceTower(null);
+  }, [mapBounds]);
 
   const pickLocation = (a: number, b: number) => {
     if (Date.now() - mastPickedAt.current < 400) return;
@@ -1442,50 +1441,50 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
     return (
       <React.Fragment key={cell.id}>
         <tr className={`ss-row ${errEntries.length ? 'has-error' : ''}`}>
-          <td>{renderBandCell(cell, err.band)}</td>
-          <td>{renderAzimuthCell(cell)}</td>
+          <td data-label="Pasmo" className="ss-cell-band">{renderBandCell(cell, err.band)}</td>
+          <td data-label="Azymut">{renderAzimuthCell(cell)}</td>
           {t === '5G' && (
             <>
-              <td>
+              <td data-label="Tryb">
                 <SelectBox value={cell.mode || 'NSA'} onChange={v => updateCell(cell.id!, { mode: v as 'NSA' | 'SA' })} className="ss-tbl-mode">
                   <option value="NSA">NSA</option>
                   <option value="SA">SA</option>
                 </SelectBox>
               </td>
-              <td>{numInput(cell, 'pci', err.pci, 'sm')}</td>
-              <td>{numInput(cell, 'earfcn', err.earfcn, 'lg')}</td>
+              <td data-label="PCI">{numInput(cell, 'pci', err.pci, 'sm')}</td>
+              <td data-label="ARFCN">{numInput(cell, 'earfcn', err.earfcn, 'lg')}</td>
             </>
           )}
           {t === 'LTE' && (
             <>
-              <td>{numInput(cell, 'nodeId', err.nodeId, 'lg')}</td>
-              <td>{numInput(cell, 'cellId', err.cellId, 'sm')}</td>
-              <td className="ss-computed">{eci ?? '-'}</td>
-              <td>{numInput(cell, 'pci', err.pci, 'sm')}</td>
-              <td>{numInput(cell, 'earfcn', err.earfcn, 'md')}</td>
-              <td className="ss-center">
+              <td data-label="eNBID">{numInput(cell, 'nodeId', err.nodeId, 'lg')}</td>
+              <td data-label="CLID">{numInput(cell, 'cellId', err.cellId, 'sm')}</td>
+              <td data-label="ECI" className="ss-computed">{eci ?? '-'}</td>
+              <td data-label="PCI">{numInput(cell, 'pci', err.pci, 'sm')}</td>
+              <td data-label="EARFCN">{numInput(cell, 'earfcn', err.earfcn, 'md')}</td>
+              <td data-label="IoT" className="ss-center">
                 <input type="checkbox" className="ss-check" checked={Boolean(cell.isIot)} onChange={e => updateCell(cell.id!, { isIot: e.target.checked })} />
               </td>
             </>
           )}
           {t === 'UMTS' && (
             <>
-              <td>{numInput(cell, 'cellId', err.cellId, 'md')}</td>
-              <td className="ss-computed">{longCid ?? '-'}</td>
-              <td>{numInput(cell, 'pci', err.pci, 'sm')}</td>
-              <td>{numInput(cell, 'earfcn', err.earfcn, 'md')}</td>
+              <td data-label="CID">{numInput(cell, 'cellId', err.cellId, 'md')}</td>
+              <td data-label="LongCID" className="ss-computed">{longCid ?? '-'}</td>
+              <td data-label="PSC">{numInput(cell, 'pci', err.pci, 'sm')}</td>
+              <td data-label="UARFCN">{numInput(cell, 'earfcn', err.earfcn, 'md')}</td>
             </>
           )}
           {t === 'GSM' && (
             <>
-              <td>{numInput(cell, 'cellId', err.cellId, 'md')}</td>
-              <td>{numInput(cell, 'pci', err.pci, 'sm')}</td>
-              <td>{numInput(cell, 'earfcn', err.earfcn, 'md')}</td>
+              <td data-label="CID">{numInput(cell, 'cellId', err.cellId, 'md')}</td>
+              <td data-label="BSIC">{numInput(cell, 'pci', err.pci, 'sm')}</td>
+              <td data-label="ARFCN">{numInput(cell, 'earfcn', err.earfcn, 'md')}</td>
             </>
           )}
-          <td>{typeCell(cell)}</td>
-          <td className="ss-grow">{notesCell(cell)}</td>
-          <td>{actionsCell(cell)}</td>
+          <td data-label="Rodzaj">{typeCell(cell)}</td>
+          <td data-label="Uwagi" className="ss-grow ss-cell-notes">{notesCell(cell)}</td>
+          <td className="ss-cell-actions">{actionsCell(cell)}</td>
         </tr>
         {errEntries.length > 0 && (
           <tr className="ss-row-errors">
@@ -1605,7 +1604,16 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
           </div>
         )}
 
-        <div className="ss-body">
+        <div className="ss-mobile-tabs" role="tablist" aria-label="Część formularza">
+          <button type="button" role="tab" aria-selected={mobileTab === 'station'} className={mobileTab === 'station' ? 'is-active' : ''} onClick={() => setMobileTab('station')}>
+            <MapPin size={15} /> Stacja
+          </button>
+          <button type="button" role="tab" aria-selected={mobileTab === 'cells'} className={mobileTab === 'cells' ? 'is-active' : ''} onClick={() => setMobileTab('cells')}>
+            <Signal size={15} /> Komórki <span className="ss-mobile-count">{cells.length}</span>
+          </button>
+        </div>
+
+        <div className={`ss-body ss-tab-${mobileTab}`}>
           {/* ================= LEFT ================= */}
           <aside className="ss-left">
             <div className="ss-left-scroll">
@@ -1632,7 +1640,10 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                   <span className="ss-card-title">
                     <Signal size={15} /> Operator
                   </span>
-                  <CountrySwitch value={country?.code ?? 'PL'} onChange={chooseCountry} isPl />
+                  <span className="ss-country-badge" title="Kraj wynika z położenia stacji na mapie">
+                    <CountryFlag code={country?.code ?? 'PL'} size={16} />
+                    {(country ?? COUNTRIES.PL).name.pl}
+                  </span>
                 </div>
                 <div className="ss-card-body">
                   <div className="ss-operator-selector" role="radiogroup" aria-label="Wybierz operatora sieci">
