@@ -23,6 +23,7 @@ import {
   ChevronRight,
   Navigation,
   Share2,
+  BadgeCheck,
   Pencil,
   MessageSquare,
   Image as ImageIcon,
@@ -535,79 +536,58 @@ export default function DetailsPanel({
 
   return (
     <aside className="details-panel station-sheet" aria-labelledby="station-sheet-title">
-      <header className="station-sheet-header sh2">
-        <div className="sh2-top">
-          <div className="sh2-identity">
-            <OperatorTile name={tower.operators[0]?.name || '?'} size={36} />
-            <div className="sh2-ident-text">
-              <div className="sh2-line1">
-                <strong className="sh2-operator">{tower.operators.map(o => o.name).join(' · ') || (isPl ? 'Stacja' : 'Station')}</strong>
-                <span className="sh2-id">
-                  {tower.operators.length > 1
-                    ? tower.operators.map(o => o.stationIds?.[0] || tower.stationId).filter(Boolean).join(' · ')
-                    : tower.stationId || tower.operators[0]?.stationIds?.[0] || tower.id}
-                </span>
-                {tower.source === 'BTMAP'
-                  ? <span className="sh2-status is-ok"><Check size={13} aria-hidden="true" />{isPl ? 'Potwierdzona' : 'Confirmed'}</span>
-                  : <span className="sh2-status"><Database size={12} aria-hidden="true" />{t.detailsSourceUke}</span>}
-                {newPermitsCount > 0 && (
-                  <span className="station-sheet-new-badge" title={isPl ? `${newPermitsCount} nowych pozwoleń / wpisów w rejestrze UKE` : `${newPermitsCount} new UKE permits / registry entries`}>
-                    ★ {isPl ? `${newPermitsCount} nowych` : `${newPermitsCount} new`}
-                  </span>
-                )}
-                {tower.operators.some(o => o.name === 'Orange' || o.name === 'T-Mobile') && (
-                  <span className="station-networks-badge" title="Stacja współdzielona w ramach sojuszu NetWorkS! (Orange + T-Mobile)">
-                    <span className="networks-n-badge">N!</span>
-                    <span className="networks-text">NetWorkS!</span>
-                  </span>
-                )}
-              </div>
-              <h2 id="station-sheet-title">{tower.address || (isPl ? 'Stacja bazowa' : 'Base station')}</h2>
-            </div>
+      <header className="station-sheet-header sh3">
+        <div className="sh3-top">
+          <OperatorTile name={tower.operators[0]?.name || '?'} size={44} />
+          <div className="sh3-title">
+            <p className="sh3-overline">
+              <span>{tower.operators.map(o => o.name).join(' · ') || (isPl ? 'Stacja' : 'Station')}</span>
+              <span className="sh3-id">
+                {tower.operators.length > 1
+                  ? tower.operators.map(o => o.stationIds?.[0] || tower.stationId).filter(Boolean).join(' · ')
+                  : tower.stationId || tower.operators[0]?.stationIds?.[0] || tower.id}
+              </span>
+            </p>
+            <h2 id="station-sheet-title">{tower.address || (isPl ? 'Stacja bazowa' : 'Base station')}</h2>
+            <p className="sh3-support">
+              {tower.source === 'BTMAP'
+                ? <span className="sh3-verified"><BadgeCheck size={15} aria-hidden="true" />{isPl ? 'Potwierdzona w BTMap' : 'Confirmed in BTMap'}</span>
+                : <span>{t.detailsSourceUke}</span>}
+              <span>{isPolish ? (tower.province || 'Polska') : [tower.province, towerCountry?.name[isPl ? 'pl' : 'en']].filter(Boolean).join(', ')}</span>
+              {tower.mastType && <span>{tower.mastType}</span>}
+              {tower.height != null && tower.height > 0 && <span>{tower.height} m</span>}
+              {newPermitsCount > 0 && <span className="sh3-new">{isPl ? `${newPermitsCount} nowych wpisów UKE` : `${newPermitsCount} new UKE entries`}</span>}
+              {tower.operators.some(o => o.name === 'Orange' || o.name === 'T-Mobile') && <span title={isPl ? 'Sieć współdzielona Orange i T-Mobile' : 'Network shared by Orange and T-Mobile'}>NetWorkS!</span>}
+            </p>
           </div>
-          <div className="sh2-actions">
-            <button className="icon-button" onClick={() => void copy('link')} aria-label={copied === 'link' ? t.detailsLinkCopied : t.detailsCopyLink} title={t.detailsCopyLink}>
-              {copied === 'link' ? <Check size={17} /> : <Share2 size={17} />}
+          <div className="sh3-actions">
+            <button className="sh3-icon" onClick={() => void copy('link')} aria-label={copied === 'link' ? t.detailsLinkCopied : t.detailsCopyLink} title={t.detailsCopyLink}>
+              {copied === 'link' ? <Check size={18} /> : <Share2 size={18} />}
             </button>
             {onOpenCreateStation && (
-              <button type="button" className="sh2-edit" onClick={() => onOpenCreateStation(tower)} title={isPl ? 'Zgłoś aktualizację lub edycję stacji w bazie BTMap' : 'Submit an update of the station to BTMap'}>
-                {tower.source === 'BTMAP' ? <Pencil size={14} /> : <Plus size={14} />}
-                <span>{tower.source === 'BTMAP' ? (isPl ? 'Edytuj' : 'Edit') : t.detailsCreateStation}</span>
+              <button type="button" className="sh3-tonal" onClick={() => onOpenCreateStation(tower)} title={isPl ? 'Zgłoś aktualizację lub edycję stacji w bazie BTMap' : 'Submit an update of the station to BTMap'}>
+                {tower.source === 'BTMAP' ? <Pencil size={16} /> : <Plus size={16} />}
+                <span>{tower.source === 'BTMAP' ? (isPl ? 'Edytuj' : 'Edit') : (isPl ? 'Dodaj do BTMap' : 'Add to BTMap')}</span>
               </button>
             )}
-            <button className="icon-button" onClick={onClose} aria-label={t.detailsCloseAria} title={isPl ? 'Zamknij' : 'Close'}>
-              <X size={19} />
+            <button className="sh3-icon" onClick={onClose} aria-label={t.detailsCloseAria} title={isPl ? 'Zamknij' : 'Close'}>
+              <X size={20} />
             </button>
           </div>
         </div>
 
-        <p className="sh2-sub">
-          <span><MapPin size={13} aria-hidden="true" />{isPolish ? (tower.province || 'Polska') : [tower.province, towerCountry?.name[isPl ? 'pl' : 'en']].filter(Boolean).join(', ')}</span>
-          {tower.mastType && <span><Building2 size={13} aria-hidden="true" />{tower.mastType}</span>}
-          {tower.height != null && tower.height > 0 && <span><Ruler size={13} aria-hidden="true" />{tower.height} m</span>}
-        </p>
-        {tower.createdAt && (
-          <p className="sh2-dates">
-            {tower.source === 'BTMAP' ? (isPl ? 'Dodano do BTMap' : 'Added to BTMap') : (isPl ? 'Wpis w bazie' : 'In the database')}: {formatRelativeTime(tower.createdAt, isPl)}
-          </p>
-        )}
-
-        <div className="sh2-tools">
-          <div className="sh2-tool-buttons">
-            {tower.source === 'BTMAP' && (
-              <button type="button" onClick={() => setHistoryOpen(true)}><History size={14} />{isPl ? 'Historia zmian' : 'Change history'}</button>
-            )}
-            <button type="button" onClick={() => setNavOpen(true)}><Navigation size={14} />{t.detailsNavigate}</button>
-            {onOpenTerrainProfile && towerCountry?.features.terrainProfile !== false && (
-              <button type="button" onClick={() => onOpenTerrainProfile(tower)}><Mountain size={14} />{isPl ? 'Profil terenu' : 'Terrain profile'}</button>
-            )}
-            {onOpenAreaEvaluation && towerCountry?.features.areaEvaluation !== false && (
-              <button type="button" onClick={() => onOpenAreaEvaluation([tower.lat, tower.lng])}><Radar size={14} />{t.detailsAudit}</button>
-            )}
-          </div>
-          <div className="station-sheet-techs" aria-label={isPl ? 'Technologie na stacji' : 'Technologies'}>
-            {towerTechs(tower).map(tech => <span key={tech}>{technologyNames[tech] || tech}</span>)}
-          </div>
+        <div className="sh3-chips">
+          {tower.source === 'BTMAP' && (
+            <button type="button" onClick={() => setHistoryOpen(true)}><History size={16} />{isPl ? 'Historia' : 'History'}</button>
+          )}
+          <button type="button" onClick={() => setNavOpen(true)}><Navigation size={16} />{t.detailsNavigate}</button>
+          {onOpenTerrainProfile && towerCountry?.features.terrainProfile !== false && (
+            <button type="button" onClick={() => onOpenTerrainProfile(tower)}><Mountain size={16} />{isPl ? 'Profil terenu' : 'Terrain'}</button>
+          )}
+          {onOpenAreaEvaluation && towerCountry?.features.areaEvaluation !== false && (
+            <button type="button" onClick={() => onOpenAreaEvaluation([tower.lat, tower.lng])}><Radar size={16} />{t.detailsAudit}</button>
+          )}
+          {tower.createdAt && <span className="sh3-date">{tower.source === 'BTMAP' ? (isPl ? 'Dodano' : 'Added') : (isPl ? 'W bazie od' : 'Listed')} {formatRelativeTime(tower.createdAt, isPl)}</span>}
         </div>
         <SameLocation tower={tower} onSelect={onSelectTower} isPl={isPl} />
         <span className="sr-only" role="status">
@@ -617,7 +597,7 @@ export default function DetailsPanel({
 
       {/* Main scrollable body: specification, azimuths, comments and photos in tabs */}
       <div className="station-sheet-scroll">
-        <div className="sh2-tabs" role="tablist" aria-label={isPl ? 'Informacje o stacji' : 'Station information'}>
+        <div className="sh3-tabs" role="tablist" aria-label={isPl ? 'Informacje o stacji' : 'Station information'}>
           {([
             ['spec', <Signal size={15} key="i" />, isPl ? 'Specyfikacja' : 'Specification', 0],
             ['azimuths', <Compass size={15} key="i" />, isPl ? 'Azymuty' : 'Azimuths', tower.azimuths?.length || 0],
@@ -694,6 +674,13 @@ export default function DetailsPanel({
                     .join(' · ')
                 : tower.operators[0]?.stationIds?.join(', ') || tower.stationId || tower.id}
             </dd>
+          </div>
+          <div>
+            <dt>
+              <Signal size={16} />
+              {isPl ? 'Technologie' : 'Technologies'}
+            </dt>
+            <dd>{towerTechs(tower).map(tech => technologyNames[tech] || tech).join(' · ') || '—'}</dd>
           </div>
           {isPolish && <div className="station-report-fact">
             <dt>
