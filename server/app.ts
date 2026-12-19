@@ -74,7 +74,7 @@ export function createApp(
   // Only the photo comment endpoint accepts large bodies; everything else stays small.
   const jsonBody = express.json({ limit: MAX_JSON_BODY_BYTES });
   const photoBody = express.json({ limit: MAX_PHOTO_BODY_BYTES });
-  app.use((req, res, next) => (/^\/api\/towers\/[^/]+\/(comments|photos)\/?$/.test(req.path) ? photoBody : jsonBody)(req, res, next));
+  app.use((req, res, next) => (/^\/api\/towers\/[^/]+\/(comments|photos)\/?$/.test(req.path) || req.path === '/api/submit' ? photoBody : jsonBody)(req, res, next));
   app.use((req,res,next) => {
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cache-Control','no-store');
@@ -591,7 +591,8 @@ export function createApp(
     const ops = [{
       name: clean.operator,
       stationIds: clean.stationId ? [clean.stationId] : [],
-      bands: stampCells(Array.isArray(clean.cells) ? clean.cells.map((c: any) => ({
+      // No cells in the submission (place and photos first): the station keeps the ones it has.
+      bands: !(Array.isArray(clean.cells) && clean.cells.length) ? (previousCells ?? []) : stampCells(clean.cells.map((c: any) => ({
         tech: c.tech,
         band: c.band,
         pci: c.pci,
@@ -609,7 +610,7 @@ export function createApp(
         rnc: cellNumber(c.rnc),
         bsic: cellNumber(c.bsic),
         bandwidth: cellNumber(c.bandwidth),
-      })) : [], previousCells, new Date().toISOString())
+      })), previousCells, new Date().toISOString())
     }];
     db.prepare(`
       INSERT INTO towers (
@@ -659,7 +660,33 @@ export function createApp(
     });
     return newId;
   };
-  app.post('/api/submit',requireUser,submitLimit,(req,res)=>{
+  /** A submission's photos (at most 3), stored now; they join the station when it is published. */
+  const MAX_SUBMISSION_PHOTOS = 3;
+  const storeSubmissionPhotos = async (raw: unknown): Promise<{ photos: Array<{ url: string; caption: string | null }> } | { error: string }> => {
+    const list = Array.isArray(raw) ? raw.slice(0, MAX_SUBMISSION_PHOTOS) : [];
+    const photos: Array<{ url: string; caption: string | null }> = [];
+    for (const item of list) {
+      const image = typeof item?.imageBase64 === 'string' ? item.imageBase64.trim() : '';
+      if (!image) continue;
+      const stored = await storeImage(image, randomUUID());
+      if ('error' in stored) { photos.forEach(p => content.unlinkUpload(p.url)); return { error: stored.error }; }
+      photos.push({ url: stored.url, caption: text(item.caption, 500) || null });
+    }
+    return { photos };
+  };
+  /** Puts a published submission's photos on its station (the moderator approved them with it). */
+  const attachSubmissionPhotos = (towerId: string, photos: unknown, userNick: string) => {
+    if (!Array.isArray(photos) || !photos.length) return;
+    const now = new Date().toISOString();
+    for (const p of photos as Array<{ url: string; caption?: string | null }>) {
+      if (typeof p?.url !== 'string' || db.prepare('SELECT 1 FROM photos WHERE url=?').get(p.url)) continue;
+      db.prepare("INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, isMain, status) VALUES (?,?,?,?,?,?,0,'APPROVED')")
+        .run(randomUUID(), towerId, userNick, p.url, p.caption ?? null, now);
+    }
+    content.ensureMain(towerId);
+  };
+
+  app.post('/api/submit',requireUser,submitLimit,async(req,res)=>{
     const type=req.body.type, data=req.body.data || {};
     if(type==='NEW_STATION'){
       const validation=validateStationSubmission({
@@ -698,13 +725,18 @@ export function createApp(
         technologies:Array.isArray(data.technologies)?data.technologies:[],
         cells:data.cells,
         sourceTowerId:text(data.sourceTowerId,200)||null,
+        photos:[] as Array<{ url: string; caption: string | null }>,
       };
+      const stored=await storeSubmissionPhotos(data.photos);
+      if('error' in stored) return res.status(400).json({error:stored.error});
+      clean.photos=stored.photos;
       const id=randomUUID();
       if (res.locals.user.role === 'ADMIN') {
         const newId = publishStation(clean, res.locals.user.nick || 'BTMAP', {
           updated: 'Weryfikacja parametrów stacji w BTMap',
           created: 'Utworzenie stacji w bazie BTMap',
         });
+        attachSubmissionPhotos(newId, clean.photos, res.locals.user.nick);
         db.prepare('INSERT INTO queue(id,type,data,userNick,createdAt,userId,status) VALUES(?,?,?,?,?,?,?)').run(id,'NEW_STATION',JSON.stringify(clean),res.locals.user.nick,new Date().toISOString(),res.locals.user.id,'APPROVED');
         log(res.locals.user.nick,'NOWA_STACJA_AUTO_APPROVE',id);
         cachedStats=null; invalidateStatsCache();
@@ -784,10 +816,15 @@ export function createApp(
             updated: 'Zatwierdzenie aktualizacji stacji przez moderatora',
             created: 'Zatwierdzenie nowej stacji przez moderatora',
           });
+          attachSubmissionPhotos(towerId, stData.photos, String(item.userNick || 'Moderator'));
           if(item.userId){
             db.prepare('UPDATE users SET points=points+10 WHERE id=?').run(item.userId);
           }
         }
+      }
+      // A rejected station takes its photos with it.
+      if(req.body.action==='REJECT'&&item.type==='NEW_STATION'){
+        try{ for(const p of (JSON.parse(String(item.data)).photos||[])) content.unlinkUpload(p?.url); }catch{ /* no photos */ }
       }
       db.prepare('UPDATE queue SET status=? WHERE id=?').run(req.body.action==='APPROVE'?'APPROVED':'REJECTED',item.id);
       log(res.locals.user.nick,req.body.action,String(item.id));db.exec('COMMIT');cachedStats=null;invalidateStatsCache();res.json(towerId?{ok:true,towerId}:{ok:true});

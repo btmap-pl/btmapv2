@@ -603,10 +603,8 @@ export function validateStationSubmission(submission: StationSubmissionInput): S
     }
   }
 
-  if (!submission.cells || submission.cells.length === 0) {
-    stationErrors.cells = 'Dodaj co najmniej jedną komórkę (sektor) do stacji.';
-    totalErrors++;
-  } else {
+  // A station can be sent without cells (its place, address and photos first); cells come later.
+  if (submission.cells && submission.cells.length > 0) {
     submission.cells.forEach((cell, idx) => {
       const key = cell.id || String(idx);
       const res = validateCell(cell, submission.operator, country);

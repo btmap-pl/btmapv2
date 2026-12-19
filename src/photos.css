@@ -108,3 +108,6 @@ button.sp-main:hover { background: rgba(255,201,77,.14); }
 .moderation-quote { padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--surface-alt); border-radius: 0 10px 10px 0; }
 .moderation-quote.is-removed { border-left-color: var(--danger); text-decoration: line-through; opacity: .8; }
 @media (max-width: 640px) { .moderation-content { flex-direction: column; } .moderation-content a { width: 100%; } }
+.moderation-photos { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.moderation-photos a { display: block; width: 140px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+.moderation-photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }

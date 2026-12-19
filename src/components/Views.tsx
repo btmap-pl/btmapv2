@@ -247,6 +247,10 @@ export function ModerationQueue({onUpdate}:{onUpdate:()=>void}){
       {!CONTENT_LABELS[item.type]&&<p>{item.type==='NEW_STATION'?`${item.data?.operator} · Maszt: ${item.data?.mastType || '—'} · Komórki: ${item.data?.cells?.length || 0}`:item.type==='NODE_LINK'?`${item.data?.operator} · ${item.data?.tech==='LTE'?'eNB':'gNB'} ${item.data?.nodeId} → stacja ${item.data?.stationId || item.data?.towerId}`:(item.data?.operators?.map((op:any)=>op.name).join(' · ') || '—')}</p>}
       <p>{item.data?.notes}</p>
       {CONTENT_LABELS[item.type]&&<ContentChange item={item}/>}
+      {item.type==='NEW_STATION'&&item.data?.photos?.length>0&&<div className="moderation-photos">
+        {item.data.photos.map((p:any)=><a key={p.url} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={p.caption||'Zdjęcie ze zgłoszenia'}/></a>)}
+      </div>}
+      {item.type==='NEW_STATION'&&!item.data?.cells?.length&&<p className="muted">Bez komórek: tylko położenie, adres{item.data?.photos?.length?' i zdjęcia':''}. Komórki można dodać później.</p>}
       {item.type==='NEW_STATION'&&item.data?.cells?.length>0&&(
         <div className="table-scroll">
           <table className="cell-table">

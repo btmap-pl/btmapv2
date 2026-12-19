@@ -123,5 +123,5 @@ export function contentModeration(db: DatabaseSync) {
     if (item.type === 'PHOTO') removePhoto(d.photoId);
   };
 
-  return { removePhoto, removeComment, ensureMain, setMain, enqueue, waiting, withdraw, approve, reject };
+  return { removePhoto, removeComment, ensureMain, setMain, enqueue, waiting, withdraw, approve, reject, unlinkUpload };
 }

@@ -95,3 +95,41 @@ test('photos and comments wait for an administrator; an admin applies them at on
     server.close();
   }
 });
+
+test('a station can be submitted without cells, with photos that join it once approved', async () => {
+  const db = openDatabase(':memory:');
+  const server = createApp(db).listen(0, '127.0.0.1'); await once(server, 'listening');
+  const base = `http://127.0.0.1:${(server.address() as {port: number}).port}/api`;
+  const register = async (nick: string) => {
+    const r = await fetch(base + '/auth/register', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({email: `${nick}@example.com`, nick, password: 'long-password-123'})});
+    return r.headers.get('set-cookie')!.split(';')[0];
+  };
+  const call = (cookie: string) => async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(base + path, {method, headers: {'Content-Type': 'application/json', cookie}, body: body === undefined ? undefined : JSON.stringify(body)});
+    return {status: r.status, body: await r.json().catch(() => null) as any};
+  };
+  const user = call(await register('Zglaszajacy'));
+  const adminCookie = await register('Moderator');
+  db.prepare("UPDATE users SET role='ADMIN' WHERE nick='Moderator'").run();
+  const admin = call(adminCookie);
+  const image = `data:image/png;base64,${(await sharp({create: {width: 40, height: 30, channels: 3, background: '#cc6633'}}).png().toBuffer()).toString('base64')}`;
+  let towerId = '';
+  try {
+    const sent = await user('POST', '/submit', {type: 'NEW_STATION', data: {
+      operator: 'Play', stationId: 'WAR9999', address: 'Warszawa, Prosta 1', province: 'Mazowieckie', lat: 52.23, lng: 20.99,
+      mastType: 'Dach budynku', cells: [], photos: [{imageBase64: image, caption: 'dach od ulicy'}],
+    }});
+    assert.equal(sent.status, 201); assert.equal(sent.body.status, 'PENDING');
+    const approved = await admin('POST', '/admin/moderate', {id: sent.body.id, action: 'APPROVE'});
+    assert.equal(approved.status, 200);
+    towerId = approved.body.towerId;
+    const photos = (await user('GET', `/towers/${towerId}/photos`)).body;
+    assert.deepEqual(photos.map((p: any) => [p.caption, p.isMain, p.status]), [['dach od ulicy', true, 'APPROVED']]);
+    // An update without cells keeps the station's cells (none here) and does not fail.
+    const update = await admin('POST', '/submit', {type: 'NEW_STATION', data: {operator: 'Play', stationId: 'WAR9999', address: 'Warszawa, Prosta 1', province: 'Mazowieckie', lat: 52.23, lng: 20.99, cells: [], sourceTowerId: towerId}});
+    assert.equal(update.body.status, 'APPROVED'); assert.equal(update.body.towerId, towerId);
+  } finally {
+    if (towerId) for (const p of (await admin('GET', `/towers/${towerId}/photos`)).body ?? []) await admin('DELETE', `/towers/${towerId}/photos/${p.id}`);
+    server.close();
+  }
+});

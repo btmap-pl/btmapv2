@@ -85,7 +85,24 @@ const OWNERS = OWNER_GROUPS.flatMap(g => g.options);
 const BACKHAUL_OPTIONS = ['Nieznany', 'Radiolinia', 'Światłowód'];
 const CELL_TYPES = ['macro', 'micro', 'indoor'] as const;
 const MAX_AZIMUTHS = 15;
-const MAX_PHOTOS = 10;
+/** Photos sent with a submission; they join the station once it is approved. */
+const MAX_PHOTOS = 3;
+
+/** A cell row nothing was typed into: left out, so a station can be sent without cells. */
+const isBlankCell = (c: CellInput) =>
+  !String(c.band ?? '').trim() && !String(c.pci ?? '').trim() && !String(c.earfcn ?? '').trim() && !String(c.nodeId ?? '').trim() && !String(c.cellId ?? '').trim();
+
+/** A photo as a JPEG data URL at most 1920 px on its longer side. */
+async function photoDataUrl(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return canvas.toDataURL('image/jpeg', 0.86);
+}
 
 const RAT_ORDER: RatTech[] = ['5G', 'LTE', 'UMTS', 'GSM'];
 const RAT_META: Record<RatTech, { gen: string; short: string }> = {
@@ -680,7 +697,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
 
   // Photos
   const [photosOpen, setPhotosOpen] = useState(true);
-  const [photos, setPhotos] = useState<{ url: string; name: string }[]>([]);
+  const [photos, setPhotos] = useState<{ url: string; name: string; file: File }[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // RAT
@@ -1168,7 +1185,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
   // Photos
   const handlePhotos = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []).filter(f => f.type.startsWith('image/') && f.size <= 20 * 1024 * 1024);
-    setPhotos(prev => [...prev, ...files.map(f => ({ url: URL.createObjectURL(f), name: f.name }))].slice(0, MAX_PHOTOS));
+    setPhotos(prev => [...prev, ...files.map(f => ({ url: URL.createObjectURL(f), name: f.name, file: f }))].slice(0, MAX_PHOTOS));
     e.target.value = '';
   };
 
@@ -1207,6 +1224,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
   const cellValidation = useMemo(() => {
     const map: Record<string, Record<string, string>> = {};
     for (const c of cells) {
+      if (isBlankCell(c)) continue;
       const errors = { ...validateCell(c, operator, country).errors };
       if (!String(c.band || '').trim()) errors.band = 'Pasmo: wybierz pasmo z listy.';
       if (c.tech === 'LTE' && !String(c.nodeId ?? '').trim()) errors.nodeId = 'Wymagane podanie eNBID.';
@@ -1237,7 +1255,6 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
     if (!city.trim()) e.city = 'Podaj miejscowość.';
     if (!stationId.trim()) e.stationId = 'Podaj identyfikator stacji.';
     if (sectors.some(s => s.azimuth.trim() !== '' && !azimuthValid(Number(s.azimuth)))) e.azimuths = 'Azymut musi mieścić się w zakresie 0-359°.';
-    if (!cells.length) e.cells = 'Dodaj co najmniej jedną komórkę.';
     return e;
   }, [mapCenter, city, stationId, sectors, cells.length]);
 
@@ -1290,7 +1307,8 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
           technologies: RAT_ORDER.filter(t => activeTechs[t]),
           tac: lteTac ? Number(lteTac) : undefined,
           rnc: umtsRnc ? Number(umtsRnc) : undefined,
-          cells: sortCellsByBand(cells).map(c => ({
+          photos: await Promise.all(photos.map(async p => ({ imageBase64: await photoDataUrl(p.file) }))),
+          cells: sortCellsByBand(cells.filter(c => !isBlankCell(c))).map(c => ({
             tech: c.tech,
             band: c.band,
             azimuth: String(c.azimuth ?? '') !== '' ? Number(c.azimuth) : undefined,
@@ -2128,7 +2146,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                           )}
                         </div>
                       )}
-                      <div className="ss-photos-foot">Maksymalnie 10 plików graficznych (do 20 MB na plik)</div>
+                      <div className="ss-photos-foot">Do {MAX_PHOTOS} zdjęć. Trafią na stację razem ze zgłoszeniem, po akceptacji administratora.</div>
                     </div>
                   </div>
                 )}
