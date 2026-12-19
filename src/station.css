@@ -1153,22 +1153,37 @@
 .station-sheet .cell-block-header { background: transparent; padding: 12px 16px; }
 .station-sheet .cell-block-header:hover { background: var(--m3-state); }
 
-/* Azimuths */
-.azimuths-tab { display: grid; grid-template-columns: 200px 1fr; gap: 24px; align-items: start; padding: 20px; border-radius: 16px; background: var(--m3-container); }
-.azimuths-compass { width: 100%; }
-.az-ring { fill: none; stroke: var(--m3-outline); stroke-width: 1.5; }
-.az-ring-inner { stroke-dasharray: 2 4; }
-.az-label { fill: var(--m3-on-variant); font-size: 10px; font-weight: 600; text-anchor: middle; dominant-baseline: middle; }
-.azimuths-list { display: flex; flex-direction: column; }
-.azimuths-source { margin: 0 0 8px; color: var(--m3-on-variant); font-size: 12px; letter-spacing: .4px; }
-.azimuth-row { display: grid; grid-template-columns: auto 64px 1fr auto; align-items: center; gap: 14px; min-height: 56px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.azimuth-row + .azimuth-row { box-shadow: 0 -1px 0 var(--m3-outline); border-radius: 0; }
-.azimuth-row:hover { background: var(--m3-state); border-radius: 12px; box-shadow: none; }
-.azimuth-row strong { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.azimuth-row small { color: var(--m3-on-variant); font-size: 14px; }
-.azimuth-badge { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 16px; color: #fff; font-size: 12px; font-weight: 700; text-shadow: 0 1px 2px rgba(0,0,0,.3); }
-.azimuth-action { color: var(--m3-primary); font-size: 13px; font-weight: 500; }
+/* Azimuths: a plain compass and a table of the bands on each sector */
+.az2 { display: grid; grid-template-columns: 220px 1fr; gap: 40px; align-items: start; padding: 8px 4px; }
+.az2-compass { display: block; width: 100%; overflow: visible; }
+.az2-face { fill: var(--m3-container); stroke: var(--m3-outline); stroke-width: 1; }
+.az2-inner { fill: none; stroke: var(--m3-outline); stroke-width: 1; }
+.az2-tick { stroke: var(--m3-on-variant); stroke-width: 1.2; opacity: .6; }
+.az2-north { fill: var(--m3-on-variant); font-size: 11px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.az2-beam { fill: rgba(240, 170, 40, .32); stroke: #f0aa28; stroke-width: 1.4; stroke-linejoin: round; transition: fill .15s ease; }
+.az2-beam.is-hover { fill: rgba(240, 170, 40, .55); }
+.az2-deg { fill: var(--text); font-size: 11px; font-weight: 500; text-anchor: middle; dominant-baseline: central; }
+.az2-hub { fill: #fff; }
+.az2-table { display: flex; flex-direction: column; min-width: 0; }
+.az2-row { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 12px; min-height: 44px; padding: 0 8px; border: 0; border-bottom: 1px solid var(--m3-outline); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+button.az2-row:hover { background: var(--m3-state); }
+.az2-head { min-height: 32px; color: var(--m3-on-variant); font-size: 12px; cursor: default; }
+.az2-az { display: inline-flex; align-items: baseline; gap: 8px; font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 15px; font-variant-numeric: tabular-nums; }
+.az2-az small { color: var(--m3-on-variant); font-size: 12px; }
+.az2-bands { display: flex; flex-wrap: wrap; gap: 6px; }
+.az2-band { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px 0 4px; border-radius: 7px; background: var(--m3-container-high); font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12.5px; }
+.az2-band em { padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--m3-on-variant); font-style: normal; font-size: 10.5px; font-weight: 700; font-family: inherit; }
+.az2-band small { color: var(--m3-on-variant); font-size: 11px; }
+.az2-none { color: var(--m3-on-variant); }
+.az2-note { margin: 14px 8px 0; color: var(--m3-on-variant); font-size: 12px; }
 .azimuths-empty { margin: 0; padding: 24px; border-radius: 16px; background: var(--m3-container); color: var(--m3-on-variant); font-size: 14px; text-align: center; }
+
+/* Same mast: our database first */
+.same-location-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; width: 100%; }
+.same-location-summary { display: inline-flex; align-items: center; gap: 5px; color: var(--m3-primary); font-size: 12px; font-weight: 600; }
+.same-location-ours { color: var(--m3-primary); }
+.same-location-chip.is-current .same-location-ours { color: var(--m3-on-primary-container); }
+.same-location { flex-direction: column; align-items: flex-start; gap: 8px; }
 
 /* Cell tables: quiet rows; a thin accent bar marks new (green) or changed (amber) entries */
 .station-sheet .cell-table th { color: var(--m3-on-variant); font-size: 12px; font-weight: 500; letter-spacing: .4px; }
@@ -1209,6 +1224,7 @@
   .sh3-tabs { top: -14px; margin: -14px -14px 16px; padding: 0; }
   .sh3-tabs button { flex-direction: column; gap: 2px; height: 56px; font-size: 12px; }
   .sh3-tabs em { position: absolute; top: 6px; left: calc(50% + 8px); }
-  .azimuths-tab { grid-template-columns: 1fr; }
-  .azimuths-compass { max-width: 180px; margin: 0 auto; }
+  .az2 { grid-template-columns: 1fr; gap: 16px; }
+  .az2-compass { max-width: 200px; margin: 0 auto; }
+  .az2-row { grid-template-columns: 90px 1fr; }
 }
