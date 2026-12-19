@@ -16,8 +16,51 @@ export interface ChangelogRelease {
 
 export const releases: ChangelogRelease[] = [
   {
-    version: '2.0.4',
+    version: '2.1.0',
     isLatest: true,
+    from: '2026-11-16',
+    to: '2026-12-19',
+    title: 'Pierwsze publiczne wydanie: mapa zasięgu, Rumunia i Ukraina, logowanie Google i BTMap na ekranie telefonu',
+    summary: 'BTMap v2 startuje pod adresem btmap.pl. Doszła mapa zasięgu z pomiarów aplikacji BTMap Mobile ze statystykami pokrycia, stacje i statystyki Rumunii i Ukrainy, logowanie przez Google, wskazywanie masztu przy dodawaniu stacji oraz możliwość dodania BTMap do ekranu głównego telefonu.',
+    sections: [
+      {
+        id: 'pwa',
+        title: 'BTMap na ekranie głównym telefonu',
+        items: [
+          'Stronę można dodać do ekranu głównego iPhone\'a i Androida: otwiera się w osobnym oknie z ikoną BTMap, bez paska przeglądarki.',
+          'Szybki start dzięki pamięci podręcznej szkieletu strony; dane stacji i mapy zawsze pochodzą z sieci.',
+        ],
+      },
+      {
+        id: 'mapa-zasiegu',
+        title: 'Mapa zasięgu z pomiarów użytkowników',
+        items: [
+          'Kwadraty ~100 m w kolorze operatora z pomiarów aplikacji BTMap Mobile, z filtrem pasma.',
+          'Statystyki pokrycia: udział zmierzonego obszaru dla operatora i pasma w Polsce, Rumunii i na Ukrainie.',
+        ],
+      },
+      {
+        id: 'rumunia-ukraina',
+        title: 'Rumunia i Ukraina',
+        items: [
+          'Ponad 700 stacji Orange RO, Vodafone RO, Telekom RO i Digi RO oraz osobne statystyki Rumunii z podziałem na okręgi.',
+          'Ukraina na mapie, w statystykach i na mapie zasięgu: Kyivstar, Vodafone UA (z 3Mob) i lifecell.',
+          'Filtry, formularz dodawania stacji i wyszukiwarka dopasowują się do kraju na środku mapy.',
+        ],
+      },
+      {
+        id: 'konto-stacje',
+        title: 'Konto i stacje',
+        items: [
+          'Logowanie przez Google, łączone z kontem o tym samym potwierdzonym adresie e-mail.',
+          'Przy dodawaniu stacji z UKE można wskazać stację z bazy BTMap na tym samym maszcie.',
+          'Komórki w karcie stacji w tabeli jak w NetMonsterze; nowe na zielono, zmienione na żółto przez 30 dni.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '2.0.4',
     from: '2026-11-08',
     to: '2026-11-15',
     title: 'Wyszukiwanie 5G SA z NetMonstera, stacje Play po gNB/eNB i wysokości anten z Rejestru UKE',

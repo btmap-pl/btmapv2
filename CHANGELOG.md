@@ -1,6 +1,24 @@
 # Changelog BTMap
 
-## Niewydane
+## v2.1.0 (2026-12-19)
+
+Pierwsze publiczne wydanie BTMap v2 pod adresem btmap.pl.
+
+### Aplikacja na telefon (PWA)
+- **BTMap na ekranie głównym**: stronę można dodać do ekranu głównego iPhone'a i Androida. Otwiera się wtedy w osobnym oknie bez paska przeglądarki, z ikoną BTMap, i uwzględnia wycięcia ekranu. Szkielet strony jest w pamięci telefonu, więc start jest szybki; dane stacji i mapy zawsze idą z sieci.
+
+### Mapa zasięgu
+- **Zasięg z pomiarów użytkowników** aplikacji BTMap Mobile: kwadraty ~100 m w kolorze operatora, z filtrem pasma. Kafelki nie tną już plam na krawędziach, a stacje można na tej mapie ukryć.
+- **Statystyki pokrycia**: udział zmierzonego obszaru dla każdego operatora i pasma, osobno dla Polski, Rumunii i Ukrainy.
+
+### Ukraina na mapie
+- **Stacje, statystyki i mapa zasięgu Ukrainy**: Kyivstar, Vodafone UA i lifecell w ich kolorach; 3Mob liczy się jako Vodafone UA, bo korzysta z jego sieci. Ukraiński regulator nie publikuje wykazu stacji, więc są tylko dane społeczności.
+
+### Konto
+- **Logowanie przez Google**. Konto z tym samym potwierdzonym adresem e-mail zostaje połączone z kontem Google.
+
+### Dodawanie stacji
+- **Ten sam maszt**: przy dodawaniu stacji z UKE można wskazać na mapie stację z bazy BTMap na tym samym maszcie, a nowa stacja przejmie jej położenie.
 
 ### Rumunia na mapie
 - **Stacje z Rumunii**: ponad 700 stacji Orange RO, Vodafone RO, Telekom RO i Digi RO z bazy NetMonstera użytkownika z Rumunii (za jego zgodą). Komórki wpisane pod kilkoma sieciami (współdzielenie RAN) trafiają do operatora, pod którym widziano je najczęściej.
