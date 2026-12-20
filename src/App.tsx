@@ -28,7 +28,7 @@ import {DEFAULT_FILTERS,OPERATORS,filterCount,readStored,saveStored} from './lib
 import {getStoredBasemap} from './lib/basemaps';
 import type {BasemapId} from './lib/basemaps';
 import type {Bounds,Filters,Health,NodeLinkSuggestion,Theme,Tower,View} from './types';
-import {i18n, I18nProvider, type Lang} from './lib/i18n';
+import {I18nProvider, LANGS, detectLang, setSayLang, translations, type Lang, say } from './lib/i18n';
 import {AppSettings, DEFAULT_SETTINGS, formatCoordinates, readSettings, saveSettings} from './lib/settings';
 import {COUNTRIES,countryAt} from '../shared/countries';
 
@@ -40,9 +40,10 @@ const readView=():View=>{
 
 export default function App(){
   const [theme,setTheme]=useState<Theme>(()=>{const stored=readStored<unknown>('btmap.theme',null);return stored==='light'?'light':'dark';});
-  const [lang,setLang]=useState<Lang>(()=>{const stored=readStored<unknown>('btmap.lang',null);return stored==='en'?'en':'pl';});
+  const [lang,setLang]=useState<Lang>(()=>{const stored=readStored<unknown>('btmap.lang',null);return LANGS.includes(stored as Lang)?stored as Lang:detectLang();});
+  setSayLang(lang);
   const [settings,setSettings]=useState<AppSettings>(readSettings);
-  const t = i18n[lang];
+  const t = translations[lang];
 
   useEffect(()=>{saveStored('btmap.lang',lang);document.documentElement.lang=lang;},[lang]);
   useEffect(()=>{saveSettings(settings);},[settings]);
@@ -74,12 +75,12 @@ export default function App(){
   };
   const [statsExpanded,setStatsExpanded]=useState<boolean>(()=>readView()==='stats');
   const statsSubItems=useMemo(()=>[
-    {id:'uke' as const,label:lang==='pl'?'Rejestr UKE':'UKE Registry'},
-    {id:'radiolines' as const,label:lang==='pl'?'Radiolinie UKE':'UKE Microwave Links'},
-    {id:'btmap' as const,label:statsCountry==='PL'?(lang==='pl'?'Wewnętrzna baza':'Internal Database'):(lang==='pl'?'Stacje społeczności':'Community stations')},
-    {id:'coverage' as const,label:lang==='pl'?'Zasięg (pomiary)':'Coverage (measured)'},
-    {id:'growth' as const,label:lang==='pl'?'Nowe stacje i pasma':'New Sites & Bands'},
-    {id:'quality' as const,label:lang==='pl'?'Jakość danych':'Data Quality'},
+    {id:'uke' as const,label:say('Rejestr UKE', 'UKE Registry')},
+    {id:'radiolines' as const,label:say('Radiolinie UKE', 'UKE Microwave Links')},
+    {id:'btmap' as const,label:statsCountry==='PL'?(say('Wewnętrzna baza', 'Internal Database')):(say('Stacje społeczności', 'Community stations'))},
+    {id:'coverage' as const,label:say('Zasięg (pomiary)', 'Coverage (measured)')},
+    {id:'growth' as const,label:say('Nowe stacje i pasma', 'New Sites & Bands')},
+    {id:'quality' as const,label:say('Jakość danych', 'Data Quality')},
   ].filter(item=>statsSectionsFor(statsCountry).includes(item.id)),[lang,statsCountry]);
   const [filters,setFilters]=useState<Filters>(DEFAULT_FILTERS);
   const [showPem,setShowPem]=useState(false);
@@ -170,9 +171,9 @@ export default function App(){
   const pemStatus=pem.loading?'Wczytywanie pomiarów SI2PEM…':pem.error?'Nie udało się wczytać pomiarów SI2PEM':!pem.data?.checkedAt?(pem.data?.error||'Wczytywanie z SI2PEM…'):pemCount===0?'Brak pomiarów SI2PEM w tym obszarze':`${pemCount} ${pemUnit} w obszarze${pem.data.hasMore?' · przybliż mapę, aby zobaczyć pozostałe':''}`;
   const radiolines=useRadiolines(showRadiolines&&view==='map',bounds,filters.operators,refresh,onlyNewRadiolines);
   const radiolinesStatus = (!onlyNewRadiolines && bounds && bounds.zoom < 8)
-    ? (lang === 'pl' ? 'Przybliż mapę (Z8+), aby zobaczyć linie dosyłowe' : 'Zoom in (Z8+) to view microwave links')
+    ? (say('Przybliż mapę (Z8+), aby zobaczyć linie dosyłowe', 'Zoom in (Z8+) to view microwave links'))
     : radiolines.loading
-    ? (lang === 'pl' ? 'Wczytywanie radiolinii…' : 'Loading microwave links…')
+    ? (say('Wczytywanie radiolinii…', 'Loading microwave links…'))
     : radiolines.data.length > 0
     ? t.radiolinesCount(radiolines.data.length)
     : t.radiolinesActive;
@@ -292,6 +293,25 @@ export default function App(){
       setLocating(false);
     },()=>{setLocating(false);setNotice('Nie udało się pobrać lokalizacji. Sprawdź zgodę przeglądarki lub wyszukaj miejscowość.');},{enableHighAccuracy:true,timeout:12000});
   };
+  // On opening the map, ask for the location once (the browser's own prompt); with consent the map
+  // flies to the user, on later visits too. A shared station link keeps its own view.
+  const autoLocated=useRef(false);
+  useEffect(()=>{
+    if(!map||view!=='map'||autoLocated.current||!navigator.geolocation)return;
+    autoLocated.current=true;
+    if(new URLSearchParams(window.location.search).get('station'))return;
+    const go=()=>navigator.geolocation.getCurrentPosition(p=>{
+      setPosition([p.coords.latitude,p.coords.longitude]);
+      map.setView([p.coords.latitude,p.coords.longitude],14);
+    },()=>{},{enableHighAccuracy:false,timeout:10000,maximumAge:300000});
+    const asked=readStored<boolean>('btmap.geoAsked',false);
+    const perms=(navigator as Navigator&{permissions?:Permissions}).permissions;
+    if(!perms?.query){if(!asked){saveStored('btmap.geoAsked',true);go();}return;}
+    perms.query({name:'geolocation' as PermissionName}).then(st=>{
+      if(st.state==='granted')go();
+      else if(st.state==='prompt'&&!asked){saveStored('btmap.geoAsked',true);go();}
+    }).catch(()=>{});
+  },[map,view]);
   const openSubmit=(tower:Tower)=>{setEditTower(tower);setDialog(user?'submit':'auth');};
   const openCreateStation=(tower:Tower|null)=>{
     setCreateStationTower(tower||'blank');
@@ -324,7 +344,7 @@ export default function App(){
         const active=item.id==='coverage'?view==='map'&&showCoverage:item.id==='map'?view==='map'&&!showCoverage:view===item.id;
         return <button key={item.id} className={active?'active':''} aria-current={active?'page':undefined} title={item.label} onClick={()=>{if(item.id==='coverage'){changeView('map');setShowCoverage(true);}else{if(item.id==='map')setShowCoverage(false);changeView(item.id);}}}><item.icon size={19}/><span>{item.label}</span>{active&&<span className="nav-active-dot"/>}</button>;
       })())}</nav>
-      <div className="sidebar-bottom"><a className="sidebar-about" href="/btmap/changelog" title="Changelog" aria-current={view==='changelog'?'page':undefined} onClick={e=>{if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();changeView('changelog');}}}><History size={18}/><span>Changelog</span></a><button className="sidebar-about" title={t.guides} onClick={()=>changeView('guides')}><Info size={18}/><span>{t.guides}</span></button><button className="sidebar-about" title={t.settings} onClick={()=>setDialog('settings')}><SettingsIcon size={18}/><span>{t.settings}</span></button><div className="sidebar-lang-wrap"><button type="button" className="sidebar-about sidebar-lang-compact-btn" onClick={()=>setLang(lang==='pl'?'en':'pl')} title={t.switchLanguage} aria-label={t.switchLanguage}><Languages size={18}/><span className="sidebar-lang-compact-badge">{lang.toUpperCase()}</span></button><div className="sidebar-lang-toggle" title={t.switchLanguage}><Languages size={17} className="sidebar-lang-icon"/><span className="sidebar-lang-text">{t.language}</span><div className="lang-toggle-pills" role="group" aria-label={t.language}><button type="button" className={`lang-pill ${lang==='pl'?'is-active':''}`} onClick={()=>setLang('pl')} aria-pressed={lang==='pl'} title="Polski (PL)">PL</button><button type="button" className={`lang-pill ${lang==='en'?'is-active':''}`} onClick={()=>setLang('en')} aria-pressed={lang==='en'} title="English (ENG)">ENG</button></div></div></div><div className="sidebar-account"><button onClick={()=>setDialog(user?'profile':'auth')} title={user?t.account:t.signIn}><span className="sidebar-avatar">{user?user.nick.slice(0,1).toUpperCase():<UserRound size={19}/>}</span><span><strong>{user?user.nick:t.signIn}</strong><small>{user?t.account:t.accountDesc}</small></span><ArrowUpRight size={16}/></button></div></div>
+      <div className="sidebar-bottom"><a className="sidebar-about" href="/btmap/changelog" title="Changelog" aria-current={view==='changelog'?'page':undefined} onClick={e=>{if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();changeView('changelog');}}}><History size={18}/><span>Changelog</span></a><button className="sidebar-about" title={t.guides} onClick={()=>changeView('guides')}><Info size={18}/><span>{t.guides}</span></button><button className="sidebar-about" title={t.settings} onClick={()=>setDialog('settings')}><SettingsIcon size={18}/><span>{t.settings}</span></button><div className="sidebar-lang-wrap"><button type="button" className="sidebar-about sidebar-lang-compact-btn" onClick={()=>setLang(LANGS[(LANGS.indexOf(lang)+1)%LANGS.length])} title={t.switchLanguage} aria-label={t.switchLanguage}><Languages size={18}/><span className="sidebar-lang-compact-badge">{lang.toUpperCase()}</span></button><div className="sidebar-lang-toggle" title={t.switchLanguage}><Languages size={17} className="sidebar-lang-icon"/><span className="sidebar-lang-text">{t.language}</span><div className="lang-toggle-pills" role="group" aria-label={t.language}><button type="button" className={`lang-pill ${lang==='pl'?'is-active':''}`} onClick={()=>setLang('pl')} aria-pressed={lang==='pl'} title="Polski (PL)">PL</button><button type="button" className={`lang-pill ${lang==='en'?'is-active':''}`} onClick={()=>setLang('en')} aria-pressed={lang==='en'} title="English (ENG)">ENG</button><button type="button" className={`lang-pill ${lang==='uk'?'is-active':''}`} onClick={()=>setLang('uk')} aria-pressed={lang==='uk'} title="Українська (UKR)">UKR</button></div></div></div><div className="sidebar-account"><button onClick={()=>setDialog(user?'profile':'auth')} title={user?t.account:t.signIn}><span className="sidebar-avatar">{user?user.nick.slice(0,1).toUpperCase():<UserRound size={19}/>}</span><span><strong>{user?user.nick:t.signIn}</strong><small>{user?t.account:t.accountDesc}</small></span><ArrowUpRight size={16}/></button></div></div>
     </aside>
     <section className="app-main">
       <header className="workspace-header"><div className="workspace-heading"><button className="icon-button desktop-nav-toggle" aria-label={navCollapsed?t.expandNav:t.collapseNav} onClick={()=>setNavCollapsed(!navCollapsed)}>{navCollapsed?<PanelLeftOpen size={18}/>:<PanelLeftClose size={18}/>}</button><button className="icon-button mobile-nav-toggle" aria-label={t.openNav} onClick={()=>setMobileNav(!mobileNav)}><Menu size={21}/></button><span className="breadcrumb-parent">{view==='changelog'?'BTMap':t.breadcrumbParent}</span><ChevronRight className="breadcrumb-chevron" size={14}/><h1>{viewNames[view]}</h1></div><div className="workspace-actions"><button className="icon-button" onClick={()=>setDialog('settings')} aria-label={t.settings} title={t.settings}><SettingsIcon size={19}/></button><button className="icon-button theme-toggle" onClick={()=>setTheme(theme==='dark'?'light':'dark')} aria-label={theme==='dark'?t.themeLight:t.themeDark}>{theme==='dark'?<Sun size={19}/>:<Moon size={19}/>}</button></div></header>
@@ -432,22 +452,22 @@ export default function App(){
                 className={`filter-trigger is-compactable ${showCoverage ? 'selected' : ''}`}
                 onClick={() => setShowCoverage(prev => !prev)}
                 aria-pressed={showCoverage}
-                aria-label={lang === 'pl' ? 'Mapa zasięgu' : 'Coverage map'}
-                title={showCoverage ? (lang === 'pl' ? 'Ukryj mapę zasięgu' : 'Hide coverage') : (lang === 'pl' ? 'Pokaż zasięg zmierzony przez użytkowników' : 'Show crowdsourced coverage')}
+                aria-label={say('Mapa zasięgu', 'Coverage map')}
+                title={showCoverage ? (say('Ukryj mapę zasięgu', 'Hide coverage')) : (say('Pokaż zasięg zmierzony przez użytkowników', 'Show crowdsourced coverage'))}
               >
                 <Signal size={17} />
-                <span>{lang === 'pl' ? 'Zasięg' : 'Coverage'}</span>
+                <span>{say('Zasięg', 'Coverage')}</span>
               </button>}
               {country.features.radiolines&&<button
                 type="button"
                 className={`filter-trigger is-compactable ${showRadiolines ? 'selected' : ''}`}
                 onClick={() => setShowRadiolines(prev => !prev)}
                 aria-pressed={showRadiolines}
-                aria-label={lang === 'pl' ? 'Linie radiowe UKE' : 'UKE Microwave Links'}
-                title={showRadiolines ? (lang === 'pl' ? 'Ukryj linie radiowe' : 'Hide microwave links') : (lang === 'pl' ? 'Pokaż linie radiowe (dosył UKE)' : 'Show microwave links')}
+                aria-label={say('Linie radiowe UKE', 'UKE Microwave Links')}
+                title={showRadiolines ? (say('Ukryj linie radiowe', 'Hide microwave links')) : (say('Pokaż linie radiowe (dosył UKE)', 'Show microwave links'))}
               >
                 <Radio size={17} />
-                <span>{lang === 'pl' ? 'Radiolinie' : 'Links'}</span>
+                <span>{say('Radiolinie', 'Links')}</span>
                 {showRadiolines && radiolines.data.length > 0 && <b>{radiolines.data.length}</b>}
               </button>}
               {country.features.areaEvaluation&&<button
@@ -508,9 +528,9 @@ export default function App(){
                     type="button"
                     style={{ marginLeft: '8px', fontSize: '11px', padding: '2px 8px', borderRadius: '12px', border: onlyNewRadiolines ? '1px solid #10b981' : '1px solid rgba(255,255,255,0.2)', background: onlyNewRadiolines ? 'rgba(16,185,129,0.25)' : 'transparent', color: onlyNewRadiolines ? '#10b981' : 'inherit', cursor: 'pointer' }}
                     onClick={() => setOnlyNewRadiolines(prev => !prev)}
-                    title={lang === 'pl' ? 'Przełącz widok: tylko nowe radiolinie z ostatniego wykazu UKE' : 'Toggle only new microwave links from latest UKE registry'}
+                    title={say('Przełącz widok: tylko nowe radiolinie z ostatniego wykazu UKE', 'Toggle only new microwave links from latest UKE registry')}
                   >
-                    {onlyNewRadiolines ? (lang === 'pl' ? '★ Tylko nowe' : '★ Only new') : (lang === 'pl' ? 'Wszystkie' : 'All')}
+                    {onlyNewRadiolines ? (say('★ Tylko nowe', '★ Only new')) : (say('Wszystkie', 'All'))}
                     {health?.stats.radiolines && ` (${new Intl.NumberFormat(lang === 'pl' ? 'pl-PL' : 'en', { notation: 'compact' }).format(onlyNewRadiolines ? health.stats.radiolines.new : health.stats.radiolines.total)})`}
                   </button>
                 </div>
@@ -552,8 +572,8 @@ export default function App(){
             <button
               type="button"
               className={`map-tool ${showRadiolines ? 'active' : ''}`}
-              aria-label={lang === 'pl' ? 'Linie radiowe UKE' : 'Microwave links'}
-              title={showRadiolines ? (lang === 'pl' ? 'Ukryj linie radiowe' : 'Hide microwave links') : (lang === 'pl' ? 'Pokaż linie radiowe' : 'Show microwave links')}
+              aria-label={say('Linie radiowe UKE', 'Microwave links')}
+              title={showRadiolines ? (say('Ukryj linie radiowe', 'Hide microwave links')) : (say('Pokaż linie radiowe', 'Show microwave links'))}
               onClick={() => setShowRadiolines(!showRadiolines)}
             >
               <Radio size={19} />

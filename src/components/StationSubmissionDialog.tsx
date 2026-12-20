@@ -30,8 +30,10 @@ import {
   RefreshCw,
   HelpCircle,
 } from 'lucide-react';
-import type { Tower, TowerResult } from '../types';
+import type { Photo, Tower, TowerResult } from '../types';
 import { post, api } from '../lib/api';
+import { setFormLang, tf, tr, tp, tmsg } from '../lib/formI18n';
+import { useI18n } from '../lib/i18n';
 import { cachedPemReports, loadPemReports, loadPemPdf } from '../lib/pemCache';
 import type { PemAntenna } from '../../shared/pem';
 import { OPERATORS, operatorColor, operatorName } from '../../shared/operators';
@@ -86,7 +88,7 @@ const BACKHAUL_OPTIONS = ['Nieznany', 'Radiolinia', 'Światłowód'];
 const CELL_TYPES = ['macro', 'micro', 'indoor'] as const;
 const MAX_AZIMUTHS = 15;
 /** Photos sent with a submission; they join the station once it is approved. */
-const MAX_PHOTOS = 3;
+const MAX_PHOTOS = 10;
 
 /** A cell row nothing was typed into: left out, so a station can be sent without cells. */
 const isBlankCell = (c: CellInput) =>
@@ -187,13 +189,29 @@ function MapController({
   center,
   onPick,
   onBoundsChange,
+  onCenter,
 }: {
   center: [number, number];
   onPick: (lat: number, lng: number) => void;
   onBoundsChange?: (bounds: { minLat: number; maxLat: number; minLng: number; maxLng: number }) => void;
+  /** The map's centre after the user moved or zoomed it: the pin sits there. */
+  onCenter?: (lat: number, lng: number) => void;
 }) {
   const map = useMap();
   const lastCenterRef = useRef<[number, number]>(center);
+
+  // A map in a hidden tab (phones) has no size; once shown again it must measure itself, or its
+  // centre (and so the country) comes out wrong.
+  useEffect(() => {
+    const el = map.getContainer();
+    const observer = new ResizeObserver(() => {
+      if (!el.clientWidth || !el.clientHeight) return;
+      map.invalidateSize({ pan: false });
+      map.setView(lastCenterRef.current, map.getZoom(), { animate: false });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [map]);
 
   useEffect(() => {
     const dist = Math.hypot(center[0] - lastCenterRef.current[0], center[1] - lastCenterRef.current[1]);
@@ -207,8 +225,16 @@ function MapController({
     click: e => {
       lastCenterRef.current = [e.latlng.lat, e.latlng.lng];
       onPick(e.latlng.lat, e.latlng.lng);
+      // The pin is the map's centre: a tap brings that point to the middle.
+      map.panTo(e.latlng, { animate: true });
     },
     moveend: () => {
+      const c = map.getCenter();
+      const el = map.getContainer();
+      if (onCenter && el.clientWidth && el.clientHeight) {
+        lastCenterRef.current = [c.lat, c.lng];
+        onCenter(c.lat, c.lng);
+      }
       if (onBoundsChange) {
         const b = map.getBounds();
         onBoundsChange({
@@ -236,6 +262,7 @@ interface MiniMapProps {
   onSelectMast: (t: Tower) => void;
   onPickLocation: (lat: number, lng: number) => void;
   onBoundsChange: (bounds: { minLat: number; maxLat: number; minLng: number; maxLng: number }) => void;
+  onCenter: (lat: number, lng: number) => void;
 }
 
 const SubmissionMiniMap = React.memo(function SubmissionMiniMap({
@@ -250,6 +277,7 @@ const SubmissionMiniMap = React.memo(function SubmissionMiniMap({
   onSelectMast,
   onPickLocation,
   onBoundsChange,
+  onCenter,
 }: MiniMapProps) {
   return (
     <div className="ss-map">
@@ -295,9 +323,9 @@ const SubmissionMiniMap = React.memo(function SubmissionMiniMap({
                         {t.operators?.map(o => o.name).join(' / ') || 'UKE'} {t.stationId || ''}
                       </strong>
                     </div>
-                    <div className="ss-uke-tooltip-addr">{t.address || t.province || 'Pozwolenie radiowe UKE'}</div>
+                    <div className="ss-uke-tooltip-addr">{t.address || t.province || tf('Pozwolenie radiowe UKE')}</div>
                     <div className="ss-uke-tooltip-action">
-                      {isSelected ? '✓ Wybrane pozwolenie' : 'Kliknij, aby wybrać i wypełnić stację'}
+                      {isSelected ? tf('✓ Wybrane pozwolenie') : tf('Kliknij, aby wybrać i wypełnić stację')}
                     </div>
                   </div>
                 </Tooltip>
@@ -326,14 +354,14 @@ const SubmissionMiniMap = React.memo(function SubmissionMiniMap({
                 <div className="ss-uke-tooltip">
                   <div className="ss-uke-tooltip-header">
                     <span className="ss-uke-tooltip-badge" style={{ background: opCol }}></span>
-                    <strong>Stacja w bazie: {names} {t.stationId || ''}</strong>
+                    <strong>{tf('Stacja w bazie')}: {names} {t.stationId || ''}</strong>
                   </div>
                   <div className="ss-uke-tooltip-addr">
                     {t.address || t.province}
                     {t.mastType && t.mastType !== 'Nieznany' ? ` · ${t.mastType}` : ''}
                   </div>
                   <div className="ss-uke-tooltip-action">
-                    {isMast ? '✓ Stacja stoi na tej wieży' : 'Kliknij, aby postawić stację na tej wieży'}
+                    {isMast ? tf('✓ Stacja stoi na tej wieży') : tf('Kliknij, aby postawić stację na tej wieży')}
                   </div>
                 </div>
               </Tooltip>
@@ -345,10 +373,10 @@ const SubmissionMiniMap = React.memo(function SubmissionMiniMap({
           radius={7}
           pathOptions={{ color: '#ffffff', weight: 2, fillColor: '#0ea5e9', fillOpacity: 1 }}
         />
-        <MapController center={center} onPick={onPickLocation} onBoundsChange={onBoundsChange} />
+        <MapController center={center} onPick={onPickLocation} onBoundsChange={onBoundsChange} onCenter={onCenter} />
         <MapButtons center={ukeMarker} />
       </MapContainer>
-      <div className="ss-map-attr">BTMap · zobrazowanie Esri World Imagery</div>
+      <div className="ss-map-attr">{tf('BTMap · zobrazowanie Esri World Imagery')}</div>
     </div>
   );
 });
@@ -607,14 +635,14 @@ function OwnerSelect({ value, options, onChange }: { value: string; options: str
         }}
       >
         <OwnerMark owner={value} />
-        <span className={`ss-select-value ${value === 'Nieznany' ? 'ss-placeholder' : ''}`}>{value}</span>
+        <span className={`ss-select-value ${value === 'Nieznany' ? 'ss-placeholder' : ''}`}>{tf(value)}</span>
         <ChevronDown size={14} className="ss-select-chev" />
       </button>
       {open && (
-        <ul className="ss-owner-list" role="listbox" aria-label="Właściciel konstrukcji">
+        <ul className="ss-owner-list" role="listbox" aria-label={tf('Właściciel konstrukcji')}>
           {OWNER_GROUPS.map(group => (
             <React.Fragment key={group.label || 'none'}>
-              {group.label && <li className="ss-owner-group" role="presentation">{group.label}</li>}
+              {group.label && <li className="ss-owner-group" role="presentation">{tf(group.label)}</li>}
               {group.options.map(o => {
                 const i = options.indexOf(o);
                 return (
@@ -630,7 +658,7 @@ function OwnerSelect({ value, options, onChange }: { value: string; options: str
                     }}
                   >
                     <OwnerMark owner={o} />
-                    <span>{o}</span>
+                    <span>{tf(o)}</span>
                     {o === value && <Check size={14} className="ss-owner-check" />}
                   </li>
                 );
@@ -644,6 +672,9 @@ function OwnerSelect({ value, options, onChange }: { value: string; options: str
 }
 
 export default function StationSubmissionDialog({ sourceTower, initialCenter, onClose, onSuccess }: Props) {
+  const { lang } = useI18n();
+  // Module-level so the form's own sub-components (lists, map tooltips) follow it too.
+  setFormLang(lang);
   const [activeSourceTower, setActiveSourceTower] = useState<Tower | null>(sourceTower || null);
   const [showUkeLocations, setShowUkeLocations] = useState(true);
   const [ukeTowers, setUkeTowers] = useState<Tower[]>([]);
@@ -698,6 +729,16 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
   // Photos
   const [photosOpen, setPhotosOpen] = useState(true);
   const [photos, setPhotos] = useState<{ url: string; name: string; file: File }[]>([]);
+  // Photos the station already has (editing a BTMap station): shown, kept; new ones are added to them.
+  const [stationPhotos, setStationPhotos] = useState<Photo[]>([]);
+  useEffect(() => {
+    if (activeSourceTower?.source !== 'BTMAP') { setStationPhotos([]); return; }
+    let active = true;
+    api<Photo[]>(`/towers/${encodeURIComponent(activeSourceTower.id)}/photos`)
+      .then(list => { if (active) setStationPhotos((list || []).filter(p => p.status !== 'PENDING')); })
+      .catch(() => { if (active) setStationPhotos([]); });
+    return () => { active = false; };
+  }, [activeSourceTower?.id, activeSourceTower?.source]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // RAT
@@ -830,6 +871,45 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
 
   // Initialize sectors & cells when sourceTower or operator changes
   useEffect(() => {
+    // Editing a BTMap station: its own cells, with every number the community gave, not only its bands.
+    const opEntry = activeSourceTower?.operators?.find(o => operatorName(o.name) === operator) || activeSourceTower?.operators?.[0];
+    if (activeSourceTower?.source === 'BTMAP' && opEntry?.bands?.length) {
+      const plan = bandPlanFor(operator, countryAt(activeSourceTower.lat, activeSourceTower.lng));
+      const techOf = (raw: string): RatTech | null => {
+        const t = raw.toUpperCase();
+        return t === 'NR' || t === '5G' ? '5G' : t === 'LTE' || t === '4G' || t === 'IOT' ? 'LTE' : t === 'UMTS' || t === '3G' ? 'UMTS' : t === 'GSM' || t === '2G' ? 'GSM' : null;
+      };
+      const text = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+      const loaded: CellInput[] = [];
+      for (const b of opEntry.bands) {
+        const tech = techOf(b.tech);
+        if (!tech) continue;
+        // The stored band is a code or a label ("b3", "1800 (b3)") or the plain MHz of a UKE entry.
+        const alloc = findBandAllocation(tech, String(b.band), plan)
+          ?? plan.find(p => p.tech === tech && sameFreq(p.freqMhz, bandFreq(String(b.band)) || 0));
+        loaded.push({
+          id: newId(), tech, band: alloc?.label || String(b.band),
+          azimuth: text(b.azimuth), pci: text(b.pci), earfcn: text(b.earfcn),
+          nodeId: text(b.nodeId), cellId: text(b.cellId),
+          cellType: (b.cellType as CellInput['cellType']) || 'macro', mode: b.mode, isIot: Boolean(b.isIot) || b.tech.toUpperCase() === 'IOT', notes: '',
+        });
+      }
+      if (loaded.length) {
+        const bands = opEntry.bands;
+        const first = (tech: string, key: 'tac' | 'lac') => bands.find(b => b.tech.toUpperCase() === tech && b[key] != null)?.[key];
+        setLteTac(text(first('LTE', 'tac')));
+        setUmtsLac(text(first('UMTS', 'lac')));
+        setGsmLac(text(first('GSM', 'lac')));
+        setUmtsRnc(text(bands.find(b => b.tech.toUpperCase() === 'UMTS' && b.nodeId != null)?.nodeId));
+        const enabled: Record<RatTech, boolean> = { '5G': false, LTE: false, UMTS: false, GSM: false };
+        for (const c of loaded) enabled[c.tech] = true;
+        setActiveTechs(enabled);
+        const az = [...new Set(loaded.map(c => String(c.azimuth)).filter(Boolean))];
+        setSectors(az.map(a => ({ id: newId(), azimuth: a, freqs: [...new Set(loaded.filter(c => String(c.azimuth) === a).map(c => bandFreq(c.band) || 0).filter(Boolean))] })));
+        setCells(sortCellsByBand(loaded));
+        return;
+      }
+    }
     if (!ukePermitBands.length) {
       setSectors([]);
       setCells([{ id: newId(), tech: 'LTE', band: '', azimuth: '', pci: '', earfcn: '', nodeId: '', cellId: '', cellType: 'macro', notes: '' }]);
@@ -1020,20 +1100,19 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
     setActiveSourceTower(null);
   };
 
-  // Zooming the map into another country brings the pin along, so the operators, bands and
-  // validation follow what the user is looking at without an extra click.
-  useEffect(() => {
-    if (!mapBounds) return;
-    const a = (mapBounds.minLat + mapBounds.maxLat) / 2;
-    const b = (mapBounds.minLng + mapBounds.maxLng) / 2;
-    const viewed = countryAt(a, b);
-    if (!viewed || viewed.code === country?.code) return;
+  // The pin is the centre of the map: moving or zooming the map moves it, so the country (and with
+  // it the operators, bands and validation) is always the one in the middle of the view.
+  const metres = (a: number, b: number, c: number, d: number) =>
+    Math.hypot((a - c) * 111_320, (b - d) * 111_320 * Math.cos((a * Math.PI) / 180));
+  const followCenter = useCallback((a: number, b: number) => {
+    if (!countryAt(a, b)) return; // outside the supported countries: the pin stays where it was
     setLat(a.toFixed(6));
     setLng(b.toFixed(6));
-    setMapCenter([a, b]);
-    setMastTower(null);
-    if (activeSourceTower && countryAt(activeSourceTower.lat, activeSourceTower.lng)?.code !== viewed.code) setActiveSourceTower(null);
-  }, [mapBounds]);
+    setMapCenter(prev => (Math.abs(prev[0] - a) < 1e-7 && Math.abs(prev[1] - b) < 1e-7 ? prev : [a, b]));
+    // A picked mast or UKE entry stays picked while the pin is on it.
+    setMastTower(m => (m && metres(m.lat, m.lng, a, b) > 40 ? null : m));
+    setActiveSourceTower(t => (t && t.source !== 'BTMAP' && metres(t.lat, t.lng, a, b) > 40 ? null : t));
+  }, []);
 
   const pickLocation = (a: number, b: number) => {
     if (Date.now() - mastPickedAt.current < 400) return;
@@ -1132,12 +1211,12 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
 
   const handleLoadUkeSectors = () => {
     if (!activeSourceTower) {
-      setSectorNotice('Najpierw wybierz stację z mapy lub wykazu UKE.');
+      setSectorNotice(tf('Najpierw wybierz stację z mapy lub wykazu UKE.'));
       return;
     }
     const angles = ukeAzimuths.length > 0 ? ukeAzimuths : (activeSourceTower.azimuths || []);
     if (!angles.length) {
-      setSectorNotice('Dla tej stacji nie ma znanych azymutów (brak w pozwoleniach UKE i w raportach SI2PEM). Wpisz je ręcznie na podstawie obserwacji w terenie.');
+      setSectorNotice(tf('Dla tej stacji nie ma znanych azymutów (brak w pozwoleniach UKE i w raportach SI2PEM). Wpisz je ręcznie na podstawie obserwacji w terenie.'));
       return;
     }
     const ukeSectors: SectorConfig[] = angles.slice(0, MAX_AZIMUTHS).map((az, i) => ({
@@ -1146,12 +1225,12 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
       freqs: sectors[i]?.freqs?.length ? sectors[i].freqs : [...ukeUniqueFreqs],
     }));
     applySectorsAndSyncCells(ukeSectors);
-    setSectorNotice(`Wczytano ${ukeSectors.length} ${plural(ukeSectors.length, 'sektor', 'sektory', 'sektorów')} ${ukeAzimuths.length > 0 || activeSourceTower.azimuthsSource === 'uke' ? 'z pozwoleń UKE' : activeSourceTower.azimuthsSource === 'si2pem' ? 'z raportu SI2PEM' : 'z danych stacji'} (${angles.join('°, ')}°).`);
+    setSectorNotice(`${tf('Wczytano')} ${ukeSectors.length} ${tp(ukeSectors.length, ['sektor', 'sektory', 'sektorów'], ['sector', 'sectors'], ['сектор', 'сектори', 'секторів'])} ${ukeAzimuths.length > 0 || activeSourceTower.azimuthsSource === 'uke' ? tf('z pozwoleń UKE') : activeSourceTower.azimuthsSource === 'si2pem' ? tf('z raportu SI2PEM') : tf('z danych stacji')} (${angles.join('°, ')}°).`);
   };
 
   const handleLoadSi2pemSectors = async () => {
     if (!activeSourceTower) {
-      setSectorNotice('Najpierw wybierz stację z mapy lub wykazu UKE, aby pobrać dane SI2PEM.');
+      setSectorNotice(tf('Najpierw wybierz stację z mapy lub wykazu UKE, aby pobrać dane SI2PEM.'));
       return;
     }
     setLoadingSi2pemManual(true);
@@ -1161,7 +1240,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
       const pdfEntry = res?.reports?.find(r => r.kind === 'pdf');
       if (!pdfEntry) {
         setLoadingSi2pemManual(false);
-        setSectorNotice('Brak sprawozdania pomiarowego PDF w rejestrze SI2PEM dla tej stacji.');
+        setSectorNotice(tf('Brak sprawozdania pomiarowego PDF w rejestrze SI2PEM dla tej stacji.'));
         return;
       }
       const parsed = await loadPemPdf(activeSourceTower, operator, pdfEntry);
@@ -1171,12 +1250,12 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
       if (pemSec.length > 0) {
         applySectorsAndSyncCells(pemSec);
         setPemStatus('loaded');
-        setSectorNotice(`Wczytano ${pemSec.length} ${plural(pemSec.length, 'sektor', 'sektory', 'sektorów')} z oficjalnego raportu SI2PEM (${pemSec.map(s => s.azimuth).join('°, ')}°).`);
+        setSectorNotice(`${tf('Wczytano')} ${pemSec.length} ${tp(pemSec.length, ['sektor', 'sektory', 'sektorów'], ['sector', 'sectors'], ['сектор', 'сектори', 'секторів'])} ${tf('z oficjalnego raportu SI2PEM')} (${pemSec.map(s => s.azimuth).join('°, ')}°).`);
       } else {
-        setSectorNotice('W sprawozdaniu SI2PEM nie odnaleziono azymutów anten.');
+        setSectorNotice(tf('W sprawozdaniu SI2PEM nie odnaleziono azymutów anten.'));
       }
     } catch (e) {
-      setSectorNotice(`Błąd pobierania SI2PEM: ${(e as Error).message}`);
+      setSectorNotice(`${tf('Błąd pobierania SI2PEM')}: ${(e as Error).message}`);
     } finally {
       setLoadingSi2pemManual(false);
     }
@@ -1225,38 +1304,37 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
     const map: Record<string, Record<string, string>> = {};
     for (const c of cells) {
       if (isBlankCell(c)) continue;
-      const errors = { ...validateCell(c, operator, country).errors };
-      if (!String(c.band || '').trim()) errors.band = 'Pasmo: wybierz pasmo z listy.';
-      if (c.tech === 'LTE' && !String(c.nodeId ?? '').trim()) errors.nodeId = 'Wymagane podanie eNBID.';
+      const errors = Object.fromEntries(Object.entries(validateCell(c, operator, country).errors).map(([k, v]) => [k, tmsg(String(v))])) as Record<string, string>;
+      if (!String(c.band || '').trim()) errors.band = tf('Pasmo: wybierz pasmo z listy.');
       map[c.id!] = errors;
     }
     return map;
-  }, [cells, operator, country]);
+  }, [cells, operator, country, lang]);
 
   const headerErrors = useMemo(() => {
     const e: Record<string, string> = {};
     const check = (key: string, v: string, max: number, label: string) => {
       if (!v.trim()) return;
       const n = Number(v);
-      if (!Number.isInteger(n) || n < 1 || n > max) e[key] = `${label} musi być liczbą w zakresie 1-${max}.`;
+      if (!Number.isInteger(n) || n < 1 || n > max) e[key] = tr(`${label} musi być liczbą w zakresie 1-${max}.`, `${label} must be a number from 1 to ${max}.`, `${label} має бути числом від 1 до ${max}.`);
     };
     check('tac', lteTac, 65535, 'TAC');
     check('rnc', umtsRnc, 65535, 'RNC');
     check('umtsLac', umtsLac, 65535, 'LAC');
     check('gsmLac', gsmLac, 65535, 'LAC');
     return e;
-  }, [lteTac, umtsRnc, umtsLac, gsmLac]);
+  }, [lteTac, umtsRnc, umtsLac, gsmLac, lang]);
 
   const stationErrors = useMemo(() => {
     const e: Record<string, string> = {};
     const a = mapCenter[0];
     const b = mapCenter[1];
-    if (!countryAt(a, b)) e.lat = 'Stacja musi leżeć w Polsce, w Rumunii albo na Ukrainie.';
-    if (!city.trim()) e.city = 'Podaj miejscowość.';
-    if (!stationId.trim()) e.stationId = 'Podaj identyfikator stacji.';
-    if (sectors.some(s => s.azimuth.trim() !== '' && !azimuthValid(Number(s.azimuth)))) e.azimuths = 'Azymut musi mieścić się w zakresie 0-359°.';
+    if (!countryAt(a, b)) e.lat = tf('Stacja musi leżeć w Polsce, w Rumunii albo na Ukrainie.');
+    if (!city.trim()) e.city = tf('Podaj miejscowość.');
+    if (!stationId.trim()) e.stationId = tf('Podaj identyfikator stacji.');
+    if (sectors.some(s => s.azimuth.trim() !== '' && !azimuthValid(Number(s.azimuth)))) e.azimuths = tf('Azymut musi mieścić się w zakresie 0-359°.');
     return e;
-  }, [mapCenter, city, stationId, sectors, cells.length]);
+  }, [mapCenter, city, stationId, sectors, cells.length, lang]);
 
   const errorList = useMemo(() => {
     const list: string[] = Object.values(stationErrors).concat(Object.values(headerErrors));
@@ -1314,8 +1392,9 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
             azimuth: String(c.azimuth ?? '') !== '' ? Number(c.azimuth) : undefined,
             nodeId: c.tech === 'UMTS' ? (umtsRnc ? Number(umtsRnc) : undefined) : c.nodeId ? Number(c.nodeId) : undefined,
             cellId: c.cellId ? Number(c.cellId) : undefined,
-            pci: Number(c.pci),
-            earfcn: Number(c.earfcn),
+            // Only the band may be known: missing numbers stay missing, never 0.
+            pci: String(c.pci ?? '').trim() !== '' ? Number(c.pci) : undefined,
+            earfcn: String(c.earfcn ?? '').trim() !== '' ? Number(c.earfcn) : undefined,
             isIot: Boolean(c.isIot),
             cellType: c.cellType || 'macro',
             mode: c.mode,
@@ -1329,7 +1408,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
       setIsDone(true);
       onSuccess();
     } catch (e) {
-      setSubmitError((e as Error).message || 'Nie udało się wysłać zgłoszenia.');
+      setSubmitError((e as Error).message || tf('Nie udało się wysłać zgłoszenia.'));
     } finally {
       setBusy(false);
     }
@@ -1340,12 +1419,12 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
       <div className="ss-backdrop" role="dialog" aria-modal="true">
         <div className="ss-success">
           <CheckCircle2 size={48} className="ss-success-icon" />
-          <h2>Zgłoszenie zostało wysłane</h2>
+          <h2>{tf('Zgłoszenie zostało wysłane')}</h2>
           <p>
-            {isEdit ? 'Zmiany stacji' : 'Stacja'} <strong>{stationId}</strong> ({operator}, {city}) {isEdit ? 'trafiły' : 'trafiła'} do kolejki moderacji.
+            {isEdit ? tf('Zmiany stacji') : tf('Stacja')} <strong>{stationId}</strong> ({operator}, {city}) {isEdit ? tf('trafiły do kolejki moderacji.') : tf('trafiła do kolejki moderacji.')}
           </p>
           <button type="button" className="ss-btn" onClick={onClose}>
-            <Check size={15} /> Zamknij
+            <Check size={15} /> {tf('Zamknij')}
           </button>
         </div>
       </div>
@@ -1360,7 +1439,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
     const alloc = cell.band ? findBandAllocation(cell.tech, cell.band, bandPlanFor(operator, country)) : undefined;
     const known = bands.some(b => b.label === cell.band);
     const display = !cell.band ? (
-      <span className="ss-placeholder">Wybierz ...</span>
+      <span className="ss-placeholder">{tf('Wybierz ...')}</span>
     ) : (
       <span className="ss-band-display">
         <strong>{alloc ? alloc.freqMhz : bandFreq(cell.band) || cell.band}</strong>
@@ -1370,7 +1449,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
     return (
       <SelectBox value={cell.band} onChange={v => changeBand(cell, v)} display={display} className="ss-tbl-band" invalid={Boolean(err)}>
         <option value="" disabled>
-          Wybierz pasmo
+          {tf('Wybierz pasmo')}
         </option>
         {bands.map(b => (
           <option key={b.label} value={b.label}>
@@ -1425,16 +1504,16 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
       className="ss-tbl-input ss-tbl-notes"
       value={cell.notes || ''}
       onChange={e => updateCell(cell.id!, { notes: e.target.value })}
-      placeholder="Dodatkowy opis komórki..."
+      placeholder={tf('Dodatkowy opis komórki...')}
     />
   );
 
   const actionsCell = (cell: CellInput) => (
     <div className="ss-row-actions">
-      <button type="button" title="Duplikuj komórkę" onClick={() => duplicateCell(cell)}>
+      <button type="button" title={tf('Duplikuj komórkę')} onClick={() => duplicateCell(cell)}>
         <Copy size={14} />
       </button>
-      <button type="button" title="Usuń komórkę" className="danger" onClick={() => removeCell(cell.id!)}>
+      <button type="button" title={tf('Usuń komórkę')} className="danger" onClick={() => removeCell(cell.id!)}>
         <Trash2 size={14} />
       </button>
     </div>
@@ -1512,7 +1591,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
               {errEntries.map(([field, msg]) => (
                 <span key={field}>
                   <AlertCircle size={12} />
-                  {msg.startsWith(FIELD_LABELS[field] || '§') ? msg : `${FIELD_LABELS[field] || field}: ${msg}`}
+                  {msg.startsWith(tf(FIELD_LABELS[field] || '§')) ? msg : `${tf(FIELD_LABELS[field] || field)}: ${msg}`}
                 </span>
               ))}
             </td>
@@ -1527,20 +1606,20 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
     const firstNode = ratCells.find(c => String(c.nodeId ?? '').trim())?.nodeId;
     const items: { label: string; action: () => void; disabled?: boolean }[] = [
       {
-        label: 'Sortuj pasma rosnąco (MHz)',
+        label: tf('Sortuj pasma rosnąco (MHz)'),
         action: () => setCells(prev => sortCellsByBand(prev)),
       },
       ...(t === 'LTE'
         ? [
             {
-              label: 'Powiel eNBID z pierwszej komórki',
+              label: tf('Powiel eNBID z pierwszej komórki'),
               disabled: !firstNode,
               action: () => setCells(prev => prev.map(c => (c.tech === 'LTE' ? { ...c, nodeId: firstNode } : c))),
             },
           ]
         : []),
       {
-        label: 'Przypisz azymuty z sektorów',
+        label: tf('Przypisz azymuty z sektorów'),
         disabled: azimuthNumbers.length === 0,
         action: () => {
           let i = 0;
@@ -1548,7 +1627,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
         },
       },
       {
-        label: 'Wyczyść komórki tej technologii',
+        label: tf('Wyczyść komórki tej technologii'),
         action: () => setCells(prev => prev.filter(c => c.tech !== t)),
         disabled: ratCells.length === 0,
       },
@@ -1575,14 +1654,14 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
   const opColor = operatorColor(operator);
 
   return (
-    <div className="ss-backdrop" role="dialog" aria-modal="true" aria-label="Formularz zgłoszenia stacji">
+    <div className="ss-backdrop" role="dialog" aria-modal="true" aria-label={tf('Formularz zgłoszenia stacji')}>
       <div className="ss-page">
         {/* Top bar */}
         <header className="ss-topbar">
-          <nav className="ss-crumbs" aria-label="Ścieżka">
-            <span>Baza BTMap</span>
+          <nav className="ss-crumbs" aria-label={tf('Ścieżka')}>
+            <span>{tf('Baza BTMap')}</span>
             <ChevronRight size={13} />
-            <strong>{isEdit ? `Edycja stacji: ${activeSourceTower?.stationId || activeSourceTower?.address || ''}` : activeSourceTower?.stationId ? `Zgłoszenie stacji: ${activeSourceTower.stationId}` : 'Nowe zgłoszenie stacji'}</strong>
+            <strong>{isEdit ? `${tf('Edycja stacji')}: ${activeSourceTower?.stationId || activeSourceTower?.address || ''}` : activeSourceTower?.stationId ? `${tf('Zgłoszenie stacji')}: ${activeSourceTower.stationId}` : tf('Nowe zgłoszenie stacji')}</strong>
           </nav>
           <div className="ss-topbar-right">
             {totalErrors > 0 && !submitAttempted ? null : totalErrors > 0 ? (
@@ -1595,15 +1674,15 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                 }}
               >
                 <AlertCircle size={13} />
-                {totalErrors} {plural(totalErrors, 'do uzupełnienia', 'do uzupełnienia', 'do uzupełnienia')}
+                {totalErrors} {plural(totalErrors, tf('do uzupełnienia'), tf('do uzupełnienia'), tf('do uzupełnienia'))}
                 <ChevronDown size={13} />
               </button>
             ) : (
               <span className="ss-ok-pill">
-                <CheckCircle2 size={13} /> Dane kompletne
+                <CheckCircle2 size={13} /> {tf('Dane kompletne')}
               </span>
             )}
-            <button type="button" className="ss-icon-btn" onClick={onClose} aria-label="Zamknij">
+            <button type="button" className="ss-icon-btn" onClick={onClose} aria-label={tf('Zamknij')}>
               <X size={18} />
             </button>
             {showErrorList && totalErrors > 0 && (
@@ -1624,12 +1703,12 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
           </div>
         )}
 
-        <div className="ss-mobile-tabs" role="tablist" aria-label="Część formularza">
+        <div className="ss-mobile-tabs" role="tablist" aria-label={tf('Część formularza')}>
           <button type="button" role="tab" aria-selected={mobileTab === 'station'} className={mobileTab === 'station' ? 'is-active' : ''} onClick={() => setMobileTab('station')}>
-            <MapPin size={15} /> Stacja
+            <MapPin size={15} /> {tf('Stacja')}
           </button>
           <button type="button" role="tab" aria-selected={mobileTab === 'cells'} className={mobileTab === 'cells' ? 'is-active' : ''} onClick={() => setMobileTab('cells')}>
-            <Signal size={15} /> Komórki <span className="ss-mobile-count">{cells.length}</span>
+            <Signal size={15} /> {tf('Komórki')} <span className="ss-mobile-count">{cells.length}</span>
           </button>
         </div>
 
@@ -1641,14 +1720,14 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
               <section className="ss-card">
                 <div className="ss-card-head">
                   <span className="ss-card-title">
-                    <RadioTower size={15} /> Tryb zgłoszenia
+                    <RadioTower size={15} /> {tf('Tryb zgłoszenia')}
                   </span>
                   <div className="ss-seg">
                     <button type="button" className={stationMode === 'new' ? 'active' : ''} onClick={() => { setStationMode('new'); if (activeSourceTower?.source === 'BTMAP') setActiveSourceTower(null); }}>
-                      <Plus size={13} /> Nowa stacja
+                      <Plus size={13} /> {tf('Nowa stacja')}
                     </button>
                     <button type="button" className={stationMode === 'existing' ? 'active' : ''} onClick={() => setStationMode('existing')}>
-                      <FilePen size={13} /> Aktualizacja
+                      <FilePen size={13} /> {tf('Aktualizacja')}
                     </button>
                   </div>
                 </div>
@@ -1658,15 +1737,15 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
               <section className="ss-card ss-card-operator" style={{ '--current-op-color': opColor } as React.CSSProperties}>
                 <div className="ss-card-head">
                   <span className="ss-card-title">
-                    <Signal size={15} /> Operator
+                    <Signal size={15} /> {tf('Operator')}
                   </span>
-                  <span className="ss-country-badge" title="Kraj wynika z położenia stacji na mapie">
+                  <span className="ss-country-badge" title={tf('Kraj wynika z położenia stacji na mapie')}>
                     <CountryFlag code={country?.code ?? 'PL'} size={16} />
-                    {(country ?? COUNTRIES.PL).name.pl}
+                    {tf((country ?? COUNTRIES.PL).name.pl)}
                   </span>
                 </div>
                 <div className="ss-card-body">
-                  <div className="ss-operator-selector" role="radiogroup" aria-label="Wybierz operatora sieci">
+                  <div className="ss-operator-selector" role="radiogroup" aria-label={tf('Wybierz operatora sieci')}>
                     {countryOperators.map(o => {
                       const isSelected = operator === o.name;
                       return (
@@ -1697,16 +1776,16 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
               <section className="ss-card">
                 <div className="ss-card-head">
                   <span className="ss-card-title">
-                    <MapPin size={15} /> Położenie i obiekt
+                    <MapPin size={15} /> {tf('Położenie i obiekt')}
                   </span>
                   <div className="ss-map-layers">
                     <label className="ss-check-label">
                       <input type="checkbox" className="ss-check" checked={showUkeLocations} onChange={e => setShowUkeLocations(e.target.checked)} />
-                      Punkty z wykazu UKE {loadingUke ? '(szukam…)' : ukeTowers.length > 0 ? `(${ukeTowers.length})` : ''}
+                      {tf('Punkty z wykazu UKE')} {loadingUke ? tf('(szukam…)') : ukeTowers.length > 0 ? `(${ukeTowers.length})` : ''}
                     </label>
-                    <label className="ss-check-label" title="Stacje innych operatorów już dodane do bazy BTMap: kliknij jedną, aby postawić nową stację na tej samej wieży">
+                    <label className="ss-check-label" title={tf('Stacje innych operatorów już dodane do bazy BTMap: kliknij jedną, aby postawić nową stację na tej samej wieży')}>
                       <input type="checkbox" className="ss-check" checked={showDbStations} onChange={e => setShowDbStations(e.target.checked)} />
-                      Stacje w bazie {dbTowers.length > 0 ? `(${dbTowers.length})` : ''}
+                      {tf('Stacje w bazie')} {dbTowers.length > 0 ? `(${dbTowers.length})` : ''}
                     </label>
                   </div>
                 </div>
@@ -1722,6 +1801,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                   onSelectMast={handleSelectMast}
                   onPickLocation={pickLocation}
                   onBoundsChange={setMapBounds}
+                  onCenter={followCenter}
                 />
 
                 {mastTower && (
@@ -1729,12 +1809,12 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                     <div className="ss-uke-selected-info">
                       <RadioTower size={16} className="ss-uke-selected-icon" />
                       <div>
-                        <strong>Na wieży stacji: {mastTower.operators?.map(o => o.name).join(' / ')} {mastTower.stationId || ''}</strong>
-                        <span>Położenie, adres i konstrukcja przejęte z tej stacji</span>
+                        <strong>{tf('Na wieży stacji')}: {mastTower.operators?.map(o => o.name).join(' / ')} {mastTower.stationId || ''}</strong>
+                        <span>{tf('Położenie, adres i konstrukcja przejęte z tej stacji')}</span>
                       </div>
                     </div>
-                    <button type="button" className="ss-btn-subtle" onClick={() => setMastTower(null)} title="Odłącz tę wieżę (dane zostają)">
-                      Odłącz
+                    <button type="button" className="ss-btn-subtle" onClick={() => setMastTower(null)} title={tf('Odłącz tę wieżę (dane zostają)')}>
+                      {tf('Odłącz')}
                     </button>
                   </div>
                 )}
@@ -1743,23 +1823,23 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                     <div className="ss-uke-selected-info">
                       <CheckCircle2 size={16} className="ss-uke-selected-icon" />
                       <div>
-                        <strong>{activeSourceTower.source === 'BTMAP' ? 'Edytujesz stację BTMap' : 'Wybrano stację UKE'}: {activeSourceTower.operators?.map(o => o.name).join(' / ')} {activeSourceTower.stationId || ''}</strong>
-                        <span>{activeSourceTower.address || activeSourceTower.province} · {activeSourceTower.source === 'BTMAP' ? 'Wczytano obecne pasma i komórki' : 'Załadowano pasma i parametry UKE'}</span>
+                        <strong>{activeSourceTower.source === 'BTMAP' ? tf('Edytujesz stację BTMap') : tf('Wybrano stację UKE')}: {activeSourceTower.operators?.map(o => o.name).join(' / ')} {activeSourceTower.stationId || ''}</strong>
+                        <span>{activeSourceTower.address || activeSourceTower.province} · {activeSourceTower.source === 'BTMAP' ? tf('Wczytano obecne pasma i komórki') : tf('Załadowano pasma i parametry UKE')}</span>
                       </div>
                     </div>
-                    <button type="button" className="ss-btn-subtle" onClick={handleClearUkeTower} title="Odłącz to pozwolenie">
-                      Odłącz
+                    <button type="button" className="ss-btn-subtle" onClick={handleClearUkeTower} title={tf('Odłącz to pozwolenie')}>
+                      {tf('Odłącz')}
                     </button>
                   </div>
                 )}
                 <div className="ss-card-body">
                   <button type="button" className="ss-btn ss-btn-sm" onClick={autoAddress} disabled={geoBusy}>
-                    <MapPin size={13} /> {geoBusy ? 'Pobieranie danych adresowych…' : 'Pobierz adres ze współrzędnych'}
+                    <MapPin size={13} /> {geoBusy ? tf('Pobieranie danych adresowych…') : tf('Pobierz adres ze współrzędnych')}
                   </button>
 
                   <div className="ss-grid-2">
                     <label className="ss-field">
-                      <span>Szerokość geogr. (N)</span>
+                      <span>{tf('Szerokość geogr. (N)')}</span>
                       <input
                         type="number"
                         step="0.000001"
@@ -1769,7 +1849,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                       />
                     </label>
                     <label className="ss-field">
-                      <span>Długość geogr. (E)</span>
+                      <span>{tf('Długość geogr. (E)')}</span>
                       <input
                         type="number"
                         step="0.000001"
@@ -1781,7 +1861,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                   </div>
 
                   {(country?.code ?? 'PL') === 'PL' && <div className="ss-field">
-                    <span>Województwo</span>
+                    <span>{tf('Województwo')}</span>
                     <div className="ss-inline">
                       <SelectBox value={province} onChange={setProvince} className="ss-fit">
                         {PROVINCES.map(p => (
@@ -1791,28 +1871,28 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                         ))}
                       </SelectBox>
                       <span className="ss-hint-inline">
-                        <Compass size={12} /> wykryto z GPS
+                        <Compass size={12} /> {tf('wykryto z GPS')}
                       </span>
                     </div>
                   </div>}
 
                   <div className="ss-grid-2">
                     <label className="ss-field">
-                      <span>Miejscowość</span>
+                      <span>{tf('Miejscowość')}</span>
                       <input
                         className={`ss-input ${submitAttempted && stationErrors.city ? 'is-invalid' : ''}`}
                         value={city}
                         onChange={e => setCity(e.target.value)}
-                        placeholder="np. Poznań"
+                        placeholder={tf('np. Poznań')}
                       />
                     </label>
                     <label className="ss-field">
-                      <span>Ulica / lokalizacja</span>
+                      <span>{tf('Ulica / lokalizacja')}</span>
                       <input
                         className="ss-input"
                         value={address}
                         onChange={e => setAddress(e.target.value)}
-                        placeholder="np. ul. Kolejowa 12"
+                        placeholder={tf('np. ul. Kolejowa 12')}
                       />
                     </label>
                   </div>
@@ -1821,35 +1901,35 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
 
                   <div className="ss-grid-2">
                     <div className="ss-field">
-                      <span>Konstrukcja</span>
+                      <span>{tf('Konstrukcja')}</span>
                       <SelectBox
                         value={mastType}
                         onChange={setMastType}
-                        display={<span className={mastType === 'Nieznany' ? 'ss-placeholder' : ''}>{mastType}</span>}
+                        display={<span className={mastType === 'Nieznany' ? 'ss-placeholder' : ''}>{tf(mastType)}</span>}
                       >
                         {MAST_TYPES.map(m => (
                           <option key={m} value={m}>
-                            {m}
+                            {tf(m)}
                           </option>
                         ))}
                       </SelectBox>
                     </div>
                     <div className="ss-field">
-                      <span>Właściciel konstrukcji</span>
+                      <span>{tf('Właściciel konstrukcji')}</span>
                       <OwnerSelect value={owner} options={OWNERS} onChange={setOwner} />
                     </div>
                   </div>
 
                   <label className="ss-field">
                     <span className="ss-field-row">
-                      Dodatkowy opis konstrukcji <em>{mastDescription.length} / 150</em>
+                      {tf('Dodatkowy opis konstrukcji')} <em>{mastDescription.length} / 150</em>
                     </span>
                     <input
                       className="ss-input"
                       maxLength={150}
                       value={mastDescription}
                       onChange={e => setMastDescription(e.target.value)}
-                      placeholder="np. wieża rurowa / konstrukcja na dachu"
+                      placeholder={tf('np. wieża rurowa / konstrukcja na dachu')}
                     />
                   </label>
                 </div>
@@ -1859,17 +1939,17 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
               <section className="ss-card">
                 <div className="ss-card-head">
                   <span className="ss-card-title">
-                    <Building2 size={15} /> Dane stacji bazowej
+                    <Building2 size={15} /> {tf('Dane stacji bazowej')}
                   </span>
                 </div>
                 <div className="ss-card-body">
                   <div className="ss-inline ss-gap-12">
                     <div className="ss-field">
-                      <span>Łącze dosyłowe</span>
+                      <span>{tf('Łącze dosyłowe')}</span>
                       <SelectBox value={backhaul} onChange={setBackhaul} className="ss-w-140">
                         {BACKHAUL_OPTIONS.map(b => (
                           <option key={b} value={b}>
-                            {b}
+                            {tf(b)}
                           </option>
                         ))}
                       </SelectBox>
@@ -1878,33 +1958,33 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
 
                   <div className="ss-grid-id">
                     <label className="ss-field">
-                      <span>ID stacji</span>
+                      <span>{tf('ID stacji')}</span>
                       <input
                         className={`ss-input ss-mono ${submitAttempted && stationErrors.stationId ? 'is-invalid' : ''}`}
                         value={stationId}
                         onChange={e => setStationId(e.target.value.toUpperCase())}
-                        placeholder="np. WAWA001"
+                        placeholder={tf('np. WAWA001')}
                       />
                     </label>
                     <label className="ss-field">
-                      <span>Nazwa własna ({operator})</span>
+                      <span>{tf('Nazwa własna')} ({operator})</span>
                       <input
                         className="ss-input"
                         value={stationName}
                         onChange={e => setStationName(e.target.value)}
-                        placeholder="Opcjonalna nazwa obiektu"
+                        placeholder={tf('Opcjonalna nazwa obiektu')}
                       />
                     </label>
                   </div>
 
                   <label className="ss-field">
-                    <span>Informacje ogólne o stacji</span>
+                    <span>{tf('Informacje ogólne o stacji')}</span>
                     <textarea
                       className="ss-input ss-textarea"
                       rows={3}
                       value={notes}
                       onChange={e => setNotes(e.target.value)}
-                      placeholder="Uwagi dotyczące współdzielenia anten, modernizacji itp..."
+                      placeholder={tf('Uwagi dotyczące współdzielenia anten, modernizacji itp...')}
                     />
                   </label>
                 </div>
@@ -1914,7 +1994,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
               <section className="ss-card">
                 <div className="ss-card-head ss-clickable" onClick={() => setAzimuthsOpen(v => !v)}>
                   <span className="ss-card-title">
-                    <ChevronDown size={14} className={`ss-chev ${azimuthsOpen ? '' : 'closed'}`} /> Sektory i azymuty
+                    <ChevronDown size={14} className={`ss-chev ${azimuthsOpen ? '' : 'closed'}`} /> {tf('Sektory i azymuty')}
                   </span>
                   <div className="ss-head-right" onClick={e => e.stopPropagation()}>
                     <div className="ss-menu-wrap">
@@ -1926,7 +2006,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                           setOpenMenu(openMenu === 'az' ? null : 'az');
                         }}
                       >
-                        Układ sektorów <ChevronDown size={13} />
+                        {tf('Układ sektorów')} <ChevronDown size={13} />
                       </button>
                       {openMenu === 'az' && (
                         <div className="ss-menu" onClick={e => e.stopPropagation()}>
@@ -1948,7 +2028,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                               setOpenMenu(null);
                             }}
                           >
-                            Pobierz azymuty z raportu SI2PEM
+                            {tf('Pobierz azymuty z raportu SI2PEM')}
                           </button>
                           <button
                             type="button"
@@ -1957,7 +2037,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                               setOpenMenu(null);
                             }}
                           >
-                            3 sektory (0°, 120°, 240°)
+                            {tf('3 sektory (0°, 120°, 240°)')}
                           </button>
                           <button
                             type="button"
@@ -1966,7 +2046,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                               setOpenMenu(null);
                             }}
                           >
-                            4 sektory (0°, 90°, 180°, 270°)
+                            {tf('4 sektory (0°, 90°, 180°, 270°)')}
                           </button>
                           <button
                             type="button"
@@ -1976,7 +2056,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                               setOpenMenu(null);
                             }}
                           >
-                            Wyczyść sektory
+                            {tf('Wyczyść sektory')}
                           </button>
                         </div>
                       )}
@@ -1994,10 +2074,10 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                         className="ss-btn-import ss-btn-import-uke"
                         onClick={handleLoadUkeSectors}
                         disabled={!activeSourceTower}
-                        title="Wczytaj azymuty i sektory z pozwolenia radiowego UKE"
+                        title={tf('Wczytaj azymuty i sektory z pozwolenia radiowego UKE')}
                       >
                         <RadioTower size={14} />
-                        <span>Pobierz z UKE</span>
+                        <span>{tf('Pobierz z UKE')}</span>
                         {ukeAzimuths.length > 0 && <small>({ukeAzimuths.length})</small>}
                       </button>
 
@@ -2006,10 +2086,10 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                         className="ss-btn-import ss-btn-import-si2pem"
                         onClick={handleLoadSi2pemSectors}
                         disabled={!activeSourceTower || loadingSi2pemManual}
-                        title="Pobierz oficjalny raport pomiarowy SI2PEM i odczytaj azymuty anten"
+                        title={tf('Pobierz oficjalny raport pomiarowy SI2PEM i odczytaj azymuty anten')}
                       >
                         {loadingSi2pemManual ? <RefreshCw size={14} className="ss-spin" /> : <FilePen size={14} />}
-                        <span>{loadingSi2pemManual ? 'Pobieranie SI2PEM…' : 'Pobierz z SI2PEM'}</span>
+                        <span>{loadingSi2pemManual ? tf('Pobieranie SI2PEM…') : tf('Pobierz z SI2PEM')}</span>
                         {pemAntennas.length > 0 && <small>({pemAntennas.length} anten)</small>}
                       </button>
                     </div>
@@ -2018,7 +2098,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                       <div className="ss-sector-notice" role="status">
                         <Info size={14} className="ss-sector-notice-icon" />
                         <span>{sectorNotice}</span>
-                        <button type="button" onClick={() => setSectorNotice(null)} aria-label="Zamknij powiadomienie">
+                        <button type="button" onClick={() => setSectorNotice(null)} aria-label={tf('Zamknij powiadomienie')}>
                           <X size={13} />
                         </button>
                       </div>
@@ -2027,21 +2107,21 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                     <div className="ss-note-box">
                       {pemStatus === 'loading' ? (
                         <span className="ss-inline">
-                          <RefreshCw size={12} className="ss-spin" /> Sprawdzanie układu sektorów i pasm w raporcie SI2PEM…
+                          <RefreshCw size={12} className="ss-spin" /> {tf('Sprawdzanie układu sektorów i pasm w raporcie SI2PEM…')}
                         </span>
                       ) : pemStatus === 'loaded' ? (
                         <span>
-                          Wczytano z raportu SI2PEM: <strong>{sectors.length}</strong> {plural(sectors.length, 'sektor', 'sektory', 'sektorów')} wraz z przypisanymi pasmami.
+                          {tf('Wczytano z raportu SI2PEM')}: <strong>{sectors.length}</strong> {tp(sectors.length, ['sektor', 'sektory', 'sektorów'], ['sector', 'sectors'], ['сектор', 'сектори', 'секторів'])} {tf('wraz z przypisanymi pasmami.')}
                         </span>
                       ) : (
                         <span>
-                          Kliknij pasma przy danym sektorze, aby określić, które częstotliwości działają na tym kierunku (np. LTE 1800 tylko na 3 z 4 sektorów).
+                          {tf('Kliknij pasma przy danym sektorze, aby określić, które częstotliwości działają na tym kierunku (np. LTE 1800 tylko na 3 z 4 sektorów).')}
                         </span>
                       )}
                     </div>
 
                     {sectors.length === 0 ? (
-                      <div className="ss-empty-dashed">Brak zdefiniowanych sektorów</div>
+                      <div className="ss-empty-dashed">{tf('Brak zdefiniowanych sektorów')}</div>
                     ) : (
                       <div className="ss-az-list">
                         {sectors.map((sec, i) => {
@@ -2055,21 +2135,21 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                                     inputMode="numeric"
                                     value={sec.azimuth}
                                     onChange={e => updateSectorAzimuth(i, e.target.value)}
-                                    placeholder="Azymut 0-359"
+                                    placeholder={tf('Azymut 0-359')}
                                   />
                                   <span>°</span>
                                 </div>
                                 <button
                                   type="button"
                                   className="ss-icon-btn danger"
-                                  title="Usuń sektor"
+                                  title={tf('Usuń sektor')}
                                   onClick={() => removeSector(i)}
                                 >
                                   <Trash2 size={14} />
                                 </button>
                               </div>
                               {ukeUniqueFreqs.length > 0 && (
-                                <div className="ss-sector-bands" title="Pasma aktywne na tym sektorze">
+                                <div className="ss-sector-bands" title={tf('Pasma aktywne na tym sektorze')}>
                                   {ukeUniqueFreqs.map(freq => {
                                     const isOn = sec.freqs.some(f => sameFreq(f, freq));
                                     return (
@@ -2101,7 +2181,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                       disabled={sectors.length >= MAX_AZIMUTHS}
                       onClick={() => addSector()}
                     >
-                      <Plus size={15} /> Dodaj sektor <span className="ss-dim">{sectors.length}/{MAX_AZIMUTHS}</span>
+                      <Plus size={15} /> {tf('Dodaj sektor')} <span className="ss-dim">{sectors.length}/{MAX_AZIMUTHS}</span>
                     </button>
                   </div>
                 )}
@@ -2111,22 +2191,37 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
               <section className="ss-card">
                 <div className="ss-card-head ss-clickable" onClick={() => setPhotosOpen(v => !v)}>
                   <span className="ss-card-title">
-                    <ChevronDown size={14} className={`ss-chev ${photosOpen ? '' : 'closed'}`} /> <ImageIcon size={15} /> Dokumentacja zdjęciowa
+                    <ChevronDown size={14} className={`ss-chev ${photosOpen ? '' : 'closed'}`} /> <ImageIcon size={15} /> {tf('Dokumentacja zdjęciowa')}
                   </span>
                 </div>
                 {photosOpen && (
                   <div className="ss-card-body">
                     <input ref={fileInputRef} type="file" accept="image/*" multiple hidden onChange={handlePhotos} />
                     <div className="ss-photos">
+                      {stationPhotos.length > 0 && (
+                        <>
+                          <div className="ss-photos-head">
+                            {tf('Zdjęcia stacji')} <span className="ss-dim">{stationPhotos.length} · zostają bez zmian</span>
+                          </div>
+                          <div className="ss-photos-grid ss-photos-existing">
+                            {stationPhotos.map(p => (
+                              <figure key={p.id} title={p.caption || undefined}>
+                                <img src={p.url} alt={p.caption || tf('Zdjęcie stacji')} />
+                                {p.isMain && <span className="ss-photo-main">{tf('Główne')}</span>}
+                              </figure>
+                            ))}
+                          </div>
+                        </>
+                      )}
                       <div className="ss-photos-head">
-                        Załączniki <span className="ss-dim">{photos.length}/{MAX_PHOTOS}</span>
+                        {stationPhotos.length ? tf('Nowe zdjęcia') : tf('Załączniki')} <span className="ss-dim">{photos.length}/{MAX_PHOTOS}</span>
                       </div>
                       {photos.length === 0 ? (
                         <div className="ss-photos-empty">
                           <ImageIcon size={26} />
-                          <p>Brak załączonych zdjęć wieży lub anten</p>
+                          <p>{tf('Brak załączonych zdjęć wieży lub anten')}</p>
                           <button type="button" className="ss-btn ss-btn-sm" onClick={() => fileInputRef.current?.click()}>
-                            <Upload size={13} /> Wybierz plik z dysku
+                            <Upload size={13} /> {tf('Wybierz plik z dysku')}
                           </button>
                         </div>
                       ) : (
@@ -2134,19 +2229,19 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                           {photos.map((p, i) => (
                             <figure key={p.url}>
                               <img src={p.url} alt={p.name} />
-                              <button type="button" title="Usuń zdjęcie" onClick={() => setPhotos(prev => prev.filter((_, j) => j !== i))}>
+                              <button type="button" title={tf('Usuń zdjęcie')} onClick={() => setPhotos(prev => prev.filter((_, j) => j !== i))}>
                                 <X size={12} />
                               </button>
                             </figure>
                           ))}
                           {photos.length < MAX_PHOTOS && (
                             <button type="button" className="ss-photo-add" onClick={() => fileInputRef.current?.click()}>
-                              <Plus size={16} /> Dodaj
+                              <Plus size={16} /> {tf('Dodaj')}
                             </button>
                           )}
                         </div>
                       )}
-                      <div className="ss-photos-foot">Do {MAX_PHOTOS} zdjęć. Trafią na stację razem ze zgłoszeniem, po akceptacji administratora.</div>
+                      <div className="ss-photos-foot">{tr(`Do ${MAX_PHOTOS} zdjęć.`, `Up to ${MAX_PHOTOS} photos.`, `До ${MAX_PHOTOS} фото.`)} {tf('Trafią na stację razem ze zgłoszeniem, po akceptacji administratora.')}</div>
                     </div>
                   </div>
                 )}
@@ -2155,10 +2250,10 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
               {/* Technologie radiowe */}
               <section className="ss-plain">
                 <h3 className="ss-plain-title">
-                  <Signal size={15} /> Aktywne systemy radiowe
+                  <Signal size={15} /> {tf('Aktywne systemy radiowe')}
                 </h3>
                 <p className="ss-muted">
-                  Włącz standardy obecne na stacji. Aby wyłączyć system posiadający wpisane komórki, najpierw wyczyść jego tabelę po prawej stronie.
+                  {tf('Włącz standardy obecne na stacji. Aby wyłączyć system posiadający wpisane komórki, najpierw wyczyść jego tabelę po prawej stronie.')}
                 </p>
                 <div className="ss-rat-pills">
                   {RAT_ORDER.map(t => {
@@ -2169,7 +2264,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                         type="button"
                         className={`ss-rat-pill ${activeTechs[t] ? 'on' : ''} ${locked ? 'locked' : ''}`}
                         onClick={() => toggleTech(t)}
-                        title={locked ? 'Usuń komórki tej technologii w tabeli, aby ją wyłączyć' : undefined}
+                        title={locked ? tf('Usuń komórki tej technologii w tabeli, aby ją wyłączyć') : undefined}
                       >
                         <span className="ss-gen">{RAT_META[t].gen}</span>
                         {RAT_META[t].short}
@@ -2183,9 +2278,9 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
             {/* Sticky footer */}
             <footer className="ss-left-foot">
               <div className="ss-field-row ss-foot-row">
-                <strong>Komentarz do zgłoszenia</strong>
+                <strong>{tf('Komentarz do zgłoszenia')}</strong>
                 <em>
-                  {cells.length} {plural(cells.length, 'komórka', 'komórki', 'komórek')} · {changesCount} {plural(changesCount, 'wpis', 'wpisy', 'wpisów')}
+                  {cells.length} {tp(cells.length, ['komórka', 'komórki', 'komórek'], ['cell', 'cells'], ['сота', 'соти', 'сот'])} · {changesCount} {tp(changesCount, ['wpis', 'wpisy', 'wpisów'], ['entry', 'entries'], ['запис', 'записи', 'записів'])}
                 </em>
               </div>
               <textarea
@@ -2193,10 +2288,10 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                 rows={2}
                 value={editorNote}
                 onChange={e => setEditorNote(e.target.value)}
-                placeholder="Źródło danych (np. odczyt z NetMonster, obserwacja w terenie)..."
+                placeholder={tf('Źródło danych (np. odczyt z NetMonster, obserwacja w terenie)...')}
               />
               <button type="button" className="ss-submit" onClick={handleSubmit} disabled={busy}>
-                {busy ? 'Przesyłanie zgłoszenia…' : 'Prześlij do moderacji'} <Send size={14} />
+                {busy ? tf('Przesyłanie zgłoszenia…') : tf('Prześlij do moderacji')} <Send size={14} />
               </button>
             </footer>
           </aside>
@@ -2204,7 +2299,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
           {/* ================= RIGHT: KOMÓRKI ================= */}
           <main className="ss-right">
             <div className="ss-right-head">
-              <span className="ss-section-label">KONFIGURACJA KOMÓREK (OD NAJNIŻSZEGO PASMA)</span>
+              <span className="ss-section-label">{tf('KONFIGURACJA KOMÓREK (OD NAJNIŻSZEGO PASMA)')}</span>
               <span className="ss-rule" />
               <div className="ss-menu-wrap">
                 <button
@@ -2215,19 +2310,19 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                     setShowShortcuts(v => !v);
                   }}
                 >
-                  <Keyboard size={13} /> Klawisze
+                  <Keyboard size={13} /> {tf('Klawisze')}
                 </button>
                 {showShortcuts && (
                   <div className="ss-menu ss-shortcuts" onClick={e => e.stopPropagation()}>
                     <div>
-                      <kbd>Tab</kbd> przejście do kolejnej kolumny
+                      <kbd>Tab</kbd> {tf('przejście do kolejnej kolumny')}
                     </div>
                     <div>
-                      <kbd>Shift</kbd>+<kbd>Tab</kbd> poprzednia kolumna
+                      <kbd>Shift</kbd>+<kbd>Tab</kbd> {tf('poprzednia kolumna')}
                     </div>
                     <div>
                       <kbd>↑</kbd>
-                      <kbd>↓</kbd> wybór pasma z listy
+                      <kbd>↓</kbd> {tf('wybór pasma z listy')}
                     </div>
                   </div>
                 )}
@@ -2236,7 +2331,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
 
             <div className="ss-right-scroll">
               {RAT_ORDER.filter(t => activeTechs[t]).length === 0 && (
-                <div className="ss-empty-dashed ss-empty-big">Aktywuj system radiowy w panelu po lewej stronie, aby skonfigurować komórki.</div>
+                <div className="ss-empty-dashed ss-empty-big">{tf('Aktywuj system radiowy w panelu po lewej stronie, aby skonfigurować komórki.')}</div>
               )}
               {RAT_ORDER.filter(t => activeTechs[t]).map(t => {
                 const ratCells = sortCellsByBand(cells.filter(c => c.tech === t));
@@ -2250,11 +2345,11 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                         <span className="ss-gen-badge">{RAT_META[t].gen}</span>
                         <strong>{RAT_META[t].short}</strong>
                         <span className="ss-dim">
-                          ({ratCells.length} {plural(ratCells.length, 'komórka', 'komórki', 'komórek')})
+                          ({ratCells.length} {tp(ratCells.length, ['komórka', 'komórki', 'komórek'], ['cell', 'cells'], ['сота', 'соти', 'сот'])})
                         </span>
                         {ratCells.length > 0 && (
                           <span className="ss-new">
-                            <i /> {ratCells.length} w zestawieniu
+                            <i /> {ratCells.length} {tf('w zestawieniu')}
                           </span>
                         )}
                       </div>
@@ -2312,12 +2407,12 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                               setOpenMenu(openMenu === t ? null : t);
                             }}
                           >
-                            <Wand2 size={13} /> Operacje <ChevronDown size={12} />
+                            <Wand2 size={13} /> {tf('Operacje')} <ChevronDown size={12} />
                           </button>
                           {openMenu === t && ratMenu(t)}
                         </div>
                         <button type="button" className="ss-link-btn ss-strong" onClick={() => addCell(t)}>
-                          <Plus size={14} /> Dodaj komórkę
+                          <Plus size={14} /> {tf('Dodaj komórkę')}
                         </button>
                       </div>
                     </div>
@@ -2337,12 +2432,12 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                                       LongCID <i className="ss-fn">ƒ</i>
                                     </>
                                   ) : (
-                                    c
+                                    tf(c)
                                   )}
                                   {c === 'Rodzaj' && (
                                     <span
                                       className="ss-info"
-                                      title="macro – stacja makro, micro – mała komórka zewnętrzna, indoor – instalacja wewnętrzna"
+                                      title={tf('macro – stacja makro, micro – mała komórka zewnętrzna, indoor – instalacja wewnętrzna')}
                                     >
                                       <Info size={12} />
                                     </span>
@@ -2355,7 +2450,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                             {ratCells.length === 0 ? (
                               <tr>
                                 <td colSpan={cols.length} className="ss-table-empty">
-                                  Brak komórek – kliknij „Dodaj komórkę” lub zaznacz pasmo na sektorze.
+                                  {tf('Brak komórek – kliknij „Dodaj komórkę” lub zaznacz pasmo na sektorze.')}
                                 </td>
                               </tr>
                             ) : (
@@ -2387,15 +2482,15 @@ function MapButtons({ center }: { center: [number, number] | null }) {
   }, []);
   return (
     <div className="ss-map-btns" ref={ref}>
-      <button type="button" aria-label="Przybliż" onClick={() => map.zoomIn()}>
+      <button type="button" aria-label={tf('Przybliż')} onClick={() => map.zoomIn()}>
         <Plus size={15} />
       </button>
-      <button type="button" aria-label="Oddal" onClick={() => map.zoomOut()}>
+      <button type="button" aria-label={tf('Oddal')} onClick={() => map.zoomOut()}>
         <span className="ss-minus" />
       </button>
       <button
         type="button"
-        aria-label="Wyśrodkuj na lokalizacji UKE"
+        aria-label={tf('Wyśrodkuj na lokalizacji UKE')}
         className="ss-map-locate"
         disabled={!center}
         onClick={() => {

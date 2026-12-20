@@ -14,7 +14,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import type { Tower, TowerHistoryData, StationTimelineEvent } from '../types';
-import { useI18n } from '../lib/i18n';
+import { useI18n, ukAgo } from '../lib/i18n';
 
 interface Props {
   tower: Tower;
@@ -91,6 +91,8 @@ function formatRelativeTime(dateStr?: string | null, isPl = true): string {
   const now = new Date();
   const diffMs = Math.max(0, now.getTime() - d.getTime());
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  const uk = ukAgo(diffDays);
+  if (uk) return uk;
 
   if (diffDays < 1) return isPl ? 'dzisiaj' : 'today';
   if (diffDays === 1) return isPl ? 'wczoraj' : 'yesterday';

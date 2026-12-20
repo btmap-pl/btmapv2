@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { say } from '../lib/i18n';
 import { Link2 } from 'lucide-react';
 import type { Tower } from '../types';
 import { api } from '../lib/api';
@@ -68,7 +69,7 @@ export function SameLocation({ tower, onSelect, isPl }: { tower: Tower; onSelect
   const ordered = all.sort((a, b) => (a.operators[0]?.name || '').localeCompare(b.operators[0]?.name || ''));
   return (
     <div className="same-location">
-      <span className="same-location-label">{isPl ? 'W tej lokalizacji w bazie BTMap' : 'At this location in the BTMap database'}</span>
+      <span className="same-location-label">{say('W tej lokalizacji w bazie BTMap', 'At this location in the BTMap database')}</span>
       <div className="same-location-chips">{ordered.map(t => chip(t, t.id === tower.id))}</div>
     </div>
   );
@@ -96,9 +97,7 @@ export function AzimuthsTab({ tower, isPl, sourceLabel, onSelectSector }: {
   // The beams take the operator's colour.
   const color = operatorColor(tower.operators[0]?.name || '');
   if (!azimuths.length) {
-    return <p className="azimuths-empty">{isPl
-      ? 'Brak azymutów. Pokazujemy je tylko z raportu SI2PEM, pozwoleń UKE albo zgłoszenia z terenu, bez szacowania.'
-      : 'No azimuths. They are shown only from an SI2PEM report, UKE permits or a field submission, never estimated.'}</p>;
+    return <p className="azimuths-empty">{say('Brak azymutów. Pokazujemy je tylko z raportu SI2PEM, pozwoleń UKE albo zgłoszenia z terenu, bez szacowania.', 'No azimuths. They are shown only from an SI2PEM report, UKE permits or a field submission, never estimated.')}</p>;
   }
   // Cells (entries with cell data) and the sector each points at, within 15°.
   const cells = tower.operators.flatMap(o => o.bands || []).filter(b => b.pci != null || b.cellId != null || b.earfcn != null);
@@ -124,7 +123,7 @@ export function AzimuthsTab({ tower, isPl, sourceLabel, onSelectSector }: {
   };
   return (
     <div className="az2">
-      <svg viewBox="-28 -20 216 200" className="az2-compass" role="img" aria-label={isPl ? 'Kierunki sektorów anten' : 'Antenna sector directions'}>
+      <svg viewBox="-28 -20 216 200" className="az2-compass" role="img" aria-label={say('Kierunki sektorów anten', 'Antenna sector directions')}>
         <circle cx={c} cy={c} r={r} className="az2-face" />
         <circle cx={c} cy={c} r={r * 0.38} className="az2-inner" />
         {Array.from({ length: 8 }, (_, i) => i * 45).map(deg => {
@@ -143,7 +142,7 @@ export function AzimuthsTab({ tower, isPl, sourceLabel, onSelectSector }: {
         <circle cx={c} cy={c} r={3.5} className="az2-hub" />
       </svg>
       <div className="az2-table">
-        <div className="az2-row az2-head"><span>{isPl ? 'Azymut' : 'Azimuth'}</span><span>{isPl ? 'Pasma na azymucie' : 'Bands on the azimuth'}</span></div>
+        <div className="az2-row az2-head"><span>{say('Azymut', 'Azimuth')}</span><span>{say('Pasma na azymucie', 'Bands on the azimuth')}</span></div>
         {azimuths.map((az, i) => {
           const bands = bandsAt(az);
           return (
@@ -154,7 +153,7 @@ export function AzimuthsTab({ tower, isPl, sourceLabel, onSelectSector }: {
               onClick={() => onSelectSector?.(az, i + 1)}
               onMouseEnter={() => setHover(i)}
               onMouseLeave={() => setHover(null)}
-              title={isPl ? 'Pokaż sektor na mapie' : 'Show the sector on the map'}
+              title={say('Pokaż sektor na mapie', 'Show the sector on the map')}
             >
               <span className="az2-az"><small>A{i + 1}</small>{az}°</span>
               <span className="az2-bands">

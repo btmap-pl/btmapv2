@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import { say } from '../lib/i18n';
 import {api} from '../lib/api';
 
 /** Minimal typing of Google Identity Services (accounts.google.com/gsi/client). */
@@ -53,7 +54,7 @@ export default function GoogleSignIn({onCredential,lang,theme}:{onCredential:(cr
   if (state === 'off') return null;
   return <div className="google-signin">
     <div ref={box} className="google-signin-button" aria-busy={state==='loading'}/>
-    {state==='error'&&<p className="form-error">{lang==='pl'?'Nie udało się wczytać logowania Google.':'Could not load Google sign-in.'}</p>}
+    {state==='error'&&<p className="form-error">{say('Nie udało się wczytać logowania Google.', 'Could not load Google sign-in.')}</p>}
     <div className="auth-divider"><span>{lang==='pl'?'albo':'or'}</span></div>
   </div>;
 }

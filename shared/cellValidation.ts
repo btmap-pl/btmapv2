@@ -325,8 +325,24 @@ const communityBandPlan = (operators: CountryOperator[]): BandAllocation[] => PO
   notes: undefined,
 }));
 export const ROMANIAN_BAND_PLAN: BandAllocation[] = communityBandPlan(ROMANIAN_OPERATORS);
-/** Ukraine also uses the harmonised bands (900/1800/2100/2600); UCRF's assignments are not public. */
-export const UKRAINIAN_BAND_PLAN: BandAllocation[] = communityBandPlan(UKRAINIAN_OPERATORS);
+/**
+ * Ukraine: LTE on 900, 1800, 2100, 2600 FDD and TDD and 2300 TDD (B40); UMTS on 2100; GSM on 900
+ * and 1800; 5G only in trials on 3500. No 700/800 MHz LTE (not auctioned). UCRF publishes no
+ * per-operator channel split, so a cell only has to be inside its band.
+ */
+const UA_BANDS = ['b8', 'b3', 'b1', 'b7', 'b38', 'B1', 'GSM900', 'GSM1800', 'n78'];
+export const UKRAINIAN_BAND_PLAN: BandAllocation[] = [
+  ...communityBandPlan(UKRAINIAN_OPERATORS).filter(b => UA_BANDS.includes(b.bandCode)),
+  {
+    tech: 'LTE',
+    bandCode: 'b40',
+    freqMhz: 2300,
+    label: '2300 TDD (b40)',
+    channelType: 'EARFCN',
+    duplex: 'TDD',
+    operatorRanges: Object.fromEntries(UKRAINIAN_OPERATORS.map(op => [op.name, { min: 38650, max: 39649 }])),
+  } as BandAllocation,
+].sort((a, b) => a.tech.localeCompare(b.tech) || a.freqMhz - b.freqMhz);
 
 const isRomanianOperator = (name: string) => ROMANIAN_OPERATORS.some(op => op.name === name);
 const isUkrainianOperator = (name: string) => UKRAINIAN_OPERATORS.some(op => op.name === name);
@@ -431,10 +447,10 @@ export function validateCell(cell: CellInput, rawOperator: string, country?: Cou
   }
 
   // 2. PCI Validation
+  // Only the band is required: a station can list its bands before anyone has read the cells.
+  // PCI, channel and cell id are checked when they are given.
   const rawPci = String(cell.pci ?? '').trim();
-  if (rawPci === '') {
-    errors.pci = 'Wymagane podanie PCI.';
-  } else {
+  if (rawPci !== '') {
     const pciNum = Number(rawPci);
     if (!Number.isInteger(pciNum)) {
       errors.pci = 'PCI musi być liczbą całkowitą.';
@@ -460,9 +476,7 @@ export function validateCell(cell: CellInput, rawOperator: string, country?: Cou
   // 3. EARFCN / ARFCN Validation
   const rawChannel = String(cell.earfcn ?? '').trim();
   const chType = bandAlloc?.channelType || 'EARFCN';
-  if (rawChannel === '') {
-    errors.earfcn = `Wymagane podanie ${chType}.`;
-  } else {
+  if (rawChannel !== '') {
     const chNum = Number(rawChannel);
     if (!Number.isInteger(chNum)) {
       errors.earfcn = `${chType} musi być liczbą całkowitą.`;
@@ -477,27 +491,21 @@ export function validateCell(cell: CellInput, rawOperator: string, country?: Cou
   // 4. CID / CLID Validation
   const rawCellId = cell.cellId !== undefined && cell.cellId !== null ? String(cell.cellId).trim() : '';
   if (tech === 'LTE') {
-    if (rawCellId === '') {
-      errors.cellId = 'Wymagane podanie CID (CLID).';
-    } else {
+    if (rawCellId !== '') {
       const cidNum = Number(rawCellId);
       if (!Number.isInteger(cidNum) || cidNum < 1 || cidNum > 255) {
         errors.cellId = 'Nieprawidłowy CLID dla LTE (dozwolony zakres: 1-255).';
       }
     }
   } else if (tech === 'UMTS') {
-    if (rawCellId === '') {
-      errors.cellId = 'Wymagane podanie CID.';
-    } else {
+    if (rawCellId !== '') {
       const cidNum = Number(rawCellId);
       if (!Number.isInteger(cidNum) || cidNum < 1 || cidNum > 65535) {
         errors.cellId = 'Nieprawidłowy CID dla UMTS (dozwolony zakres: 1-65535).';
       }
     }
   } else if (tech === 'GSM') {
-    if (rawCellId === '') {
-      errors.cellId = 'Wymagane podanie CID.';
-    } else {
+    if (rawCellId !== '') {
       const cidNum = Number(rawCellId);
       if (!Number.isInteger(cidNum) || cidNum < 1 || cidNum > 65535) {
         errors.cellId = 'Nieprawidłowy CID dla GSM (dozwolony zakres: 1-65535).';

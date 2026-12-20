@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Camera, ChevronLeft, ChevronRight, ImagePlus, Loader2, Pencil, Star, Trash2, X } from 'lucide-react';
 import type { Photo, Tower, User } from '../types';
 import { api, del, post } from '../lib/api';
-import { useI18n } from '../lib/i18n';
+import { useI18n, say } from '../lib/i18n';
 import { MAX_PHOTO_BYTES } from '../../shared/uploadLimits';
 
 interface Props {
@@ -58,7 +58,7 @@ const readDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
 export default function StationPhotos({ tower, user, onRequireAuth, onNotice, variant = 'gallery' }: Props) {
   const { lang } = useI18n();
   const isPl = lang === 'pl';
-  const L = (pl: string, en: string) => (isPl ? pl : en);
+  const L = say;
   const [photos, setPhotos] = useState<Photo[] | null>(null);
   const [viewer, setViewer] = useState<number | null>(null);
   const [form, setForm] = useState<{ file?: File; preview?: string; photo?: Photo } | null>(null);
@@ -81,6 +81,10 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
   };
 
   const canEdit = (p: Photo) => Boolean(user && (user.nick === p.userNick || user.role === 'ADMIN'));
+  const setMain = async (p: Photo) => {
+    try { const r = await post<{ note?: string }>(`${towerPath}/${encodeURIComponent(p.id)}/main`, {}); done(r, L('Ustawiono jako zdjęcie główne.', 'Set as the main photo.')); }
+    catch (e) { onNotice((e as Error).message); }
+  };
 
   const pick = () => {
     if (!user) { onRequireAuth(); return; }
@@ -127,6 +131,16 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
                 <img src={p.url} alt={p.caption || L('Zdjęcie stacji', 'Station photo')} loading="lazy" />
                 <span className="sp-card-shade" />
                 {p.isMain && p.status !== 'PENDING' && <span className="sp-badge sp-badge-main"><Star size={12} fill="currentColor" /> {L('Główne', 'Main')}</span>}
+                {!p.isMain && p.status !== 'PENDING' && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    className="sp-card-star"
+                    title={L('Ustaw jako zdjęcie główne', 'Set as the main photo')}
+                    onClick={e => { e.stopPropagation(); if (!user) { onRequireAuth(); return; } void setMain(p); }}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.stopPropagation(); if (user) void setMain(p); else onRequireAuth(); } }}
+                  ><Star size={15} /></span>
+                )}
                 {p.status === 'PENDING' && <span className="sp-badge sp-badge-pending">{L('Czeka na akceptację', 'Awaiting approval')}</span>}
                 <span className="sp-card-info">
                   {p.caption && <strong>{p.caption}</strong>}
@@ -146,13 +160,12 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
           index={viewer}
           isPl={isPl}
           canEdit={canEdit}
+          signedIn={Boolean(user)}
+          onSignIn={onRequireAuth}
           onIndex={setViewer}
           onClose={() => setViewer(null)}
           onEdit={p => setForm({ photo: p })}
-          onMain={async p => {
-            try { const r = await post<{ note?: string }>(`${towerPath}/${encodeURIComponent(p.id)}/main`, {}); setViewer(null); done(r, L('Ustawiono jako zdjęcie główne.', 'Set as the main photo.')); }
-            catch (e) { onNotice((e as Error).message); }
-          }}
+          onMain={async p => { setViewer(null); await setMain(p); }}
           onDelete={async p => {
             if (!window.confirm(L('Usunąć to zdjęcie na stałe?', 'Delete this photo for good?'))) return;
             try { const r = await del<{ message?: string }>(`${towerPath}/${encodeURIComponent(p.id)}`); setViewer(null); done(r, L('Zdjęcie usunięte.', 'Photo deleted.')); }
@@ -188,11 +201,11 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
   );
 }
 
-function PhotoViewer({ photos, index, isPl, canEdit, onIndex, onClose, onEdit, onMain, onDelete }: {
-  photos: Photo[]; index: number; isPl: boolean; canEdit: (p: Photo) => boolean;
+function PhotoViewer({ photos, index, isPl, canEdit, signedIn, onSignIn, onIndex, onClose, onEdit, onMain, onDelete }: {
+  photos: Photo[]; index: number; isPl: boolean; canEdit: (p: Photo) => boolean; signedIn: boolean; onSignIn: () => void;
   onIndex: (i: number) => void; onClose: () => void; onEdit: (p: Photo) => void; onMain: (p: Photo) => void; onDelete: (p: Photo) => void;
 }) {
-  const L = (pl: string, en: string) => (isPl ? pl : en);
+  const L = say;
   const p = photos[index];
   const prev = () => onIndex((index - 1 + photos.length) % photos.length);
   const next = () => onIndex((index + 1) % photos.length);
@@ -211,6 +224,11 @@ function PhotoViewer({ photos, index, isPl, canEdit, onIndex, onClose, onEdit, o
       <div className="sp-viewer-top" onClick={e => e.stopPropagation()}>
         <span>{index + 1} / {photos.length}</span>
         <div>
+          {p.status !== 'PENDING' && !p.isMain && (
+            <button type="button" className="sp-viewer-main" onClick={() => (signedIn ? onMain(p) : onSignIn())}>
+              <Star size={16} />{L('Ustaw jako główne', 'Set as main')}
+            </button>
+          )}
           {editable && <button type="button" onClick={() => onEdit(p)} aria-label={L('Edytuj opis', 'Edit details')}><Pencil size={18} /></button>}
           {editable && <button type="button" onClick={() => onDelete(p)} aria-label={L('Usuń zdjęcie', 'Delete photo')}><Trash2 size={18} /></button>}
           <button type="button" onClick={onClose} aria-label={L('Zamknij', 'Close')}><X size={20} /></button>
@@ -232,9 +250,7 @@ function PhotoViewer({ photos, index, isPl, canEdit, onIndex, onClose, onEdit, o
             ? <span className="sp-main is-muted">{L('Czeka na akceptację administratora', 'Awaiting approval')}</span>
             : p.isMain
             ? <span className="sp-main"><Star size={15} fill="currentColor" /> {L('Główne zdjęcie', 'Main photo')}</span>
-            : editable
-              ? <button type="button" className="sp-main" onClick={() => onMain(p)}><Star size={15} /> {L('Ustaw jako główne', 'Set as main')}</button>
-              : <span className="sp-main is-muted"><Star size={15} /> {L('Zdjęcie', 'Photo')}</span>}
+            : <button type="button" className="sp-main" onClick={() => (signedIn ? onMain(p) : onSignIn())}><Star size={15} /> {L('Ustaw jako główne', 'Set as main')}</button>}
         </div>
       </div>
     </div>
@@ -245,7 +261,7 @@ function PhotoForm({ isPl, file, preview, photo, onClose, onSave }: {
   isPl: boolean; file?: File; preview?: string; photo?: Photo; onClose: () => void;
   onSave: (v: { caption: string; takenAt: string; main: boolean }) => Promise<void>;
 }) {
-  const L = (pl: string, en: string) => (isPl ? pl : en);
+  const L = say;
   const now = new Date();
   const [caption, setCaption] = useState(photo?.caption || '');
   const [year, setYear] = useState(Number(photo?.takenAt?.slice(0, 4)) || now.getFullYear());

@@ -111,3 +111,7 @@ button.sp-main:hover { background: rgba(255,201,77,.14); }
 .moderation-photos { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .moderation-photos a { display: block; width: 140px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
 .moderation-photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }
+.sp-viewer-top .sp-viewer-main { width: auto; padding: 0 14px; gap: 7px; color: #ffc94d; font: inherit; font-size: 13px; font-weight: 600; }
+.sp-card-star { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 15px; background: rgba(0,0,0,.55); color: #ffc94d; opacity: 0; transition: opacity .15s ease; }
+.sp-card:hover .sp-card-star, .sp-card-star:focus-visible { opacity: 1; }
+@media (hover: none) { .sp-card-star { opacity: 1; } }

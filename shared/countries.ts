@@ -81,7 +81,7 @@ export const COUNTRIES: Record<CountryCode, Country> = {
     bounds: { south: 44.3, north: 52.4, west: 22.1, east: 40.3 },
     registry: null,
     operators: [...UKRAINIAN_OPERATORS, { name: 'Inne', color: '#788992' }],
-    bands: ['900', '1800', '2100', '2600'],
+    bands: ['900', '1800', '2100', '2300', '2600', '3500'],
     provinces: [],
     techs: ['5G', 'LTE', 'UMTS', 'GSM'],
     features: { pem: false, radiolines: false, areaEvaluation: false, terrainProfile: false, coverage: true },

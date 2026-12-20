@@ -1,6 +1,8 @@
 import { createContext, useContext, createElement, type ReactNode } from 'react';
+import { uk, ukInline } from './i18n.uk';
 
-export type Lang = 'pl' | 'en';
+export type Lang = 'pl' | 'en' | 'uk';
+export const LANGS: Lang[] = ['pl', 'en', 'uk'];
 
 export const i18n = {
   pl: {
@@ -22,7 +24,7 @@ export const i18n = {
     breadcrumbParent: 'Stacje bazowe',
     skipLink: 'Przejdź do treści',
     language: 'Język',
-    switchLanguage: 'Przełącz język (PL / ENG)',
+    switchLanguage: 'Przełącz język (PL / ENG / UKR)',
     account: 'Twoje konto',
     signIn: 'Zaloguj się',
     accountDesc: 'Konto i zgłoszenia',
@@ -455,7 +457,7 @@ export const i18n = {
     breadcrumbParent: 'Base Stations',
     skipLink: 'Skip to content',
     language: 'Language',
-    switchLanguage: 'Switch language (PL / ENG)',
+    switchLanguage: 'Switch language (PL / ENG / UKR)',
     account: 'Your account',
     signIn: 'Sign in',
     accountDesc: 'Account & submissions',
@@ -878,6 +880,37 @@ type TranslationShape<T> = {
 };
 export type Translation = TranslationShape<typeof i18n['pl']>;
 
+/** Every language's texts; Ukrainian falls back to English where it has no text of its own. */
+export const translations: Record<Lang, Translation> = { pl: i18n.pl, en: i18n.en, uk: { ...i18n.en, ...uk } };
+
+/** The language first shown: the browser's, when the visitor has not picked one yet. */
+export function detectLang(): Lang {
+  const prefs = typeof navigator === 'undefined' ? [] : [...(navigator.languages || []), navigator.language];
+  for (const raw of prefs) {
+    const code = String(raw || '').toLowerCase().slice(0, 2);
+    if (code === 'pl') return 'pl';
+    if (code === 'uk' || code === 'ru' || code === 'be') return 'uk';
+    if (code === 'en') return 'en';
+  }
+  return prefs.length ? 'en' : 'pl';
+}
+
+let currentLang: Lang = 'pl';
+/** "3 days ago" in Ukrainian, or null in other languages (they keep their own wording). */
+export function ukAgo(days: number): string | null {
+  if (currentLang !== 'uk') return null;
+  const f = new Intl.RelativeTimeFormat('uk', { numeric: 'auto' });
+  if (days < 30) return f.format(-days, 'day');
+  if (days < 365) return f.format(-Math.max(1, Math.floor(days / 30.44)), 'month');
+  return f.format(-Math.max(1, Math.floor(days / 365.25)), 'year');
+}
+/** Called by the app on every render, before any `say` of its own runs. */
+export function setSayLang(lang: Lang) { currentLang = lang; }
+/** A text written inline in Polish and English; Ukrainian comes from `ukInline`, else English. */
+export function say(pl: string, en: string): string {
+  return currentLang === 'pl' ? pl : currentLang === 'uk' ? ukInline[en] ?? en : en;
+}
+
 export const I18nContext = createContext<{
   lang: Lang;
   setLang: (l: Lang) => void;
@@ -897,7 +930,8 @@ export function I18nProvider({
   lang: Lang;
   setLang: (l: Lang) => void;
 }) {
-  const t: Translation = i18n[lang] || i18n.pl;
+  currentLang = lang;
+  const t: Translation = translations[lang] || i18n.pl;
   return createElement(
     I18nContext.Provider,
     { value: { lang, setLang, t } },

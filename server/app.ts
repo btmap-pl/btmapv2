@@ -543,8 +543,9 @@ export function createApp(
     const towerId = String(req.params.id);
     const photo = photoRow(towerId, String(req.params.photoId));
     if (!photo) return res.status(404).json({ error: 'Nie znaleziono zdjęcia.' });
-    if (!photoOwnerOrAdmin(photo, res)) return res.status(403).json({ error: 'Zdjęcie główne ustawia autor zdjęcia albo administrator.' });
+    // Anyone signed in may propose the main photo; an administrator's choice applies at once.
     if (photo.status !== 'APPROVED') return res.status(400).json({ error: 'Zdjęcie czeka jeszcze na akceptację.' });
+    if (photo.isMain) return res.json(publicPhoto(photo.id));
     if (isAdminUser(res)) { content.setMain(towerId, photo.id); return res.json(publicPhoto(photo.id)); }
     if (content.waiting('PHOTO_MAIN', 'photoId', photo.id)) return res.status(409).json({ error: 'Ta zmiana już czeka na akceptację.' });
     content.enqueue('PHOTO_MAIN', { towerId, photoId: photo.id, url: photo.url, caption: photo.caption ?? null }, actor(res));
@@ -660,8 +661,8 @@ export function createApp(
     });
     return newId;
   };
-  /** A submission's photos (at most 3), stored now; they join the station when it is published. */
-  const MAX_SUBMISSION_PHOTOS = 3;
+  /** A submission's photos (at most 10), stored now; they join the station when it is published. */
+  const MAX_SUBMISSION_PHOTOS = 10;
   const storeSubmissionPhotos = async (raw: unknown): Promise<{ photos: Array<{ url: string; caption: string | null }> } | { error: string }> => {
     const list = Array.isArray(raw) ? raw.slice(0, MAX_SUBMISSION_PHOTOS) : [];
     const photos: Array<{ url: string; caption: string | null }> = [];

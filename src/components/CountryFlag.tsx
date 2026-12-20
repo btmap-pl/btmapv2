@@ -1,3 +1,4 @@
+import { say } from '../lib/i18n';
 /** Small flags drawn as SVG (emoji flags are letters on Windows). */
 export type FlagCountry = 'PL' | 'RO' | 'UA';
 
@@ -13,11 +14,11 @@ export function CountryFlag({ code, size = 18 }: { code: FlagCountry; size?: num
 export function CountrySwitch({ value, onChange, isPl }: { value: FlagCountry; onChange: (c: FlagCountry) => void; isPl: boolean }) {
   const options: Array<[FlagCountry, string, string]> = [['PL', 'Polska', 'Poland'], ['RO', 'Rumunia', 'Romania'], ['UA', 'Ukraina', 'Ukraine']];
   return (
-    <div className="country-switch" role="radiogroup" aria-label={isPl ? 'Kraj' : 'Country'}>
+    <div className="country-switch" role="radiogroup" aria-label={say('Kraj', 'Country')}>
       {options.map(([code, pl, en]) => (
         <button key={code} type="button" role="radio" aria-checked={value === code} className={value === code ? 'is-active' : ''} onClick={() => onChange(code)}>
           <CountryFlag code={code} />
-          <span>{isPl ? pl : en}</span>
+          <span>{say(pl, en)}</span>
         </button>
       ))}
     </div>

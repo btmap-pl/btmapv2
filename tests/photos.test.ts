@@ -58,10 +58,14 @@ test('photos and comments wait for an administrator; an admin applies them at on
     const edited = (await other('GET', '/towers/st/photos')).body[0];
     assert.equal(edited.caption, 'z daleka'); assert.equal(edited.takenAt, '2026-07');
 
-    // An admin's photo goes straight in; a user's request to make another photo main waits.
+    // An admin's photo goes straight in; a user's request to make another photo main waits
+    // (any signed-in user may ask, not only the author).
     const second = await admin('POST', '/towers/st/photos', {imageBase64: image, caption: 'po dowieszeniu'});
     assert.equal(second.body.status, 'APPROVED'); assert.equal(second.body.isMain, false);
-    assert.equal((await author('POST', `/towers/st/photos/${a}/main`)).status, 202);
+    // Not the author of either photo: the request still goes to moderation.
+    assert.equal((await other('POST', `/towers/st/photos/${second.body.id}/main`)).status, 202);
+    // Already main: nothing to ask for.
+    assert.equal((await author('POST', `/towers/st/photos/${a}/main`)).status, 200);
     assert.equal((await admin('POST', `/towers/st/photos/${second.body.id}/main`)).status, 200);
     assert.equal((await other('GET', '/towers/st/photos')).body[0].id, second.body.id);
 

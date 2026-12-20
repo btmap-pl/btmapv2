@@ -2171,3 +2171,8 @@
   .ss-backdrop .ss-operator-btn { min-height: 46px; }
   .ss-backdrop .ss-map { height: 260px; }
 }
+
+/* Photos the edited station already has */
+.ss-backdrop .ss-photos-existing { margin-bottom: 14px; }
+.ss-backdrop .ss-photos-existing figure { position: relative; }
+.ss-backdrop .ss-photo-main { position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 6px; background: rgba(0,0,0,.65); color: #ffc94d; font-size: 10.5px; font-weight: 700; }
