@@ -49,6 +49,7 @@ import {
 } from '../../shared/cellValidation';
 import { COUNTRIES, countryAt } from '../../shared/countries';
 import { CountryFlag } from './CountryFlag';
+import { operatorLogo } from './StationSheetParts';
 import { splitAddress } from '../../shared/address';
 
 const PROVINCES = [
@@ -79,16 +80,35 @@ const MAST_TYPES = [
   'Inny',
 ];
 
-/** Structure owners, grouped as they are shown in the owner list. */
-const OWNER_GROUPS: { label: string; options: string[] }[] = [
-  { label: '', options: ['Nieznany'] },
-  { label: 'Operatorzy sieci', options: ['Orange', 'T-Mobile', 'Play', 'Plus'] },
-  { label: 'Firmy wieżowe', options: ['Cellnex / Towerlink', 'On Tower Poland', 'Emitel'] },
-  { label: 'Telekomunikacja i kolej', options: ['Exatel', 'Netia', 'PKP / PKP PLK'] },
-  { label: 'Energetyka', options: ['PGE', 'Tauron', 'Enea', 'Energa'] },
+/** Structure owners, grouped as they are shown in the owner list: the companies of the station's country. */
+type OwnerGroup = { label: string; options: string[] };
+const OWNER_GROUPS_BY_COUNTRY: Record<'PL' | 'RO' | 'UA', OwnerGroup[]> = {
+  PL: [
+    { label: '', options: ['Nieznany'] },
+    { label: 'Operatorzy sieci', options: ['Orange', 'T-Mobile', 'Play', 'Plus'] },
+    { label: 'Firmy wieżowe', options: ['Cellnex / Towerlink', 'On Tower Poland', 'Emitel'] },
+    { label: 'Telekomunikacja i kolej', options: ['Exatel', 'Netia', 'PKP / PKP PLK'] },
+    { label: 'Energetyka', options: ['PGE', 'Tauron', 'Enea', 'Energa'] },
+  ],
+  RO: [
+    { label: '', options: ['Nieznany'] },
+    { label: 'Operatorzy sieci', options: ['Orange RO', 'Vodafone RO', 'Telekom RO', 'Digi RO'] },
+    { label: 'Firmy wieżowe', options: ['Vantage Towers'] },
+    { label: 'Telekomunikacja i kolej', options: ['CFR'] },
+    { label: 'Energetyka', options: ['Transelectrica'] },
+  ],
+  UA: [
+    { label: '', options: ['Nieznany'] },
+    { label: 'Operatorzy sieci', options: ['Kyivstar', 'Vodafone UA', 'lifecell'] },
+    { label: 'Firmy wieżowe', options: ['Ukrainian Tower Company'] },
+    { label: 'Telekomunikacja i kolej', options: ['Ukrtelecom', 'Ukrzaliznytsia'] },
+    { label: 'Energetyka', options: ['Ukrenergo'] },
+  ],
   // Companies only: what the structure is (building, church tower, chimney…) belongs in "Konstrukcja".
-];
-const OWNERS = OWNER_GROUPS.flatMap(g => g.options);
+};
+const OWNER_GROUPS = OWNER_GROUPS_BY_COUNTRY.PL;
+/** Every owner in every country (a picked mast may carry any of them). */
+const OWNERS = Object.values(OWNER_GROUPS_BY_COUNTRY).flatMap(groups => groups.flatMap(g => g.options));
 const BACKHAUL_OPTIONS = ['Nieznany', 'Radiolinia', 'Światłowód'];
 const CELL_TYPES = ['macro', 'micro', 'indoor'] as const;
 const MAX_AZIMUTHS = 15;
@@ -576,7 +596,10 @@ const OWNER_ICONS: Record<OwnerIcon, React.ReactNode> = {
 };
 
 function OwnerMark({ owner }: { owner: string }) {
-  const brand = OWNER_BRANDS[owner] || { icon: 'unknown' as const };
+  const tile = OWNER_BRANDS[owner] ? null : operatorLogo(owner);
+  if (tile) return <span className="ss-owner-mark is-square"><img src={tile} alt="" /></span>;
+  // A named company without a logo gets a mast icon; the question mark is for "Nieznany" only.
+  const brand = OWNER_BRANDS[owner] || { icon: owner === 'Nieznany' ? ('unknown' as const) : ('tower' as const) };
   if (brand.logo) {
     return (
       <span className={`ss-owner-mark ${brand.logoClass || ''}`}>
@@ -1023,6 +1046,12 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
   useEffect(() => {
     if (country && !countryOperators.some(o => o.name === operator)) setOperator(countryOperators[0].name);
   }, [country, countryOperators, operator]);
+  const ownerGroups = OWNER_GROUPS_BY_COUNTRY[(country?.code ?? 'PL') as 'PL' | 'RO' | 'UA'] ?? OWNER_GROUPS;
+  const countryOwners = useMemo(() => ownerGroups.flatMap(g => g.options), [ownerGroups]);
+  // Another country's company is not offered: the owner is cleared when the station moves across a border.
+  useEffect(() => {
+    if (!countryOwners.includes(owner)) setOwner('Nieznany');
+  }, [countryOwners, owner]);
 
   // A station without a registry number (no UKE permit picked, or outside Poland, where there is
   // no registry at all) gets a BTMap ID: BT_<country>_<eNBID of the first LTE cell>, or a number
@@ -1968,7 +1997,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                     </div>
                     <div className="ss-field">
                       <span>{tf('Właściciel konstrukcji')}</span>
-                      <OwnerSelect value={owner} options={OWNERS} onChange={setOwner} />
+                      <OwnerSelect key={country?.code ?? 'PL'} value={owner} options={countryOwners} groups={ownerGroups} onChange={setOwner} />
                     </div>
                   </div>
 
