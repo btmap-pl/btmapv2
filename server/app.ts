@@ -25,7 +25,7 @@ import {getKmzCatalog, generateKmzArchive} from './kmzExport.ts';
 import {addCoverage,coverageMeta,coverageVersion,coverageTile,createTileCache,ensureCoverageSchema,coverageStats} from './coverage.ts';
 import {cleanNodeLinkRequest, resolveNodeLink, saveNodeLink, withNodeLinks, getNearestTowers} from './nodeLinks.ts';
 import { countryAt } from '../shared/countries.ts';
-import { stampCells } from '../shared/cellStamps.ts';
+import { diffCells, stampCells } from '../shared/cellStamps.ts';
 import { ensureGoogleSchema, googleAccount, googleKeys as defaultGoogleKeys, verifyGoogleIdToken, type GoogleKeyProvider } from './googleAuth.ts';
 import { contentModeration, ensureContentSchema, isContentType } from './content.ts';
 import { registerAdminRoutes, type SyncJobs } from './admin.ts';
@@ -580,6 +580,27 @@ export function createApp(
     /** The BTMap station whose mast the submitter picked: both then belong to one site. */
     mastTowerId?: string | null;
   };
+  /**
+   * The history entry of a save: station fields that changed (with their old values) and, for an
+   * update, the cells added, removed or changed. A new station lists what it was given.
+   */
+  const stationDiff = (before: Record<string, unknown> | undefined, clean: StationData, cells: ReturnType<typeof diffCells>) => {
+    const diff: Record<string, { old: unknown; new: unknown }> = {};
+    const value = (v: unknown) => (v == null || v === '' ? null : v);
+    const fields: Array<[string, unknown]> = [
+      ['stationId', clean.stationId], ['address', clean.address], ['mastType', clean.mastType], ['owner', clean.owner],
+      ['height', clean.height], ['notes', clean.notes],
+    ];
+    for (const [key, next] of fields) {
+      const old = before ? value(before[key]) : null;
+      if (String(old ?? '') !== String(value(next) ?? '') && (before || value(next) != null)) diff[key] = { old, new: value(next) };
+    }
+    if (before && (Math.abs(Number(before.lat) - clean.lat) > 1e-6 || Math.abs(Number(before.lng) - clean.lng) > 1e-6)) {
+      diff.position = { old: `${Number(before.lat).toFixed(6)}, ${Number(before.lng).toFixed(6)}`, new: `${clean.lat.toFixed(6)}, ${clean.lng.toFixed(6)}` };
+    }
+    if (cells.length) diff.__cells = { old: null, new: cells };
+    return Object.keys(diff).length ? diff : undefined;
+  };
   // Publishes a reviewed station as a BTMap record. The UKE permit row it was based on is never modified.
   const publishStation = (clean: StationData, userNick: string, titles: { updated: string; created: string }) => {
     if (!clean.operator || !Number.isFinite(clean.lat) || !Number.isFinite(clean.lng)) {
@@ -589,6 +610,8 @@ export function createApp(
     const newId = clean.sourceTowerId
       ? (clean.sourceTowerId.startsWith('BTMAP_') ? clean.sourceTowerId : 'BTMAP_' + clean.sourceTowerId.replace(/^UKE_/, ''))
       : ('BTMAP_' + randomUUID().slice(0, 12));
+    // The BTMap record as it was before this save (none for a new station), for the history.
+    const existing = db.prepare('SELECT stationId, address, mastType, owner, height, notes, lat, lng, operators FROM towers WHERE id=?').get(newId) as Record<string, unknown> | undefined;
     // Cells as they were before this save: the BTMap record, or the registry station it starts from.
     const previousRow = (db.prepare('SELECT operators FROM towers WHERE id=?').get(newId)
       ?? (clean.sourceTowerId ? db.prepare('SELECT operators FROM towers WHERE id=?').get(clean.sourceTowerId) : undefined)) as { operators?: string } | undefined;
@@ -672,11 +695,7 @@ export function createApp(
       changeType: clean.sourceTowerId ? 'UPDATED' : 'CREATED',
       title: clean.sourceTowerId ? titles.updated : titles.created,
       description: clean.notes || 'Zaktualizowano dane stacji w bazie BTMap.',
-      diff: {
-        mastType: { old: null, new: clean.mastType || null },
-        height: { old: null, new: clean.height || null },
-        owner: { old: null, new: clean.owner || null }
-      }
+      diff: stationDiff(existing, clean, existing && previousCells ? diffCells(previousCells, ops[0].bands as Array<Record<string, unknown>>) : []),
     });
     return newId;
   };

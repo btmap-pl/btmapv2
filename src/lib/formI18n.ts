@@ -194,6 +194,8 @@ const FORM: Record<string, [string, string]> = {
   'z danych stacji': ['from the station data', 'з даних станції'],
   'z oficjalnego raportu SI2PEM': ['from the official SI2PEM report', 'з офіційного звіту SI2PEM'],
   'Sektory': ['Sectors', 'Сектори'],
+  'Nadane automatycznie: stacja nie ma pozwolenia UKE. Możesz je zmienić.': ['Assigned automatically: the station has no UKE permit. You can change it.', 'Призначено автоматично: станція не має дозволу UKE. Можна змінити.'],
+  'Nadane automatycznie: w tym kraju nie ma rejestru stacji. Możesz je zmienić.': ['Assigned automatically: this country has no station registry. You can change it.', 'Призначено автоматично: у цій країні немає реєстру станцій. Можна змінити.'],
   'np. ul. Kolejowa 12': ['e.g. 12 Station Road', 'напр. вул. Залізнична, 12'],
   'np. WAWA001': ['e.g. WAWA001', 'напр. BT_UA0001'],
   'Pobieranie SI2PEM…': ['Fetching SI2PEM…', 'Отримання SI2PEM…'],

@@ -1024,18 +1024,21 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
     if (country && !countryOperators.some(o => o.name === operator)) setOperator(countryOperators[0].name);
   }, [country, countryOperators, operator]);
 
-  // A station without a registry number (no UKE permit picked, or outside Poland) gets a BTMap ID:
-  // BT_<country>_<eNBID of the first LTE cell>, or a number derived from its position.
-  // An ID typed by hand or taken from UKE is never overwritten.
+  // A station without a registry number (no UKE permit picked, or outside Poland, where there is
+  // no registry at all) gets a BTMap ID: BT_<country>_<eNBID of the first LTE cell>, or a number
+  // derived from its position. An ID typed by hand, taken from UKE or already stored is kept;
+  // an edited station that has none gets one too.
   const firstEnb = cells.find(c => c.tech === 'LTE' && String(c.nodeId ?? '').trim())?.nodeId;
+  const isAutoId = /^BT_(PL|RO|UA)_\d+$/.test(stationId.trim());
   useEffect(() => {
-    if (isEdit || !country) return;
-    if (stationId.trim() && !/^BT_(PL|RO|UA)_\d+$/.test(stationId.trim())) return;
+    if (!country) return;
+    // Kept: an ID typed by hand or from UKE, and the one the edited station already has.
+    if (stationId.trim() && (!isAutoId || (isEdit && stationId.trim() === String(sourceTower?.stationId ?? '').trim()))) return;
     const [a, b] = mapCenter;
     const fromPosition = ((((Math.trunc(a * 1e4) * 31 + Math.trunc(b * 1e4)) % 900000) + 900000) % 900000) + 100000;
     const id = `BT_${country.code}_${firstEnb ? String(firstEnb).trim() : fromPosition}`;
     if (id !== stationId) setStationId(id);
-  }, [isEdit, country, mapCenter, firstEnb, stationId]);
+  }, [isEdit, isAutoId, country, mapCenter, firstEnb, stationId, sourceTower?.stationId]);
 
   useEffect(() => {
     const a = Number(String(lat).replace(',', '.'));
@@ -2014,6 +2017,13 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                         onChange={e => setStationId(e.target.value.toUpperCase())}
                         placeholder={tf('np. WAWA001')}
                       />
+                      {isAutoId && (
+                        <small className="ss-field-hint">
+                          {country?.code === 'PL'
+                            ? tf('Nadane automatycznie: stacja nie ma pozwolenia UKE. Możesz je zmienić.')
+                            : tf('Nadane automatycznie: w tym kraju nie ma rejestru stacji. Możesz je zmienić.')}
+                        </small>
+                      )}
                     </label>
                     <label className="ss-field">
                       <span>{tf('Nazwa własna')} ({operator})</span>

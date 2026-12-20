@@ -907,8 +907,8 @@ export function ukAgo(days: number): string | null {
 /** Called by the app on every render, before any `say` of its own runs. */
 export function setSayLang(lang: Lang) { currentLang = lang; }
 /** A text written inline in Polish and English; Ukrainian comes from `ukInline`, else English. */
-export function say(pl: string, en: string): string {
-  return currentLang === 'pl' ? pl : currentLang === 'uk' ? ukInline[en] ?? en : en;
+export function say(pl: string, en: string, uk?: string): string {
+  return currentLang === 'pl' ? pl : currentLang === 'uk' ? uk ?? ukInline[en] ?? en : en;
 }
 
 export const I18nContext = createContext<{

@@ -183,6 +183,7 @@ export interface StationTimelineDiffItem {
   label: string;
   oldValue?: string;
   newValue: string;
+  tone?: 'added' | 'removed' | 'changed';
 }
 
 export interface StationTimelineEvent {

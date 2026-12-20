@@ -2181,3 +2181,5 @@
 .ss-owner-mark.ss-mast-mark { width: 18px; height: 18px; color: var(--muted); }
 .ss-owner-mark.ss-mast-mark svg { display: block; }
 .ss-owner-list li.is-selected .ss-mast-mark { color: var(--text, #f1f1f3); }
+
+.ss-backdrop .ss-field-hint { display: block; margin-top: 4px; font-size: 11px; line-height: 1.35; color: var(--muted); }

@@ -38,3 +38,32 @@ test('stations share a site only when the submitter picked the other station’s
     server.close();
   }
 });
+
+test('the history lists cells added, removed and changed, and fields with their old values', async () => {
+  const db = openDatabase(':memory:');
+  const server = createApp(db).listen(0, '127.0.0.1'); await once(server, 'listening');
+  const base = `http://127.0.0.1:${(server.address() as {port: number}).port}/api`;
+  const r = await fetch(base + '/auth/register', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({email: 'mod@example.com', nick: 'Mod', password: 'long-password-123'})});
+  const cookie = r.headers.get('set-cookie')!.split(';')[0];
+  db.prepare("UPDATE users SET role='ADMIN' WHERE nick='Mod'").run();
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(base + path, {method, headers: {'Content-Type': 'application/json', cookie}, body: body === undefined ? undefined : JSON.stringify(body)});
+    return {status: res.status, body: await res.json().catch(() => null) as any};
+  };
+  const cell = (cellId: number, pci: number, band = '1800 FDD (b3)') => ({tech: 'LTE', band, nodeId: 90119, cellId, pci});
+  const save = (cells: unknown[], extra: Record<string, unknown> = {}) => call('POST', '/submit', {type: 'NEW_STATION', data: {
+    operator: 'Orange', stationId: 'KRA010', address: 'Kraków, Długa 1', province: 'Małopolskie', lat: 50.06, lng: 19.94, mastType: 'Wieża kratowa', cells, ...extra,
+  }});
+  try {
+    const id = (await save([cell(1, 12), cell(2, 13)])).body.towerId;
+    await save([cell(1, 37), cell(3, 14, '2600 FDD (b7)')], {sourceTowerId: id, mastType: 'Dach budynku'});
+    const events = (await call('GET', `/towers/${id}/history`)).body.events as Array<{diffs?: Array<{label: string; oldValue?: string; newValue: string; tone?: string}>}>;
+    const lines = events.flatMap(e => e.diffs ?? []);
+    assert.ok(lines.some(l => l.tone === 'changed' && l.label === 'LTE 1800 FDD (b3) · eNB 90119 · CID 1 · PCI' && l.oldValue === '12' && l.newValue === '37'));
+    assert.ok(lines.some(l => l.tone === 'removed' && l.newValue.includes('CID 2')));
+    assert.ok(lines.some(l => l.tone === 'added' && l.newValue.includes('2600') && l.newValue.includes('CID 3')));
+    assert.ok(lines.some(l => l.label === 'Konstrukcja' && l.oldValue === 'Wieża kratowa' && l.newValue === 'Dach budynku'));
+  } finally {
+    server.close();
+  }
+});

@@ -44,3 +44,42 @@ export function stampCells<T extends StampableCell>(next: T[], previous: Stampab
     } as Stamped<T>;
   });
 }
+
+/** What changed in the cells of a station between two saves, for its history. */
+export interface CellChange {
+  kind: 'added' | 'removed' | 'changed';
+  /** e.g. "LTE 1800 (b3) · eNB 90119 · CID 4". */
+  cell: string;
+  fields?: Array<{ field: string; old: string; new: string }>;
+}
+
+const DIFFED = ['band', 'pci', 'earfcn', 'azimuth', 'mode', 'tac', 'lac', 'rnc', 'bsic', 'bandwidth', 'cellType', 'isIot'];
+/** Values as compared: no flag and false are the same, a cell without a type is a macro cell. */
+const norm = (key: string, v: unknown) => {
+  if (key === 'isIot') return v === true || v === 'true' || v === 1 ? 'tak' : '';
+  if (key === 'cellType') return text(v) || 'macro';
+  return text(v);
+};
+
+export function describeCell(c: StampableCell): string {
+  const parts = [`${tech(c)} ${text(c.band)}`.trim()];
+  if (text(c.nodeId)) parts.push(`${tech(c) === '5G' ? 'gNB' : tech(c) === 'LTE' ? 'eNB' : 'RNC'} ${text(c.nodeId)}`);
+  if (text(c.cellId)) parts.push(`CID ${text(c.cellId)}`);
+  if (!text(c.cellId) && text(c.pci)) parts.push(`PCI ${text(c.pci)}`);
+  return parts.join(' · ');
+}
+
+/** Cells added, removed and changed (field by field) from `previous` to `next`. */
+export function diffCells(previous: StampableCell[], next: StampableCell[]): CellChange[] {
+  const before = new Map(previous.map(c => [identity(c), c]));
+  const after = new Map(next.map(c => [identity(c), c]));
+  const changes: CellChange[] = [];
+  for (const [key, cell] of after) {
+    const old = before.get(key);
+    if (!old) { changes.push({ kind: 'added', cell: describeCell(cell) }); continue; }
+    const fields = DIFFED.filter(f => norm(f, old[f]) !== norm(f, cell[f])).map(f => ({ field: f, old: norm(f, old[f]), new: norm(f, cell[f]) }));
+    if (fields.length) changes.push({ kind: 'changed', cell: describeCell(cell), fields });
+  }
+  for (const [key, cell] of before) if (!after.has(key)) changes.push({ kind: 'removed', cell: describeCell(cell) });
+  return changes;
+}
