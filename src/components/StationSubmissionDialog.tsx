@@ -62,8 +62,13 @@ const MAST_TYPES = [
   'Wieża kratowa',
   'Wieża rurowa',
   'Wieża strunobetonowa',
+  'Wieża',
+  'Maszt',
   'Maszt z odciągami',
+  'Maszt na dachu',
   'Dach budynku',
+  'Wieża budynku',
+  'Elewacja',
   'Komin',
   'Wieża kościoła',
   'Wieża ciśnień',
@@ -582,8 +587,47 @@ function OwnerMark({ owner }: { owner: string }) {
   return <span className="ss-owner-mark is-icon">{OWNER_ICONS[brand.icon || 'unknown']}</span>;
 }
 
+/** Drawn icons of the structure types (24 × 24, stroked in the current colour). */
+const MAST_ICON_PATHS: Record<string, React.ReactNode> = {
+  'Wieża kratowa': (<><path d="M8 21 11 3h2l3 18" /><path d="m8.7 17 6.6-4M15.3 17l-6.6-4M9.5 12l5-4M14.5 12l-5-4" /></>),
+  'Wieża rurowa': (<><path d="M11 21 11.4 8h1.2L13 21" /><path d="M8.5 8h7M9 4v4M15 4v4M12 3.5V8" /></>),
+  'Wieża strunobetonowa': (<><path d="M10.5 21 11.2 9h1.6l.7 12" /><circle cx="12" cy="6" r="2.5" /><path d="M9.5 6h-2M14.5 6h2" /></>),
+  'Wieża': (<><path d="M12 21V7" /><path d="M7 4.5 12 7l5-2.5M12 7V3" /><path d="M9 21l3-4 3 4" /></>),
+  'Maszt': (<><path d="M12 21V9" /><circle cx="12" cy="7.5" r="1.4" /><path d="M8.6 4.4a5 5 0 0 0 0 6.2M15.4 4.4a5 5 0 0 1 0 6.2M6.3 2.5a8 8 0 0 0 0 10M17.7 2.5a8 8 0 0 1 0 10" /></>),
+  'Maszt z odciągami': (<><path d="M12 21V3" /><path d="M12 6 5 21M12 6l7 15" /><path d="M10.5 3h3" /></>),
+  'Maszt na dachu': (<><path d="M3 21v-7h18v7" /><path d="M6 14V7M10 14V5M14 14V5M18 14V7" /><path d="M5 9h2M9 7h2M13 7h2M17 9h2" /></>),
+  'Dach budynku': (<><path d="M4 21V11l8-7 8 7v10Z" /><path d="M10 21v-5h4v5" /></>),
+  'Wieża budynku': (<><path d="M4 21V13h5V6l3-3 3 3v15" /><path d="M15 21v-6h5v6" /><path d="M11 9h2M11 13h2" /></>),
+  'Elewacja': (<><path d="M5 21V4h11v17" /><path d="M8 8h2M12 8h1M8 12h2M12 12h1M8 16h2M12 16h1" /><path d="M16 9h2.5M18.5 6v6" /></>),
+  'Komin': (<><path d="M10 21 11 5h2l1 16" /><path d="M10.6 11h2.8M10.3 16h3.4" /><path d="M8.5 7.5h2.3M13.2 7.5h2.3M8.5 6v3M15.5 6v3" /></>),
+  'Wieża kościoła': (<><path d="M9 21V11l3-6 3 6v10" /><path d="M12 5V2M11 3h2" /><path d="M11 21v-3h2v3" /></>),
+  'Wieża ciśnień': (<><path d="M7 5.5h10v5H7Z" /><path d="M9 10.5 8 21M15 10.5l1 10.5M8.6 16h6.8" /></>),
+  'Silos / elewator': (<><path d="M6 21V7a2.5 2.5 0 0 1 5 0v14" /><path d="M11 21V9a2.5 2.5 0 0 1 5 0v12" /><path d="M16 21v-9h3v9" /></>),
+  'Obiekt przemysłowy': (<><path d="M3 21V12l5 3v-3l5 3v-3l5 3V5h3v16Z" /></>),
+  'Słup oświetleniowy / energetyczny': (<><path d="M12 21V3" /><path d="M6.5 6h11M8 10h8" /><path d="m9.5 21 2.5-4 2.5 4" /></>),
+  'Wewnątrz budynku': (<><path d="M4 21V10l8-6 8 6v11" /><path d="M12 19v-5" /><path d="M10 12a2.8 2.8 0 0 1 4 0M8.5 10.5a5 5 0 0 1 7 0" /></>),
+  Inny: (<><circle cx="7" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="17" cy="12" r="1" /></>),
+};
+
+/** "Nieznany" has no icon, like a placeholder; the others a thin line drawing in the muted colour. */
+function MastMark({ type }: { type: string }) {
+  const icon = MAST_ICON_PATHS[type];
+  return (
+    <span className="ss-owner-mark ss-mast-mark">
+      {icon && (
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          {icon}
+        </svg>
+      )}
+    </span>
+  );
+}
+
 /** A select whose options carry the owner's logo; a native select cannot show images in its list. */
-function OwnerSelect({ value, options, onChange }: { value: string; options: string[]; onChange: (v: string) => void }) {
+function OwnerSelect({ value, options, onChange, groups = OWNER_GROUPS, mark = (v: string) => <OwnerMark owner={v} />, label = 'Właściciel konstrukcji' }: {
+  value: string; options: string[]; onChange: (v: string) => void;
+  groups?: { label: string; options: string[] }[]; mark?: (v: string) => React.ReactNode; label?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(() => Math.max(0, options.indexOf(value)));
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -634,13 +678,13 @@ function OwnerSelect({ value, options, onChange }: { value: string; options: str
           setOpen(o => !o);
         }}
       >
-        <OwnerMark owner={value} />
+        {mark(value)}
         <span className={`ss-select-value ${value === 'Nieznany' ? 'ss-placeholder' : ''}`}>{tf(value)}</span>
         <ChevronDown size={14} className="ss-select-chev" />
       </button>
       {open && (
-        <ul className="ss-owner-list" role="listbox" aria-label={tf('Właściciel konstrukcji')}>
-          {OWNER_GROUPS.map(group => (
+        <ul className="ss-owner-list" role="listbox" aria-label={tf(label)}>
+          {groups.map(group => (
             <React.Fragment key={group.label || 'none'}>
               {group.label && <li className="ss-owner-group" role="presentation">{tf(group.label)}</li>}
               {group.options.map(o => {
@@ -657,7 +701,7 @@ function OwnerSelect({ value, options, onChange }: { value: string; options: str
                       choose(o);
                     }}
                   >
-                    <OwnerMark owner={o} />
+                    {mark(o)}
                     <span>{tf(o)}</span>
                     {o === value && <Check size={14} className="ss-owner-check" />}
                   </li>
@@ -979,6 +1023,19 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
   useEffect(() => {
     if (country && !countryOperators.some(o => o.name === operator)) setOperator(countryOperators[0].name);
   }, [country, countryOperators, operator]);
+
+  // A station without a registry number (no UKE permit picked, or outside Poland) gets a BTMap ID:
+  // BT_<country>_<eNBID of the first LTE cell>, or a number derived from its position.
+  // An ID typed by hand or taken from UKE is never overwritten.
+  const firstEnb = cells.find(c => c.tech === 'LTE' && String(c.nodeId ?? '').trim())?.nodeId;
+  useEffect(() => {
+    if (isEdit || !country) return;
+    if (stationId.trim() && !/^BT_(PL|RO|UA)_\d+$/.test(stationId.trim())) return;
+    const [a, b] = mapCenter;
+    const fromPosition = ((((Math.trunc(a * 1e4) * 31 + Math.trunc(b * 1e4)) % 900000) + 900000) % 900000) + 100000;
+    const id = `BT_${country.code}_${firstEnb ? String(firstEnb).trim() : fromPosition}`;
+    if (id !== stationId) setStationId(id);
+  }, [isEdit, country, mapCenter, firstEnb, stationId]);
 
   useEffect(() => {
     const a = Number(String(lat).replace(',', '.'));
@@ -1902,17 +1959,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
                   <div className="ss-grid-2">
                     <div className="ss-field">
                       <span>{tf('Konstrukcja')}</span>
-                      <SelectBox
-                        value={mastType}
-                        onChange={setMastType}
-                        display={<span className={mastType === 'Nieznany' ? 'ss-placeholder' : ''}>{tf(mastType)}</span>}
-                      >
-                        {MAST_TYPES.map(m => (
-                          <option key={m} value={m}>
-                            {tf(m)}
-                          </option>
-                        ))}
-                      </SelectBox>
+                      <OwnerSelect value={mastType} options={MAST_TYPES} onChange={setMastType} groups={[{ label: '', options: MAST_TYPES }]} mark={v => <MastMark type={v} />} label="Konstrukcja" />
                     </div>
                     <div className="ss-field">
                       <span>{tf('Właściciel konstrukcji')}</span>

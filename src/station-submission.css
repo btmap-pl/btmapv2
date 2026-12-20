@@ -2176,3 +2176,8 @@
 .ss-backdrop .ss-photos-existing { margin-bottom: 14px; }
 .ss-backdrop .ss-photos-existing figure { position: relative; }
 .ss-backdrop .ss-photo-main { position: absolute; left: 6px; bottom: 6px; padding: 2px 7px; border-radius: 6px; background: rgba(0,0,0,.65); color: #ffc94d; font-size: 10.5px; font-weight: 700; }
+
+/* Structure type picker: small line icons next to the name, as in a plain list. */
+.ss-owner-mark.ss-mast-mark { width: 18px; height: 18px; color: var(--muted); }
+.ss-owner-mark.ss-mast-mark svg { display: block; }
+.ss-owner-list li.is-selected .ss-mast-mark { color: var(--text, #f1f1f3); }
