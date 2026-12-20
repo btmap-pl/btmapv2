@@ -43,7 +43,7 @@ import { MAP_STATION_LIMIT, MAP_RADIOLINE_LIMIT } from '../../shared/mapLimits';
 import PemPlanMarkers from './PemPlanMarkers';
 import type { PemPlan } from '../../shared/pemPlans';
 import { operatorName } from '../../shared/operators';
-import { getBtsPinIcon, getBtsBadgeIcon } from './pinIcons';
+import { getBtsPinIcon, getBtsBadgeIcon, getSiteIcon } from './pinIcons';
 import type { AppSettings } from '../lib/settings';
 
 function MapEvents({
@@ -118,10 +118,47 @@ function Stations({
   const highContrast = Boolean(settings?.highContrastMarkers);
   const sizeMultiplier = size === 'compact' ? 0.78 : size === 'large' ? 1.3 : 1.0;
 
+  // Stations a submitter put on one mast (one site) are drawn as one marker split into the
+  // operators' colours; a click opens one of them and the next click the next operator.
+  const sites = new Map<string, Tower[]>();
+  for (const t of items) if (t.source === 'BTMAP' && t.siteId) sites.set(t.siteId, [...(sites.get(t.siteId) ?? []), t]);
+  const grouped = [...sites.values()].filter(g => g.length > 1).map(g => [...g].sort((a, b) => (a.operators[0]?.name || '').localeCompare(b.operators[0]?.name || '')));
+  const inSite = new Set(grouped.flat().map(t => t.id));
+  const singles = inSite.size ? items.filter(t => !inSite.has(t.id)) : items;
+  const pick = (t: Tower) => {
+    if (isPickingEvalTarget && onEvalTargetChange) onEvalTargetChange([t.lat, t.lng]);
+    else if (isPickingTerrainTarget && onTerrainTargetChange) onTerrainTargetChange([t.lat, t.lng]);
+    else onSelect(t);
+  };
+  const siteMarkers = grouped.map(group => {
+    const at = group.findIndex(t => t.id === selected);
+    const head = group[0];
+    const label = group.map(t => t.stationId || t.operators[0]?.stationIds?.[0] || '').filter(Boolean)[0] || head.operators[0]?.name || '';
+    const icon = getSiteIcon(group.map(t => operatorColor(t.operators[0]?.name) || '#64748b'), label, shape === 'pins' || shape === 'badges' ? shape : 'dots', {
+      isSelected: at >= 0, size, labelsMode, highContrast,
+    });
+    return (
+      <Marker
+        key={`site-${head.siteId}`}
+        position={[head.lat, head.lng]}
+        icon={icon}
+        zIndexOffset={at >= 0 ? 1000 : 200}
+        eventHandlers={{ click: e => { L.DomEvent.stopPropagation(e); pick(group[(at + 1) % group.length]); } }}
+      >
+        <Tooltip direction="top" offset={[0, -4]}>
+          <strong>{head.address}</strong> <small style={{ opacity: 0.8, marginLeft: '4px' }}>· BTMap</small>
+          <br />
+          {group.map(t => { const sid = t.stationId || t.operators[0]?.stationIds?.[0]; return sid ? `${t.operators[0]?.name} (${sid})` : t.operators[0]?.name; }).join(' · ')}
+        </Tooltip>
+      </Marker>
+    );
+  });
+
   if (shape === 'pins') {
     return (
       <>
-        {items.map(t => {
+        {siteMarkers}
+        {singles.map(t => {
           const isSel = selected === t.id;
           const icon = getBtsPinIcon(t, {
             isSelected: isSel,
@@ -170,7 +207,8 @@ function Stations({
   if (shape === 'badges') {
     return (
       <>
-        {items.map(t => {
+        {siteMarkers}
+        {singles.map(t => {
           const isSel = selected === t.id;
           const icon = getBtsBadgeIcon(t, {
             isSelected: isSel,
@@ -218,7 +256,8 @@ function Stations({
   // Classic Dots (Canvas CircleMarker)
   return (
     <>
-      {items.map(t => (
+      {siteMarkers}
+        {singles.map(t => (
         <Fragment key={t.id}>
           <CircleMarker
             center={[t.lat, t.lng]}

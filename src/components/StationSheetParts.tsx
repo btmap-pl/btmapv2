@@ -29,21 +29,20 @@ export function OperatorTile({ name, size = 28 }: { name: string; size?: number 
 }
 
 /**
- * Other operators' stations at the same place in the BTMap database (stations added or confirmed
- * by the community; the UKE registry is not listed), as chips to switch to them.
+ * Other operators' stations on the same mast in the BTMap database: those a submitter put on this
+ * mast when adding them (the UKE registry is not listed), as chips to switch to them.
  */
 export function SameLocation({ tower, onSelect, isPl }: { tower: Tower; onSelect?: (id: string) => void; isPl: boolean }) {
   const [near, setNear] = useState<Tower[]>([]);
   useEffect(() => {
     let active = true;
-    // ~50 m around the station: a submitted station is rarely put exactly on the same point.
-    const d = 0.00045, dl = d / Math.max(0.2, Math.cos((tower.lat * Math.PI) / 180));
-    const q = `minLat=${(tower.lat - d).toFixed(6)}&maxLat=${(tower.lat + d).toFixed(6)}&minLng=${(tower.lng - dl).toFixed(6)}&maxLng=${(tower.lng + dl).toFixed(6)}&view=map&source=BTMAP&limit=30`;
-    api<{ items: Tower[] }>(`/towers?${q}`)
-      .then(r => { if (active) setNear((r?.items || []).filter(t => t.id !== tower.id && t.source === 'BTMAP')); })
+    // Only stations put on the same mast (one site) count, not neighbours that merely stand close.
+    if (!tower.siteId) { setNear([]); return; }
+    api<{ items: Tower[] }>(`/towers/${encodeURIComponent(tower.id)}/site`)
+      .then(r => { if (active) setNear(r?.items || []); })
       .catch(() => { if (active) setNear([]); });
     return () => { active = false; };
-  }, [tower.id, tower.lat, tower.lng]);
+  }, [tower.id, tower.siteId]);
   if (!near.length) return null;
 
   const chip = (t: Tower, current: boolean) => {

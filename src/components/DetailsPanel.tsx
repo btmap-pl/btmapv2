@@ -45,6 +45,7 @@ import { formatDms } from '../lib/geoCoords';
 import type { PemReportsResult } from '../../shared/pem';
 import { operatorColor, towerTechs } from '../lib/constants';
 import { useI18n, say, ukAgo } from '../lib/i18n';
+import { storedValue } from '../lib/formI18n';
 
 const technologyNames: Record<string, string> = {
   '5G': '5G NR',
@@ -556,7 +557,7 @@ export default function DetailsPanel({
                 ? <span className="sh3-verified"><BadgeCheck size={15} aria-hidden="true" />{say('Potwierdzona w BTMap', 'Confirmed in BTMap')}</span>
                 : <span>{t.detailsSourceUke}</span>}
               <span>{isPolish ? (tower.province || 'Polska') : [tower.province, (towerCountry && say(towerCountry.name.pl, towerCountry.name.en))].filter(Boolean).join(', ')}</span>
-              {tower.mastType && <span>{tower.mastType}</span>}
+              {tower.mastType && <span>{storedValue(tower.mastType, lang)}</span>}
               {tower.height != null && tower.height > 0 && <span>{tower.height} m</span>}
               {newPermitsCount > 0 && <span className="sh3-new">{isPl ? `${newPermitsCount} nowych wpisów UKE` : `${newPermitsCount} new UKE entries`}</span>}
               {tower.operators.some(o => o.name === 'Orange' || o.name === 'T-Mobile') && <span title={say('Sieć współdzielona Orange i T-Mobile', 'Network shared by Orange and T-Mobile')}>NetWorkS!</span>}

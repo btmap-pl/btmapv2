@@ -258,3 +258,10 @@ export function tmsg(msg: string): string {
   if (m) return uk ? `Неправильний ${m[1]} ${m[2]} для діапазону ${m[3]} в оператора ${m[4]} (дозволено: ${m[5]}).` : `Invalid ${m[1]} ${m[2]} for band ${m[3]} on ${m[4]} (allowed: ${m[5]}).`;
   return msg;
 }
+
+/** A value stored in Polish (structure type, owner group…) in the given language, outside the form. */
+export function storedValue(pl: string, lang: Lang): string {
+  if (lang === 'pl') return pl;
+  const entry = FORM[pl];
+  return entry ? (lang === 'uk' ? entry[1] : entry[0]) : pl;
+}

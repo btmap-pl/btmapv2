@@ -304,6 +304,14 @@ export function createApp(
     if(!db.prepare("SELECT id FROM towers WHERE id=?  AND status='APPROVED'").get(String(req.params.id))) return res.status(404).json({error:'Nie znaleziono stacji w bazie.'});
     next();
   });
+  // The other BTMap stations on the same mast (one site), for the "same location" chips.
+  app.get('/api/towers/:id/site',(req,res)=>{
+    const row=db.prepare("SELECT siteId FROM towers WHERE id=? AND status='APPROVED'").get(String(req.params.id)) as {siteId:string|null}|undefined;
+    if(!row)return res.status(404).json({error:'Nie znaleziono stacji.'});
+    if(!row.siteId)return res.json({items:[]});
+    const rows=db.prepare("SELECT * FROM towers WHERE siteId=? AND id<>? AND source='BTMAP' AND status='APPROVED' ORDER BY id LIMIT 20").all(row.siteId,String(req.params.id));
+    res.json({items:rows.map(r=>normalizeTower(r,getNewEntryWindow(db)))});
+  });
   app.get('/api/towers/:id',(req,res)=>{const row=db.prepare("SELECT * FROM towers WHERE id=? AND status='APPROVED' ").get(String(req.params.id)); if(!row)return res.status(404).json({error:'Nie znaleziono stacji.'});res.json(withNodeLinks(db,withAzimuths(db,withPemCounts(db,[normalizeTower(row,getNewEntryWindow(db))])))[0]);});
   app.get('/api/towers/:id/node-links',(req,res)=>{const row=db.prepare("SELECT id,stationId,operators FROM towers WHERE id=? AND status='APPROVED'").get(String(req.params.id)); if(!row)return res.status(404).json({error:'Nie znaleziono stacji.'}); res.json((withNodeLinks(db,[row])[0] as {nodeLinks?:unknown[]}).nodeLinks??[]);});
   app.get('/api/towers/:id/pem-reports',async(req,res)=>{
@@ -569,6 +577,8 @@ export function createApp(
   type StationData = {
     operator: string; stationId: string; address: string; province: string; lat: number; lng: number;
     mastType: string; owner: string; height: number | null; notes: string; cells: unknown; sourceTowerId: string | null;
+    /** The BTMap station whose mast the submitter picked: both then belong to one site. */
+    mastTowerId?: string | null;
   };
   // Publishes a reviewed station as a BTMap record. The UKE permit row it was based on is never modified.
   const publishStation = (clean: StationData, userNick: string, titles: { updated: string; created: string }) => {
@@ -613,12 +623,20 @@ export function createApp(
         bandwidth: cellNumber(c.bandwidth),
       })), previousCells, new Date().toISOString())
     }];
+    // One site (mast) is shared only when the submitter picked another BTMap station's mast:
+    // the new station joins that station's site, which is opened on it if it had none.
+    const mast = clean.mastTowerId && clean.mastTowerId !== newId
+      ? db.prepare("SELECT id, siteId FROM towers WHERE id=? AND source='BTMAP' AND status='APPROVED'").get(clean.mastTowerId) as { id: string; siteId: string | null } | undefined
+      : undefined;
+    const siteId = mast ? (mast.siteId || mast.id) : null;
+    if (mast && !mast.siteId) db.prepare('UPDATE towers SET siteId=? WHERE id=?').run(siteId, mast.id);
     db.prepare(`
       INSERT INTO towers (
         id, stationId, address, province, lat, lng, operators,
-        mastType, owner, height, notes, source, addedBy, status, createdAt, country
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'BTMAP', ?, 'APPROVED', ?, ?)
+        mastType, owner, height, notes, source, addedBy, status, createdAt, country, siteId
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'BTMAP', ?, 'APPROVED', ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
+        siteId = COALESCE(excluded.siteId, towers.siteId),
         stationId = excluded.stationId,
         address = excluded.address,
         province = excluded.province,
@@ -645,7 +663,8 @@ export function createApp(
       clean.notes || null,
       userNick,
       new Date().toISOString(),
-      countryAt(clean.lat, clean.lng)?.code ?? 'PL'
+      countryAt(clean.lat, clean.lng)?.code ?? 'PL',
+      siteId
     );
     recordTowerChange(db, {
       towerId: newId,
@@ -726,6 +745,7 @@ export function createApp(
         technologies:Array.isArray(data.technologies)?data.technologies:[],
         cells:data.cells,
         sourceTowerId:text(data.sourceTowerId,200)||null,
+        mastTowerId:text(data.mastTowerId,200)||null,
         photos:[] as Array<{ url: string; caption: string | null }>,
       };
       const stored=await storeSubmissionPhotos(data.photos);
@@ -813,6 +833,7 @@ export function createApp(
             notes:text(stData.notes,2000),
             cells:stData.cells,
             sourceTowerId:text(stData.sourceTowerId,200)||null,
+            mastTowerId:text(stData.mastTowerId,200)||null,
           }, String(item.userNick || 'Moderator'), {
             updated: 'Zatwierdzenie aktualizacji stacji przez moderatora',
             created: 'Zatwierdzenie nowej stacji przez moderatora',

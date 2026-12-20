@@ -1460,6 +1460,8 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
             notes: c.notes?.trim() || undefined,
           })),
           sourceTowerId: activeSourceTower?.id || null,
+          // Same mast as this BTMap station: the two are shown as one site.
+          mastTowerId: mastTower?.source === 'BTMAP' ? mastTower.id : null,
         },
       });
       setIsDone(true);

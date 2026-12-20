@@ -124,6 +124,23 @@ export function openDatabase(
   const towerColumns = db.prepare('PRAGMA table_info(towers)').all() as Array<{ name: string }>;
   if (!towerColumns.some(c => c.name === 'country')) db.exec("ALTER TABLE towers ADD COLUMN country TEXT NOT NULL DEFAULT 'PL'");
   db.exec('CREATE INDEX IF NOT EXISTS towers_country ON towers(country)');
+  // Site: stations of different operators on one mast. Set when a submitter puts a new station on a mast
+  // already in BTMap. When the column is first added, BTMap stations at exactly the same point (a mast
+  // picked in the form copies its coordinates) are joined; nothing else is changed.
+  if (!towerColumns.some(c => c.name === 'siteId')) {
+    db.exec('ALTER TABLE towers ADD COLUMN siteId TEXT');
+    const rows = db.prepare("SELECT id, lat, lng FROM towers WHERE source = 'BTMAP' AND status = 'APPROVED'").all() as Array<{ id: string; lat: number; lng: number }>;
+    const groups = new Map<string, string[]>();
+    for (const r of rows) {
+      const key = `${Number(r.lat).toFixed(6)},${Number(r.lng).toFixed(6)}`;
+      groups.set(key, [...(groups.get(key) ?? []), r.id]);
+    }
+    const setSite = db.prepare('UPDATE towers SET siteId=? WHERE id=?');
+    db.exec('BEGIN');
+    for (const ids of groups.values()) if (ids.length > 1) { const site = [...ids].sort()[0]; for (const id of ids) setSite.run(site, id); }
+    db.exec('COMMIT');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS towers_site ON towers(siteId)');
   // Station photos: the month a photo was taken (YYYY-MM, as the author remembers it) and the one shown first.
   const photoColumns = db.prepare('PRAGMA table_info(photos)').all() as Array<{ name: string }>;
   if (!photoColumns.some(c => c.name === 'takenAt')) db.exec('ALTER TABLE photos ADD COLUMN takenAt TEXT');
