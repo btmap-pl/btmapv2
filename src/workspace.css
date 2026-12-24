@@ -7,7 +7,8 @@
 .sidebar-wordmark { font-size:27px; line-height:1; font-weight:800; letter-spacing:-.04em; }
 .sidebar-wordmark>span { color:var(--muted); }
 .sidebar-version { color:var(--faint); font-size:10px; margin:5px 0 0 auto; }
-.side-nav { display:flex; flex-direction:column; gap:6px; }
+.side-nav { display:flex; flex-direction:column; gap:6px; min-height:0; overflow:hidden auto; scrollbar-width:thin; }
+.side-nav > * { flex-shrink:0; }
 .side-nav>button,.side-nav-group>button { width:100%; display:flex; align-items:center; gap:12px; min-height:45px; padding:0 13px; border-radius:10px; color:var(--muted); font-size:13px; font-weight:600; text-align:left; }
 .side-nav>button>svg,.side-nav-group>button>svg { flex-shrink:0; }
 .side-nav>button.active,.side-nav-group>button.active { background:var(--accent-soft); color:var(--text); }
@@ -26,7 +27,7 @@
 .side-subnav-item.active::before { content:''; position:absolute; left:-11px; top:3px; bottom:3px; width:2px; border-radius:2px; background:#38bdf8; }
 [data-theme='light'] .side-subnav-item.active::before { background:#0284c7; }
 .nav-active-dot { height:5px; width:5px; margin-left:auto; border-radius:50%; background:var(--accent-text); }
-.sidebar-bottom { margin-top:auto; }
+.sidebar-bottom { flex-shrink:0; margin-top:auto; padding-top:8px; }
 .sidebar-about { display:flex; gap:12px; align-items:center; min-height:42px; padding:0 13px; border-radius:10px; width:100%; color:var(--muted); font-size:12px; }
 .sidebar-account { border-top:1px solid var(--line); margin-top:14px; padding-top:14px; }
 .sidebar-account>button { display:flex; align-items:center; text-align:left; gap:10px; width:100%; border-radius:10px; padding:8px 5px; }
@@ -279,9 +280,9 @@
 .sidebar-lang-toggle {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 40px;
-  padding: 0 10px;
+  padding: 0 6px 0 10px;
   border-radius: 10px;
   width: 100%;
   color: var(--muted);
@@ -320,7 +321,7 @@
   font-size: 10px;
   font-weight: 750;
   letter-spacing: 0.02em;
-  padding: 3px 8px;
+  padding: 3px 6px;
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -345,6 +346,11 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
+/* Three languages fill the narrow sidebar of small laptops and tablets. */
+@media (max-width: 1150px) and (min-width: 761px) {
+  .sidebar-lang-text { display: none; }
+  .lang-toggle-pills { flex: 1; justify-content: space-between; }
+}
 .nav-compact .sidebar-lang-toggle {
   display: none !important;
 }

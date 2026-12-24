@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {Map as MapIcon,Database,ChartNoAxesCombined,FolderDown,Sun,Moon,Plus,Minus,LocateFixed,Maximize,Radio,RadioTower,ArrowUpRight,SlidersHorizontal,PanelLeftClose,PanelLeftOpen,X,Info,ChevronRight,UserRound,List,Menu,RotateCcw,DatabaseZap,History,Crosshair,Radar,Compass,Languages,Settings as SettingsIcon,Signal,Sparkles} from 'lucide-react';
+import {Map as MapIcon,Database,ChartNoAxesCombined,FolderDown,Sun,Moon,Plus,Minus,LocateFixed,Maximize,Radio,RadioTower,ArrowUpRight,SlidersHorizontal,PanelLeftClose,PanelLeftOpen,X,Info,ChevronRight,UserRound,List,Menu,RotateCcw,DatabaseZap,History,Route as RouteIcon,Crosshair,Radar,Compass,Languages,Settings as SettingsIcon,Signal,Sparkles} from 'lucide-react';
 import type L from 'leaflet';
 import MapView, { type HighlightedSector } from './components/MapView';
 import BasemapPicker from './components/BasemapPicker';
@@ -12,6 +12,7 @@ import DetailsPanel from './components/DetailsPanel';
 import ChangelogView from './components/ChangelogView';
 import KmzView from './components/KmzView';
 import {AuthDialog,ProfileDialog,SubmitDialog} from './components/Forms';
+import {LogsView} from './components/LogsView';
 import {DatabaseView,GuidesView,StatsView,readStatsCountry,statsSectionsFor,type StatsSection} from './components/Views';
 import type {FlagCountry} from './components/CountryFlag';
 import {AdminView} from './components/AdminPanel';
@@ -33,7 +34,10 @@ import {AppSettings, DEFAULT_SETTINGS, formatCoordinates, readSettings, saveSett
 import {COUNTRIES,countryAt} from '../shared/countries';
 
 const readView=():View=>{
-  if(window.location.pathname.replace(/\/+$/,'')==='/btmap/changelog')return 'changelog';
+  const path=window.location.pathname.replace(/\/+$/,'');
+  if(path==='/btmap/changelog')return 'changelog';
+  // The app links here from its settings.
+  if(path==='/btmap/logs')return 'logs';
   const saved=window.history.state?.btmapView;
   return ['map','database','stats','kmz','guides','admin'].includes(saved)?saved:'map';
 };
@@ -53,6 +57,7 @@ export default function App(){
     {id:'coverage' as const,label:t.coverageMap,icon:Signal},
     {id:'database' as const,label:t.database,icon:Database},
     {id:'stats' as const,label:t.stats,icon:ChartNoAxesCombined},
+    {id:'logs' as const,label:t.logs,icon:RouteIcon},
     {id:'kmz' as const,label:t.kmz,icon:FolderDown},
   ],[t]);
   const viewNames:Record<View,string>=useMemo(()=>({
@@ -61,6 +66,7 @@ export default function App(){
     database:t.databaseViewTitle,
     stats:t.statsViewTitle,
     kmz:t.kmzViewTitle,
+    logs:t.logs,
     guides:t.guides,
     admin:t.admin,
     changelog:t.changelog,
@@ -79,6 +85,7 @@ export default function App(){
     {id:'radiolines' as const,label:say('Radiolinie UKE', 'UKE Microwave Links')},
     {id:'btmap' as const,label:statsCountry==='PL'?(say('Wewnętrzna baza', 'Internal Database')):(say('Stacje społeczności', 'Community stations'))},
     {id:'coverage' as const,label:say('Zasięg (pomiary)', 'Coverage (measured)')},
+    {id:'contributors' as const,label:say('Najaktywniejsi', 'Top contributors', 'Найактивніші')},
     {id:'growth' as const,label:say('Nowe stacje i pasma', 'New Sites & Bands')},
     {id:'quality' as const,label:say('Jakość danych', 'Data Quality')},
   ].filter(item=>statsSectionsFor(statsCountry).includes(item.id)),[lang,statsCountry]);
@@ -163,7 +170,7 @@ export default function App(){
       Math.sin(terrainTower.lat * (Math.PI / 180)) * Math.cos(terrainTarget[0] * (Math.PI / 180)) * Math.cos(dLng);
     return Math.round((Math.atan2(y, x) * (180 / Math.PI) + 360) % 360);
   }, [terrainTower, terrainTarget]);
-  const {user,authenticate,logout}=useAuth();
+  const {user,setUser,authenticate,logout}=useAuth();
   const {result,loading,error}=useTowers(filters,bounds,query,view==='database'?'database':'map',page,refresh);
   const pem=usePemPlans(showPem&&view==='map',bounds,filters.operators,refresh);
   const pemCount=pem.data?.items.length??0;
@@ -275,7 +282,7 @@ export default function App(){
   },[country]);
   const changeView=(next:View)=>{
     if(next!=='map'){setSelected(null);setMap(null);}
-    if(next!==view){const url=new URL(window.location.href);url.pathname=next==='changelog'?'/btmap/changelog':'/btmap';url.hash='';if(next!=='map')url.searchParams.delete('station');window.history.pushState({...window.history.state,btmapView:next},'',url);}
+    if(next!==view){const url=new URL(window.location.href);url.pathname=next==='changelog'?'/btmap/changelog':next==='logs'?'/btmap/logs':'/btmap';url.hash='';if(next!=='map')url.searchParams.delete('station');window.history.pushState({...window.history.state,btmapView:next},'',url);}
     setView(next);setPanel(null);setMobileNav(false);
   };
   const openOnMap=(tower:Tower)=>{pendingPlace.current=[tower.lat,tower.lng];changeView('map');selectTower(tower);};
@@ -598,7 +605,7 @@ export default function App(){
               }
             }
           }}/>}
-        </div>:<div className="page-workspace">{view==='database'?<><div className="database-filter-action"><button className="secondary-button" aria-expanded={panel==='filters'} onClick={()=>togglePanel('filters')}><SlidersHorizontal size={16}/>{t.filters}{filterTotal?` (${filterTotal})`:''}</button></div><DatabaseView result={result} loading={loading} error={error} query={query} onQuery={q=>{setQuery(q);setPage(0);}} page={page} onPage={setPage} onSelect={openOnMap} onRetry={()=>setRefresh(r=>r+1)} onOpenCreateStation={()=>openCreateStation(null)} source={filters.source}/>{panel==='filters'&&filterPanel}</>:view==='changelog'?<ChangelogView/>:view==='stats'?<StatsView health={health} error={healthError} onRetry={loadHealth} section={statsSection} onSectionChange={setStatsSection} country={statsCountry} onCountryChange={setStatsCountry}/>:view==='kmz'?<KmzView/>:view==='guides'?<GuidesView/>:user?.role==='ADMIN'?<AdminView user={user} onUpdate={()=>setRefresh(r=>r+1)}/>:<div className="empty-state"><h2>{t.adminRequired}</h2><button className="primary-button" onClick={()=>changeView('map')}>{t.backToMap}</button></div>}</div>}
+        </div>:<div className="page-workspace">{view==='database'?<><div className="database-filter-action"><button className="secondary-button" aria-expanded={panel==='filters'} onClick={()=>togglePanel('filters')}><SlidersHorizontal size={16}/>{t.filters}{filterTotal?` (${filterTotal})`:''}</button></div><DatabaseView result={result} loading={loading} error={error} query={query} onQuery={q=>{setQuery(q);setPage(0);}} page={page} onPage={setPage} onSelect={openOnMap} onRetry={()=>setRefresh(r=>r+1)} onOpenCreateStation={()=>openCreateStation(null)} source={filters.source}/>{panel==='filters'&&filterPanel}</>:view==='changelog'?<ChangelogView/>:view==='stats'?<StatsView health={health} error={healthError} onRetry={loadHealth} section={statsSection} onSectionChange={setStatsSection} country={statsCountry} onCountryChange={setStatsCountry} user={user} onUserChange={setUser} onSignIn={()=>setDialog('auth')}/>:view==='logs'?<LogsView user={user} theme={theme} onSignIn={()=>setDialog('auth')}/>:view==='kmz'?<KmzView/>:view==='guides'?<GuidesView/>:user?.role==='ADMIN'?<AdminView user={user} onUpdate={()=>setRefresh(r=>r+1)}/>:<div className="empty-state"><h2>{t.adminRequired}</h2><button className="primary-button" onClick={()=>changeView('map')}>{t.backToMap}</button></div>}</div>}
       </main>
     </section>
     {notice&&<div className="toast" role="status"><Info size={19}/><span>{notice}</span><button className="icon-button" aria-label={t.close} onClick={()=>setNotice('')}><X size={17}/></button></div>}

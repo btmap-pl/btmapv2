@@ -19,7 +19,8 @@ import {
   Zap,
   X,
 } from 'lucide-react';
-import type { Health } from '../types';
+import type { Health, User } from '../types';
+import { ContributorsView } from './ContributorsView';
 import { api, formatNumber } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { CountrySwitch, type FlagCountry } from './CountryFlag';
@@ -35,10 +36,10 @@ function saveStatsCountry(c: FlagCountry) {
 
 /** Sections that exist for a country: Romania and Ukraine have no UKE registry, radio links or growth data. */
 export function statsSectionsFor(country: FlagCountry): StatsSection[] {
-  return country === 'PL' ? ['uke', 'radiolines', 'btmap', 'coverage', 'growth', 'quality'] : ['btmap', 'coverage'];
+  return country === 'PL' ? ['uke', 'radiolines', 'btmap', 'coverage', 'contributors', 'growth', 'quality'] : ['btmap', 'coverage', 'contributors'];
 }
 
-export type StatsSection = 'uke' | 'radiolines' | 'btmap' | 'romania' | 'ukraine' | 'coverage' | 'growth' | 'quality';
+export type StatsSection = 'uke' | 'radiolines' | 'btmap' | 'romania' | 'ukraine' | 'coverage' | 'contributors' | 'growth' | 'quality';
 
 interface StatsGrowthOperatorBar {
   operator: string;
@@ -313,6 +314,9 @@ export function StatsView({
   onSectionChange,
   country: externalCountry,
   onCountryChange,
+  user = null,
+  onUserChange = () => {},
+  onSignIn = () => {},
 }: {
   health: Health | null;
   error: string;
@@ -321,6 +325,9 @@ export function StatsView({
   onSectionChange?: (s: StatsSection) => void;
   country?: FlagCountry;
   onCountryChange?: (c: FlagCountry) => void;
+  user?: User | null;
+  onUserChange?: (u: User) => void;
+  onSignIn?: () => void;
 }) {
   const { lang } = useI18n();
   const isPl = lang === 'pl';
@@ -340,7 +347,7 @@ export function StatsView({
     saveStatsCountry(next);
     onCountryChange?.(next);
   };
-  const activeSection: StatsSection = requested === 'coverage' ? 'coverage'
+  const activeSection: StatsSection = requested === 'coverage' || requested === 'contributors' ? requested
     : country === 'RO' ? 'romania'
     : country === 'UA' ? 'ukraine'
     : requested === 'romania' || requested === 'ukraine' ? 'uke'
@@ -410,6 +417,8 @@ export function StatsView({
   }, [isPl]);
 
   useEffect(() => {
+    // The ranking has its own endpoint.
+    if (activeSection === 'contributors') return;
     fetchStats(apiKey);
     if (apiKey === 'RO' || apiKey === 'UA') return;
     const otherSource: 'UKE' | 'BTMAP' = apiSource === 'UKE' ? 'BTMAP' : 'UKE';
@@ -420,7 +429,7 @@ export function StatsView({
         })
         .catch(() => {});
     }
-  }, [apiKey, apiSource, fetchStats]);
+  }, [activeSection, apiKey, apiSource, fetchStats]);
 
   const othersLabel = isPl ? 'Pozostali' : 'Others';
 
@@ -477,6 +486,8 @@ export function StatsView({
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  if (activeSection === 'contributors') return <ContributorsView user={user} onUserChange={onUserChange} onSignIn={onSignIn} />;
 
   if (error || healthError) {
     return (
@@ -844,7 +855,7 @@ export function StatsView({
     </div>
   );
 
-  const titles: Record<Exclude<StatsSection, 'growth'>, { pl: string; en: string }> = {
+  const titles: Record<Exclude<StatsSection, 'growth' | 'contributors'>, { pl: string; en: string }> = {
     uke: { pl: 'Rejestr UKE', en: 'UKE registry' },
     radiolines: { pl: 'Radiolinie UKE', en: 'UKE radio links' },
     btmap: { pl: 'Baza BTMap', en: 'BTMap database' },
@@ -853,7 +864,7 @@ export function StatsView({
     coverage: { pl: 'Zasięg z pomiarów', en: 'Measured coverage' },
     quality: { pl: 'Jakość danych', en: 'Data quality' },
   };
-  const section = activeSection as Exclude<StatsSection, 'growth'>;
+  const section = activeSection as Exclude<StatsSection, 'growth' | 'contributors'>;
   const dq = stats?.dataQuality;
   const metaLine =
     section === 'uke'

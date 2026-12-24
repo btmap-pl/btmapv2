@@ -1,5 +1,5 @@
 export type Theme = 'light' | 'dark';
-export type View = 'map' | 'database' | 'stats' | 'kmz' | 'guides' | 'admin' | 'changelog' | 'coverage';
+export type View = 'map' | 'database' | 'stats' | 'kmz' | 'guides' | 'admin' | 'changelog' | 'coverage' | 'logs';
 export interface Band { tech:string; band:string; duplex?:'FDD'|'TDD'|string; status?:string; permit?:string; entryDate?:string; sectors?:number; azimuth?:number; azimuths?:number[]; mode?:'NSA'|'SA'; pci?:number; earfcn?:number; nodeId?:number|null; cellId?:number|null; tac?:number|null; lac?:number|null; addedAt?:string; modifiedAt?:string; isIot?:boolean; cellType?:string; isNew?:boolean; }
 export interface Operator { name:string; color?:string; bands:Band[]; stationIds?:string[]; ukePermitId?:string; azimuths?:number[]; }
 export interface PemReportSummary { count:number; partial:boolean; checkedAt:string; }
@@ -11,7 +11,7 @@ export interface NodeLinkSuggestion { towerId:string; operator?:string; tech:'5G
 export interface Filters { operators:string[]; techs:string[]; bands:string[]; province:string; source?:'ALL'|'BTMAP'|'UKE'; modes5g?:('NSA'|'SA')[]; onlyNew?:boolean; }
 export interface TowerResult { items:Tower[]; total:number; limit:number; hasMore:boolean; }
 export interface Bounds { minLat:number; maxLat:number; minLng:number; maxLng:number; zoom:number; }
-export interface User { id:string; email:string; nick:string; role:string; points:number; level:number; }
+export interface User { id:string; email:string; nick:string; role:string; points:number; level:number; inRanking?:boolean; }
 export interface Comment { id:string; towerId:string; userNick:string; text:string; photoUrl?:string; createdAt:string; status?:string; note?:string; }
 export interface Photo { id:string; towerId:string; userNick:string; url:string; caption?:string|null; createdAt:string; takenAt?:string|null; isMain?:boolean; status?:string; note?:string; }
 export interface Count { name:string; count:number; }

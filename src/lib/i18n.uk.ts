@@ -11,6 +11,7 @@ export const uk = {
   stats: 'Статистика',
   statsViewTitle: 'Статистика та аналітика',
   kmz: 'Файли KMZ',
+  logs: 'Аналізатор журналів',
   kmzViewTitle: 'Файли KMZ (Google Earth)',
   changelog: 'Зміни',
   guides: 'Про базу',

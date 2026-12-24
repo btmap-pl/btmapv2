@@ -16,7 +16,7 @@ import type {createSi2pemSync} from './si2pemSync.ts';
 import type {Tower} from '../src/types.ts';
 import {validateStationSubmission} from '../shared/cellValidation.ts';
 import { MAP_RADIOLINE_LIMIT } from '../shared/mapLimits.ts';
-import { MAX_JSON_BODY_BYTES, MAX_PHOTO_BODY_BYTES, MAX_PHOTO_BYTES } from '../shared/uploadLimits.ts';
+import { MAX_JSON_BODY_BYTES, MAX_PHOTO_BODY_BYTES, MAX_PHOTO_BYTES, MAX_TRACK_BODY_BYTES } from '../shared/uploadLimits.ts';
 import {calculateTerrainProfile, TerrainDataUnavailableError} from './terrainProfile.ts';
 import {evaluateAreaCoverage} from './areaEvaluation.ts';
 import {getTelecomStats, invalidateStatsCache, warmStatsCache} from './stats.ts';
@@ -25,13 +25,14 @@ import {getKmzCatalog, generateKmzArchive} from './kmzExport.ts';
 import {addCoverage,coverageMeta,coverageVersion,coverageTile,createTileCache,ensureCoverageSchema,coverageStats} from './coverage.ts';
 import {cleanNodeLinkRequest, resolveNodeLink, saveNodeLink, withNodeLinks, getNearestTowers} from './nodeLinks.ts';
 import { countryAt } from '../shared/countries.ts';
+import { addTracks, contributors, countCoverage, deleteAllTracks, deleteTrack, ensureTrackSchema, getTrack, listTracks } from './tracks.ts';
 import { diffCells, stampCells } from '../shared/cellStamps.ts';
 import { ensureGoogleSchema, googleAccount, googleKeys as defaultGoogleKeys, verifyGoogleIdToken, type GoogleKeyProvider } from './googleAuth.ts';
 import { contentModeration, ensureContentSchema, isContentType } from './content.ts';
 import { registerAdminRoutes, type SyncJobs } from './admin.ts';
 
 type User = { id: string; email: string; nick: string; role: string; points: number; level: number };
-const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level });
+const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level, inRanking:Boolean(user.inRanking) });
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 const text = (value: unknown, max = 500) => typeof value === 'string' ? value.trim().slice(0,max) : '';
 /** The released version, read from package.json so it is stated in one place. */
@@ -74,7 +75,8 @@ export function createApp(
   // Only the photo comment endpoint accepts large bodies; everything else stays small.
   const jsonBody = express.json({ limit: MAX_JSON_BODY_BYTES });
   const photoBody = express.json({ limit: MAX_PHOTO_BODY_BYTES });
-  app.use((req, res, next) => (/^\/api\/towers\/[^/]+\/(comments|photos)\/?$/.test(req.path) || req.path === '/api/submit' ? photoBody : jsonBody)(req, res, next));
+  const trackBody = express.json({ limit: MAX_TRACK_BODY_BYTES });
+  app.use((req, res, next) => (/^\/api\/towers\/[^/]+\/(comments|photos)\/?$/.test(req.path) || req.path === '/api/submit' ? photoBody : /^\/api\/tracks\/?$/.test(req.path) ? trackBody : jsonBody)(req, res, next));
   app.use((req,res,next) => {
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cache-Control','no-store');
@@ -165,7 +167,30 @@ export function createApp(
     console.warn(`[client-error] ${cut(req.body?.message,300)} @ ${cut(req.body?.url,200)} :: ${cut(req.body?.stack,1500)} :: ${cut(req.body?.component,800)} :: ${cut(req.headers['user-agent'],160)}`);
     res.status(204).end();
   });
-  app.post('/api/coverage',coverageLimit,(req,res)=>{try{res.json({accepted:addCoverage(db,req.body)});}catch(e){res.status(400).json({error:(e as Error).message});}});
+  // The app's own uploads keep its session alive: otherwise they would quietly stop a week after signing in.
+  const keepSession=(req:Request)=>db.prepare('UPDATE sessions SET expiresAt=? WHERE token=? AND expiresAt<?').run(Date.now()+7*86400000,digest(sessionToken(req)),Date.now()+6*86400000);
+  app.post('/api/coverage',coverageLimit,(req,res)=>{try{
+    const accepted=addCoverage(db,req.body);
+    // Anonymous unless the user asked to be in the ranking; then only the number is added to their account.
+    const user=currentUser(req);
+    if(user?.inRanking){countCoverage(db,String(user.id),accepted);keepSession(req);}
+    res.json({accepted});
+  }catch(e){res.status(400).json({error:(e as Error).message});}});
+  // Routes sent from the app, visible to their owner only.
+  ensureTrackSchema(db);
+  const trackLimit=limiter(240,3600000,byAccount);
+  app.post('/api/tracks',requireUser,trackLimit,(req,res)=>{try{const result=addTracks(db,String(res.locals.user.id),req.body);keepSession(req);res.status(201).json(result);}catch(e){res.status(400).json({error:(e as Error).message});}});
+  app.get('/api/tracks',requireUser,(_req,res)=>{res.json({items:listTracks(db,String(res.locals.user.id))});});
+  app.delete('/api/tracks',requireUser,(_req,res)=>{res.json({removed:deleteAllTracks(db,String(res.locals.user.id))});});
+  app.get('/api/tracks/:id',requireUser,(req,res)=>{const track=getTrack(db,String(res.locals.user.id),String(req.params.id));if(!track)return res.status(404).json({error:'Nie znaleziono trasy.'});res.json(track);});
+  app.delete('/api/tracks/:id',requireUser,(req,res)=>{if(!deleteTrack(db,String(res.locals.user.id),String(req.params.id)))return res.status(404).json({error:'Nie znaleziono trasy.'});res.json({ok:true});});
+  // Ranking of contributors: who is listed decides for themselves.
+  app.get('/api/contributors',(req,res)=>{try{res.json(contributors(db,req.query.period==='all'?'all':'month'));}catch(e){serverError(res,e,'Błąd rankingu.');}});
+  app.post('/api/my/ranking',requireUser,(req,res)=>{
+    if(typeof req.body?.enabled!=='boolean')return res.status(400).json({error:'Podaj, czy pokazywać Cię w rankingu.'});
+    db.prepare('UPDATE users SET inRanking=? WHERE id=?').run(req.body.enabled?1:0,String(res.locals.user.id));
+    res.json(publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(String(res.locals.user.id))!));
+  });
   app.get('/api/coverage/stats',(req,res)=>{try{res.json(coverageStats(db,typeof req.query.country==='string'?req.query.country:'PL'));}catch(e){serverError(res,e,'Błąd statystyk zasięgu.');}});
   app.get('/api/coverage/meta',(_req,res)=>{try{res.json(coverageMeta(db));}catch(e){serverError(res,e,'Błąd mapy zasięgu.');}});
   app.get('/api/coverage/tiles/:z/:x/:y.png',(req,res)=>{
