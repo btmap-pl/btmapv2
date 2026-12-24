@@ -157,7 +157,7 @@ export function parseCellSearch(input: string | null | undefined): ParsedCellId 
 
   // 0. Context: PLMN prefix ("260 06", "26006-"), ARFCN and tech words decide the operator and LTE vs 5G.
   // The prefix is only taken when an identifier of 4+ digits follows, so "26006" or "26006:35" stay node IDs.
-  const plmnMatch = raw.match(/^(?:plmn\s*[:=]?\s*)?(260|226)[\s-]?(\d\d)[\s\/:,;-]+(?=\D*\d{4})/i);
+  const plmnMatch = raw.match(/^(?:plmn\s*[:=]?\s*)?(260|226|255)[\s-]?(\d\d)[\s\/:,;-]+(?=\D*\d{4})/i);
   const mnc = plmnMatch ? plmnMatch[2] : undefined;
   const mncOperators = plmnMatch?.[1] === '226' ? ROMANIAN_MNC_OPERATORS : plmnMatch?.[1] === '255' ? UKRAINIAN_MNC_OPERATORS : POLISH_MNC_OPERATORS;
   const body = plmnMatch ? raw.slice(plmnMatch[0].length) : raw;

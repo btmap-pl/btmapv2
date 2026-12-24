@@ -1,10 +1,18 @@
-import { countryByMcc, operatorByMnc } from '../../shared/countries';
+import { COUNTRIES, countryByMcc, operatorByMnc } from '../../shared/countries';
 
-/** A point of a route, as stored by the server (server/tracks.ts). */
-export type TrackPoint = [
-  time: number, lat: number, lng: number, rat: string | null, dbm: number | null, band: string | null,
-  cell: string | null, rsrq: number | null, snr: number | null, plmn: string | null,
-];
+type SimReading = [rat: string | null, dbm: number | null, band: string | null, cell: string | null, rsrq: number | null, snr: number | null, plmn: string | null];
+/** A point of a route, as stored by the server (server/tracks.ts); the last item holds the phone's other SIMs. */
+export type TrackPoint = [time: number, lat: number, lng: number, ...reading: SimReading, others?: SimReading[]];
+
+/** A cell's station: from the UKE registry in Poland, from BTMap elsewhere (server/trackStations.ts). */
+export interface CellStation { kind: 'exact' | 'likely' | 'guess'; id: string; stationId: string | null; address: string; lat: number; lng: number; source: 'UKE' | 'BTMAP' }
+export interface TrackStations { country: string | null; operators: string[]; operator: string | null; networkUnknown: boolean; stations: Record<string, CellStation> }
+
+/** The route as the SIM of [plmn] saw it. */
+export function trackOfNetwork(track: TrackPoint[], plmn: string | null): TrackPoint[] {
+  if (!plmn || track.every(p => p[9] === plmn)) return track;
+  return track.map(p => p[9] === plmn ? p : [p[0], p[1], p[2], ...(p[10]?.find(o => o[6] === plmn) ?? [null, null, null, null, null, null, plmn] as SimReading)] as TrackPoint);
+}
 export interface TrackSummary { id: string; startedAt: number; endedAt: number; points: number; meters: number; avgDbm: number | null; cells: number; rats: string[]; plmns: string[] }
 export interface TrackDetails extends TrackSummary { track: TrackPoint[] }
 
@@ -76,11 +84,16 @@ export function analyse(track: TrackPoint[]) {
 }
 
 /** The route as CSV (UTF-8 with BOM, semicolons), one row per point. */
-export function trackCsv(track: TrackPoint[]): string {
-  const head = ['time', 'lat', 'lng', 'tech', 'signal_dbm', 'rsrq_db', 'snr_db', 'band_mhz', 'operator', 'cell_id', 'pci', 'channel'];
+export function trackCsv(track: TrackPoint[], stations: Record<string, CellStation> = {}, operator: string | null = null): string {
+  const head = ['time', 'lat', 'lng', 'tech', 'signal_dbm', 'rsrq_db', 'snr_db', 'band_mhz', 'operator', 'cell_id', 'pci', 'channel', 'station', 'station_address', 'station_match'];
+  const text = (v: string) => `"${v.replace(/^[=+@-]/, "'").replaceAll('"', '""')}"`;
   const rows = track.map(p => {
     const [, cid = '', pci = '', channel = ''] = (p[6] ?? '').split(':');
-    return [new Date(p[0]).toISOString(), p[1], p[2], p[3] ? RAT_NAME[p[3]] : '', p[4] ?? '', p[7] ?? '', p[8] ?? '', p[5] ?? '', operatorOf(p[9]) ?? '', cid, pci, channel].join(';');
+    const station = p[6] ? stations[p[6]] : undefined;
+    return [new Date(p[0]).toISOString(), p[1], p[2], p[3] ? RAT_NAME[p[3]] : '', p[4] ?? '', p[7] ?? '', p[8] ?? '', p[5] ?? '', operatorOf(p[9]) ?? operator ?? '', cid, pci, channel, station ? text(station.stationId ?? '') : '', station ? text(station.address) : '', station?.kind ?? ''].join(';');
   });
   return '\ufeff' + [head.join(';'), ...rows].join('\r\n');
 }
+
+/** Map colour of an operator of any covered country. */
+export const operatorColour = (name: string | null) => Object.values(COUNTRIES).flatMap(c => c.operators).find(o => o.name === name)?.color ?? '#7c828c';

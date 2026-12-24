@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { MapContainer, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { ArrowDownToLine, Lock, RefreshCw, Route, Trash2 } from 'lucide-react';
@@ -6,8 +6,8 @@ import type { Theme, User } from '../types';
 import { api, del, formatNumber } from '../lib/api';
 import { say, useI18n } from '../lib/i18n';
 import {
-  analyse, isBreak, operatorOf, QUALITY_COLOR, RAT_NAME, SIGNAL_STEPS, signalQuality, trackCsv,
-  type Quality, type TrackDetails, type TrackPoint, type TrackSummary,
+  analyse, isBreak, metres, operatorColour, operatorOf, QUALITY_COLOR, RAT_NAME, SIGNAL_STEPS, signalQuality, trackCsv, trackOfNetwork,
+  type CellStation, type Quality, type TrackDetails, type TrackPoint, type TrackStations, type TrackSummary,
 } from '../lib/track';
 import BaseLayer from './BaseLayer';
 import '../logs.css';
@@ -17,10 +17,17 @@ const qualityName = (q: Quality) => ({
   good: say('dobry', 'good', 'добрий'), fair: say('średni', 'fair', 'середній'), poor: say('słaby', 'weak', 'слабкий'), none: say('brak danych', 'no data', 'немає даних'),
 })[q];
 const km = (m: number) => `${new Intl.NumberFormat('pl-PL', { maximumFractionDigits: m < 100_000 ? 1 : 0 }).format(m / 1000)} km`;
+const away = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : km(m));
 const duration = (ms: number) => { const min = Math.max(1, Math.round(ms / 60_000)); return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`; };
 
+/** The pin of the main map, so a station does not look like a point of the route; hollow when uncertain. */
+const stationPin = (colour: string, hollow: boolean) => L.divIcon({
+  className: 'lg-pin', iconSize: [15, 21], iconAnchor: [7.5, 21],
+  html: `<svg width="15" height="21" viewBox="0 0 22 31"><path d="M11 1.2C5.6 1.2 1.5 5.3 1.5 10.6c0 6.1 7.1 16.1 8.8 19.1.35.6 1.05.6 1.4 0 1.7-3 8.8-13 8.8-19.1 0-5.3-4.1-9.4-9.5-9.4Z" fill="${hollow ? '#1b1c1f' : colour}" stroke="${hollow ? colour : '#0b0c0e'}" stroke-width="${hollow ? 2.6 : 1.6}"/></svg>`,
+});
+
 /** The route coloured by signal; everything outside the picked cell is dimmed. */
-function RouteLayer({ track, focus, hover, onHover }: { track: TrackPoint[]; focus: string | null; hover: number | null; onHover: (i: number | null) => void }) {
+function RouteLayer({ track, focus, hover, onHover, stations, colour }: { track: TrackPoint[]; focus: string | null; hover: number | null; onHover: (i: number | null) => void; stations: Record<string, CellStation>; colour: string }) {
   const map = useMap();
   const marker = useRef<L.CircleMarker | null>(null);
   useEffect(() => {
@@ -61,6 +68,19 @@ function RouteLayer({ track, focus, hover, onHover }: { track: TrackPoint[]; foc
     }
     return () => { group.remove(); renderer.remove(); };
   }, [map, track, focus]);
+  // Stations of the cells, in the operator's colour; an uncertain one is hollow.
+  useEffect(() => {
+    const group = L.layerGroup().addTo(map);
+    const seen = new Set<string>();
+    for (const [key, s] of Object.entries(stations)) {
+      if ((focus && key !== focus) || seen.has(s.id)) continue;
+      seen.add(s.id);
+      const label = document.createElement('span');
+      label.textContent = [s.stationId, s.address].filter(Boolean).join(' · ');
+      L.marker([s.lat, s.lng], { icon: stationPin(colour, s.kind === 'guess'), keyboard: false }).bindTooltip(label, { direction: 'top', offset: [0, -20] }).addTo(group);
+    }
+    return () => { group.remove(); };
+  }, [map, stations, focus, colour]);
   // The point nearest to the pointer, within reach of a finger.
   useEffect(() => {
     const move = (e: L.LeafletMouseEvent) => {
@@ -83,6 +103,13 @@ function RouteLayer({ track, focus, hover, onHover }: { track: TrackPoint[]; foc
     marker.current.setLatLng([p[1], p[2]]).setStyle({ fillColor: QUALITY_COLOR[signalQuality(p[3], p[4])] });
   }, [map, track, hover]);
   useEffect(() => () => { marker.current?.remove(); marker.current = null; }, [map]);
+  // From the picked point to the station that served it.
+  useEffect(() => {
+    const p = hover === null ? null : track[hover], s = p?.[6] ? stations[p[6]] : undefined;
+    if (!p || !s) return;
+    const line = L.polyline([[p[1], p[2]], [s.lat, s.lng]], { color: colour, weight: 2, opacity: 0.9, dashArray: s.kind === 'exact' ? undefined : '4 6', interactive: false }).addTo(map);
+    return () => { line.remove(); };
+  }, [map, track, hover, stations, colour]);
   return null;
 }
 
@@ -144,9 +171,44 @@ function SignalChart({ track, distance, metric, hover, onHover }: { track: Track
   );
 }
 
-function RouteDetails({ route, theme }: { route: TrackDetails; theme: Theme }) {
+const NO_STATIONS: Record<string, CellStation> = {};
+/** The operator last named by hand, for routes that do not know their network. */
+const rememberedOperator = () => { try { return localStorage.getItem('btmap.logs.operator'); } catch { return null; } };
+
+function StationName({ station }: { station: CellStation }) {
+  return <span className={`lg-station ${station.kind === 'guess' ? 'is-guess' : ''}`}>
+    <a href={`/btmap?station=${encodeURIComponent(station.id)}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} title={say('Pokaż stację na mapie', 'Show the station on the map', 'Показати станцію на мапі')}>{[station.stationId, station.address].filter(Boolean).join(' · ')}</a>
+    {station.kind !== 'exact' && <em>{station.kind === 'likely' ? say('prawdopodobnie', 'probably', 'імовірно') : say('niepewne', 'uncertain', 'непевно')}</em>}
+  </span>;
+}
+
+function RouteDetails({ route, theme, operatorFilter, exporter }: { route: TrackDetails; theme: Theme; operatorFilter: string | null; exporter: MutableRefObject<(() => string) | null> }) {
   const { lang } = useI18n();
-  const { track } = route;
+  // A phone with two SIMs: one network at a time.
+  const [plmn, setPlmn] = useState<string | null>(route.plmns.find(p => operatorOf(p) === operatorFilter) ?? route.plmns[0] ?? null);
+  const track = useMemo(() => trackOfNetwork(route.track, plmn), [route, plmn]);
+  const [matched, setMatched] = useState<TrackStations | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [matching, setMatching] = useState(true);
+  useEffect(() => {
+    const abort = new AbortController();
+    const load = (operator: string | null) => api<TrackStations>(`/tracks/${encodeURIComponent(route.id)}/stations?${new URLSearchParams({ ...(plmn ? { plmn } : {}), ...(operator ? { operator } : {}) })}`, { signal: abort.signal });
+    setMatching(true);
+    load(chosen).then(async r => {
+      const remembered = r.operator ? null : rememberedOperator();
+      setMatched(remembered && r.operators.includes(remembered) ? await load(remembered) : r);
+      setMatching(false);
+    }).catch(e => { if ((e as Error).name !== 'AbortError') { setMatched(null); setMatching(false); } });
+    return () => abort.abort();
+  }, [route.id, plmn, chosen]);
+  const stations = matched?.stations ?? NO_STATIONS;
+  const operator = matched?.operator ?? operatorOf(plmn);
+  useEffect(() => { exporter.current = () => trackCsv(track, stations, operator); return () => { exporter.current = null; }; }, [exporter, track, stations, operator]);
+  const choices: Array<{ key: string; label: string; active: boolean; pick: () => void }> = route.plmns.length > 1
+    ? route.plmns.map(p => ({ key: p, label: operatorOf(p) ?? p, active: p === plmn, pick: () => { setPlmn(p); setFocus(null); setHover(null); } }))
+    : matched?.networkUnknown
+      ? matched.operators.map(o => ({ key: o, label: o, active: o === matched.operator, pick: () => { setChosen(o); try { localStorage.setItem('btmap.logs.operator', o); } catch { /* private mode */ } } }))
+      : [];
   const [hover, setHover] = useState<number | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [metric, setMetric] = useState<Metric>('signal');
@@ -164,14 +226,24 @@ function RouteDetails({ route, theme }: { route: TrackDetails; theme: Theme }) {
   const cellMeters = stats.cells.reduce((s, c) => s + c.meters, 0) || 1;
   const p = hover === null ? null : track[hover];
   const cell = p?.[6] ? stats.cells.find(c => c.key === p[6]) : undefined;
+  const station = p?.[6] ? stations[p[6]] : undefined;
+  const withStation = stats.cells.filter(c => stations[c.key]).length;
   const pct = (v: number) => (v > 0 && v < 0.01 ? '<1%' : `${Math.round(v * 100)}%`);
   const metrics: Array<[Metric, string]> = [['signal', 'RSRP'], ['rsrq', 'RSRQ'], ['snr', 'SNR']];
   return (
     <>
+      {choices.length > 0 && <div className="lg-operators">
+        <div className="gr-segmented" role="group" aria-label={say('Operator', 'Operator', 'Оператор')}>
+          {choices.map(c => <button key={c.key} type="button" className={c.active ? 'is-active' : ''} aria-pressed={c.active} onClick={c.pick}><span><i style={{ background: operatorColour(c.label) }} />{c.label}</span></button>)}
+        </div>
+        {matched?.networkUnknown && <p className="lg-muted">{matched.operator && !chosen && matched.operator !== rememberedOperator()
+          ? say('Ta trasa nie ma zapisanego operatora. Rozpoznaliśmy go po numerach stacji.', 'This route has no operator saved. We recognised it by the station numbers.', 'Цей маршрут не має збереженого оператора. Ми визначили його за номерами станцій.')
+          : say('Ta trasa nie ma zapisanego operatora. Wskaż, z której sieci korzystał telefon.', 'This route has no operator saved. Pick the network the phone was using.', 'Цей маршрут не має збереженого оператора. Укажіть мережу, якою користувався телефон.')}</p>}
+      </div>}
       <div className="lg-map" ref={mapBox}>
         <MapContainer center={[track[0][1], track[0][2]]} zoom={13} zoomControl preferCanvas scrollWheelZoom>
           <BaseLayer basemap="osm" theme={theme} onError={() => {}} />
-          <RouteLayer track={track} focus={focus} hover={hover} onHover={setHover} />
+          <RouteLayer track={track} focus={focus} hover={hover} onHover={setHover} stations={stations} colour={operatorColour(operator)} />
         </MapContainer>
         <ul className="lg-legend">
           {rows.map(q => <li key={q}><i style={{ background: QUALITY_COLOR[q] }} />{qualityName(q)} <strong>{pct(stats.quality[q] / measured)}</strong></li>)}
@@ -200,9 +272,10 @@ function RouteDetails({ route, theme }: { route: TrackDetails; theme: Theme }) {
           {p ? <>
             <strong><i style={{ background: QUALITY_COLOR[signalQuality(p[3], p[4])] }} />{p[4] ?? '—'} dBm</strong>
             {p[7] !== null && <span>RSRQ {p[7]} dB</span>}{p[8] !== null && <span>SNR {p[8]} dB</span>}
-            <span>{[operatorOf(p[9]), p[3] && RAT_NAME[p[3]], p[5]].filter(Boolean).join(' ')}</span>
+            <span>{[operatorOf(p[9]) ?? operator, p[3] && RAT_NAME[p[3]], p[5]].filter(Boolean).join(' ')}</span>
             {cell && <span>{[cell.node, cell.pci && `PCI ${cell.pci}`].filter(Boolean).join(' · ')}</span>}
             <span>{new Date(p[0]).toLocaleTimeString(LOCALE[lang])}</span>
+            {station && <span className="lg-readout-station"><StationName station={station} /> · {away(metres(p[1], p[2], station.lat, station.lng))}</span>}
           </> : <span>{say('Wskaż miejsce na wykresie lub trasie, aby odczytać pomiar.', 'Point at the chart or the route to read a measurement.', 'Наведіть на графік або маршрут, щоб побачити вимірювання.')}</span>}
         </p>
       </section>
@@ -211,14 +284,16 @@ function RouteDetails({ route, theme }: { route: TrackDetails; theme: Theme }) {
         <header>
           <div>
             <h2>{say('Komórki na trasie', 'Cells on the route', 'Соти на маршруті')} <span className="lg-muted">{stats.cells.length}</span></h2>
-            <p>{say('Wybierz komórkę, aby pokazać na mapie, gdzie telefon z niej korzystał.', 'Pick a cell to see on the map where the phone used it.', 'Виберіть соту, щоб побачити на мапі, де телефон її використовував.')}</p>
+            <p>{matching ? say('Dopasowuję stacje…', 'Matching stations…', 'Підбираю станції…')
+              : operator ? `${matched?.country === 'PL' ? say('Stacje z rejestru UKE', 'Stations from the UKE registry', 'Станції з реєстру UKE') : say('Stacje dodane do BTMap', 'Stations added to BTMap', 'Станції, додані до BTMap')}: ${withStation} / ${stats.cells.length}. ` : ''}
+              {say('Wybierz komórkę, aby pokazać ją na mapie.', 'Pick a cell to show it on the map.', 'Виберіть соту, щоб показати її на мапі.')}</p>
           </div>
           {focus && <button type="button" className="st-btn" onClick={() => setFocus(null)}>{say('Pokaż całą trasę', 'Show the whole route', 'Показати весь маршрут')}</button>}
         </header>
         <div className="lg-table-wrap"><table className="lg-table">
           <thead><tr><th>{say('Komórka', 'Cell', 'Сота')}</th><th>{say('Pasmo', 'Band', 'Діапазон')}</th><th className="is-num">PCI</th><th className="is-num">{say('Kanał', 'Channel', 'Канал')}</th><th className="is-num">{say('Średnio', 'Average', 'Середнє')}</th><th className="is-num">{say('Dystans', 'Distance', 'Відстань')}</th></tr></thead>
           <tbody>{stats.cells.slice(0, 200).map(c => <tr key={c.key} className={focus === c.key ? 'is-active' : ''} onClick={() => pick(c.key)}>
-            <td><button type="button" aria-pressed={focus === c.key}>{c.node || say('bez numeru', 'no number', 'без номера')}</button></td>
+            <td><button type="button" aria-pressed={focus === c.key}>{c.node || say('bez numeru', 'no number', 'без номера')}</button>{stations[c.key] && <StationName station={stations[c.key]} />}</td>
             <td>{RAT_NAME[c.rat] ?? c.rat} {c.band}</td><td className="is-num">{c.pci || '—'}</td><td className="is-num">{c.channel || '—'}</td>
             <td className="is-num"><i style={{ background: QUALITY_COLOR[signalQuality(c.rat, c.avgDbm)] }} />{c.avgDbm ?? '—'}</td>
             <td className="is-num">{km(c.meters)} <small>{pct(c.meters / cellMeters)}</small></td>
@@ -236,6 +311,8 @@ export function LogsView({ user, theme, onSignIn }: { user: User | null; theme: 
   const [selected, setSelected] = useState<string | null>(null);
   const [route, setRoute] = useState<TrackDetails | null>(null);
   const [error, setError] = useState('');
+  const [operator, setOperator] = useState<string | null>(null);
+  const exporter = useRef<(() => string) | null>(null);
   const load = useCallback(() => {
     setError('');
     api<{ items: TrackSummary[] }>('/tracks').then(r => {
@@ -260,10 +337,18 @@ export function LogsView({ user, theme, onSignIn }: { user: User | null; theme: 
   };
   const download = () => {
     if (!route) return;
-    const url = URL.createObjectURL(new Blob([trackCsv(route.track)], { type: 'text/csv;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob([exporter.current?.() ?? trackCsv(route.track)], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url; a.download = `btmap-trasa-${new Date(route.startedAt).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`; a.click();
     URL.revokeObjectURL(url);
+  };
+  const operatorsOf = (r: TrackSummary) => r.plmns.map(operatorOf).filter((o): o is string => !!o);
+  const operators = [...new Set((routes ?? []).flatMap(operatorsOf))];
+  const shown = (routes ?? []).filter(r => !operator || operatorsOf(r).includes(operator));
+  const pickOperator = (o: string | null) => {
+    setOperator(o);
+    const list = (routes ?? []).filter(r => !o || operatorsOf(r).includes(o));
+    if (!list.some(r => r.id === selected)) setSelected(list[0]?.id ?? null);
   };
   const steps = <ol className="lg-steps">
     <li>{say('W aplikacji BTMap Mobile otwórz Ustawienia → Pomiary.', 'In BTMap Mobile open Settings → Measurements.', 'У BTMap Mobile відкрийте Налаштування → Вимірювання.')}</li>
@@ -296,14 +381,17 @@ export function LogsView({ user, theme, onSignIn }: { user: User | null; theme: 
         {steps}
       </div> : <div className="lg-body">
         <aside className="lg-routes" aria-label={say('Trasy', 'Routes', 'Маршрути')}>
-          <ul>{routes.map(r => <li key={r.id}><button type="button" className={selected === r.id ? 'is-active' : ''} aria-current={selected === r.id ? 'true' : undefined} onClick={() => setSelected(r.id)}>
+          {operators.length > 1 && <div className="gr-segmented lg-filter" role="group" aria-label={say('Trasy operatora', 'Routes of an operator', 'Маршрути оператора')}>
+            {[null, ...operators].map(o => <button key={o ?? ''} type="button" className={operator === o ? 'is-active' : ''} aria-pressed={operator === o} onClick={() => pickOperator(o)}><span>{o ?? say('Wszystkie', 'All', 'Усі')}</span></button>)}
+          </div>}
+          <ul>{shown.map(r => <li key={r.id}><button type="button" className={selected === r.id ? 'is-active' : ''} aria-current={selected === r.id ? 'true' : undefined} onClick={() => setSelected(r.id)}>
             <strong>{day(r.startedAt)}, {time(r.startedAt)}</strong>
             <span className="lg-route-dbm"><i style={{ background: QUALITY_COLOR[signalQuality(r.rats[0] ?? null, r.avgDbm)] }} />{r.avgDbm ?? '—'} dBm</span>
             <span className="lg-route-meta">{[km(r.meters), duration(r.endedAt - r.startedAt), r.plmns.map(operatorOf).join(', ')].filter(Boolean).join(' · ')}</span>
           </button></li>)}</ul>
           <button type="button" className="lg-delete-all" onClick={() => remove('/tracks', say(`Usunąć z konta wszystkie trasy (${routes.length})? Tego nie da się cofnąć.`, `Delete all routes (${routes.length}) from your account? This cannot be undone.`, `Видалити з облікового запису всі маршрути (${routes.length})? Цю дію не можна скасувати.`))}>{say('Usuń wszystkie trasy', 'Delete all routes', 'Видалити всі маршрути')}</button>
         </aside>
-        <div className="lg-main">{route ? <RouteDetails key={route.id} route={route} theme={theme} /> : <div className="gr-loading"><RefreshCw className="spin" size={20} /></div>}</div>
+        <div className="lg-main">{route ? <RouteDetails key={`${route.id}|${operator ?? ''}`} route={route} theme={theme} operatorFilter={operator} exporter={exporter} /> : <div className="gr-loading"><RefreshCw className="spin" size={20} /></div>}</div>
       </div>}
     </section>
   );

@@ -25,7 +25,8 @@ import {getKmzCatalog, generateKmzArchive} from './kmzExport.ts';
 import {addCoverage,coverageMeta,coverageVersion,coverageTile,createTileCache,ensureCoverageSchema,coverageStats} from './coverage.ts';
 import {cleanNodeLinkRequest, resolveNodeLink, saveNodeLink, withNodeLinks, getNearestTowers} from './nodeLinks.ts';
 import { countryAt } from '../shared/countries.ts';
-import { addTracks, contributors, countCoverage, deleteAllTracks, deleteTrack, ensureTrackSchema, getTrack, listTracks } from './tracks.ts';
+import { addTracks, contributors, countCoverage, deleteAllTracks, deleteTrack, ensureTrackSchema, getTrack, listTracks, trackOfNetwork } from './tracks.ts';
+import { matchTrackStations } from './trackStations.ts';
 import { diffCells, stampCells } from '../shared/cellStamps.ts';
 import { ensureGoogleSchema, googleAccount, googleKeys as defaultGoogleKeys, verifyGoogleIdToken, type GoogleKeyProvider } from './googleAuth.ts';
 import { contentModeration, ensureContentSchema, isContentType } from './content.ts';
@@ -183,6 +184,12 @@ export function createApp(
   app.get('/api/tracks',requireUser,(_req,res)=>{res.json({items:listTracks(db,String(res.locals.user.id))});});
   app.delete('/api/tracks',requireUser,(_req,res)=>{res.json({removed:deleteAllTracks(db,String(res.locals.user.id))});});
   app.get('/api/tracks/:id',requireUser,(req,res)=>{const track=getTrack(db,String(res.locals.user.id),String(req.params.id));if(!track)return res.status(404).json({error:'Nie znaleziono trasy.'});res.json(track);});
+  // The stations of the route's cells; ?plmn= picks a SIM's network, ?operator= names one the route does not know.
+  app.get('/api/tracks/:id/stations',requireUser,(req,res)=>{try{
+    const track=getTrack(db,String(res.locals.user.id),String(req.params.id));if(!track)return res.status(404).json({error:'Nie znaleziono trasy.'});
+    const plmn=text(req.query.plmn,6);
+    res.json(matchTrackStations(db,track.plmns.includes(plmn)?trackOfNetwork(track.track,plmn):track.track,text(req.query.operator,40)||undefined));
+  }catch(e){serverError(res,e,'Błąd dopasowania stacji.');}});
   app.delete('/api/tracks/:id',requireUser,(req,res)=>{if(!deleteTrack(db,String(res.locals.user.id),String(req.params.id)))return res.status(404).json({error:'Nie znaleziono trasy.'});res.json({ok:true});});
   // Ranking of contributors: who is listed decides for themselves.
   app.get('/api/contributors',(req,res)=>{try{res.json(contributors(db,req.query.period==='all'?'all':'month'));}catch(e){serverError(res,e,'Błąd rankingu.');}});

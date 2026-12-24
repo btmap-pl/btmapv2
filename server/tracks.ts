@@ -8,8 +8,10 @@ import type { DatabaseSync } from 'node:sqlite';
  * and only totals (kilometres, routes) reach the ranking, for users who asked to be listed.
  */
 
-/** [time ms, lat, lng, RAT, dBm, band, "RAT:cell id:PCI:channel", RSRQ, SNR, PLMN] */
-export type TrackPoint = [number, number, number, string | null, number | null, string | null, string | null, number | null, number | null, string | null];
+/** What one SIM measured: RAT, dBm, band, "RAT:cell id:PCI:channel", RSRQ, SNR, PLMN. */
+export type SimReading = [string | null, number | null, string | null, string | null, number | null, number | null, string | null];
+/** [time ms, lat, lng, reading of the data SIM…, readings of the other SIMs] */
+export type TrackPoint = [number, number, number, ...SimReading, SimReading[]?];
 
 export const MAX_TRACK_POINTS = 20_000;
 export const MAX_TRACKS_PER_USER = 3_000;
@@ -44,14 +46,29 @@ const matching = (v: unknown, pattern: RegExp) => (typeof v === 'string' && patt
 /** A point as the app sends it, or null when its place or time makes no sense. */
 function cleanPoint(raw: unknown, now: number): TrackPoint | null {
   if (!Array.isArray(raw)) return null;
-  const [t, lat, lng, rat, dbm, band, cell, rsrq, snr, plmn] = raw;
+  const [t, lat, lng, ...rest] = raw;
   if (!(typeof t === 'number' && t > 1_577_836_800_000 && t < now + 86_400_000)) return null;
   if (!(typeof lat === 'number' && typeof lng === 'number' && Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return null;
+  const others = (Array.isArray(rest[7]) ? rest[7].slice(0, 3) : []).filter(Array.isArray).map(cleanReading).filter(r => r.some(v => v !== null));
+  const point: TrackPoint = [Math.round(t), Math.round(lat * 1e5) / 1e5, Math.round(lng * 1e5) / 1e5, ...cleanReading(rest)];
+  if (others.length) point.push(others);
+  return point;
+}
+
+function cleanReading([rat, dbm, band, cell, rsrq, snr, plmn]: unknown[]): SimReading {
   return [
-    Math.round(t), Math.round(lat * 1e5) / 1e5, Math.round(lng * 1e5) / 1e5,
     typeof rat === 'string' && RATS.has(rat) ? rat : null, intIn(dbm, -150, -20), matching(band, /^[\w .+-]{1,12}$/),
     matching(cell, /^[A-Z]{2,5}:\d{0,12}:\d{0,4}:\d{0,7}$/), intIn(rsrq, -50, 30), intIn(snr, -40, 60), matching(plmn, /^\d{5,6}$/),
   ];
+}
+
+/** The route as the SIM of [plmn] saw it: on a phone with two SIMs each point holds both readings. */
+export function trackOfNetwork(track: TrackPoint[], plmn: string): TrackPoint[] {
+  return track.map(p => {
+    if (p[9] === plmn) return p;
+    const other = p[10]?.find(o => o[6] === plmn);
+    return [p[0], p[1], p[2], ...(other ?? [null, null, null, null, null, null, plmn] as SimReading)] as TrackPoint;
+  });
 }
 
 /** Stores the routes of one request; a route sent again replaces its earlier copy. Returns their start times. */
@@ -86,7 +103,7 @@ export function addTracks(db: DatabaseSync, userId: string, body: unknown): { st
         randomUUID(), userId, startedAt, points[points.length - 1][0], points.length, Math.round(length),
         signal.length ? Math.round(signal.reduce((a, b) => a + b, 0) / signal.length) : null,
         new Set(points.map(p => p[6]).filter(Boolean)).size,
-        [...new Set(points.map(p => p[3]).filter(Boolean))].join(','), [...new Set(points.map(p => p[9]).filter(Boolean))].join(','),
+        [...new Set(points.map(p => p[3]).filter(Boolean))].join(','), [...new Set(points.flatMap(p => [p[9], ...(p[10] ?? []).map(o => o[6])]).filter(Boolean))].join(','),
         deflateSync(JSON.stringify(points)), new Date().toISOString(),
       );
       stored.push(startedAt);

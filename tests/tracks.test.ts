@@ -56,6 +56,12 @@ test('malformed route points are dropped and values out of range become unknown'
     const track = (await user('GET', `/tracks/${id}`)).body.track;
     assert.equal(track.length, 11);
     assert.deepEqual(track[10].slice(3), [null, null, null, null, null, null, null]);
+    // The second SIM travels with the point; rubbish in its place is dropped.
+    await user('POST', '/tracks', {trips: [{points: trip(start - 7_200_000).points.map((p, i) => [...p, i ? [['LTE', -101, '800', 'LTE:25601:5:6300', -12, 3, '26001'], 'x'] : 'x'])}]});
+    const dual = (await user('GET', '/tracks')).body.items[1];
+    assert.deepEqual(dual.plmns, ['26006', '26001']);
+    const points2 = (await user('GET', `/tracks/${dual.id}`)).body.track;
+    assert.equal(points2[0].length, 10); assert.deepEqual(points2[1][10], [['LTE', -101, '800', 'LTE:25601:5:6300', -12, 3, '26001']]);
     assert.equal((await user('POST', '/tracks', {trips: []})).status, 400);
     assert.equal((await user('POST', '/tracks', {trips: [trip(start, 20_001)]})).status, 400);
   } finally { server.close(); db.close(); }
