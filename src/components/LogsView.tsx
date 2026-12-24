@@ -190,13 +190,17 @@ function RouteDetails({ route, theme, operatorFilter, exporter }: { route: Track
   const [matched, setMatched] = useState<TrackStations | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [matching, setMatching] = useState(true);
+  // Shown for the operator picked on an earlier route, because this one could not be recognised.
+  const [guessed, setGuessed] = useState(false);
   useEffect(() => {
     const abort = new AbortController();
     const load = (operator: string | null) => api<TrackStations>(`/tracks/${encodeURIComponent(route.id)}/stations?${new URLSearchParams({ ...(plmn ? { plmn } : {}), ...(operator ? { operator } : {}) })}`, { signal: abort.signal });
     setMatching(true);
     load(chosen).then(async r => {
       const remembered = r.operator ? null : rememberedOperator();
-      setMatched(remembered && r.operators.includes(remembered) ? await load(remembered) : r);
+      const use = remembered && r.operators.includes(remembered) ? remembered : null;
+      setMatched(use ? await load(use) : r);
+      setGuessed(!!use);
       setMatching(false);
     }).catch(e => { if ((e as Error).name !== 'AbortError') { setMatched(null); setMatching(false); } });
     return () => abort.abort();
@@ -236,9 +240,11 @@ function RouteDetails({ route, theme, operatorFilter, exporter }: { route: Track
         <div className="gr-segmented" role="group" aria-label={say('Operator', 'Operator', 'Оператор')}>
           {choices.map(c => <button key={c.key} type="button" className={c.active ? 'is-active' : ''} aria-pressed={c.active} onClick={c.pick}><span><i style={{ background: operatorColour(c.label) }} />{c.label}</span></button>)}
         </div>
-        {matched?.networkUnknown && <p className="lg-muted">{matched.operator && !chosen && matched.operator !== rememberedOperator()
-          ? say('Ta trasa nie ma zapisanego operatora. Rozpoznaliśmy go po numerach stacji.', 'This route has no operator saved. We recognised it by the station numbers.', 'Цей маршрут не має збереженого оператора. Ми визначили його за номерами станцій.')
-          : say('Ta trasa nie ma zapisanego operatora. Wskaż, z której sieci korzystał telefon.', 'This route has no operator saved. Pick the network the phone was using.', 'Цей маршрут не має збереженого оператора. Укажіть мережу, якою користувався телефон.')}</p>}
+        {matched?.networkUnknown && <p className="lg-muted">{!matched.operator
+          ? say('Ta trasa nie ma zapisanego operatora. Wskaż, z której sieci korzystał telefon.', 'This route has no operator saved. Pick the network the phone was using.', 'Цей маршрут не має збереженого оператора. Укажіть мережу, якою користувався телефон.')
+          : chosen || guessed
+            ? say('Ta trasa nie ma zapisanego operatora, nagrała ją starsza wersja aplikacji. Pokazujemy ją dla wybranej sieci.', 'This route has no operator saved: an older app version recorded it. It is shown for the network you picked.', 'Цей маршрут не має збереженого оператора: його записала старіша версія застосунку. Показуємо його для вибраної мережі.')
+            : say('Ta trasa nie ma zapisanego operatora, nagrała ją starsza wersja aplikacji. Rozpoznaliśmy go po numerach stacji.', 'This route has no operator saved: an older app version recorded it. We recognised it by the station numbers.', 'Цей маршрут не має збереженого оператора: його записала старіша версія застосунку. Ми визначили його за номерами станцій.')}</p>}
       </div>}
       <div className="lg-map" ref={mapBox}>
         <MapContainer center={[track[0][1], track[0][2]]} zoom={13} zoomControl preferCanvas scrollWheelZoom>
