@@ -38,9 +38,9 @@ test('other networks are matched by place and bands, and say how sure it is', ()
   add('daleka', 'UKE', 'Play', 'WAR1012', 52.05, 21.0, b('1800'));
   const cell = lte(777), track = drive(52.0, 21.0, 10, 5, cell, '26006');
   assert.deepEqual([matchTrackStations(db, track).stations[cell].id, matchTrackStations(db, track).stations[cell].kind], ['maszt', 'likely']);
-  // A second station about as near: still shown, but as a guess.
+  // A second station about as near: neither is named.
   add('rywal', 'UKE', 'Play', 'WAR1013', 52.005, 20.9965, b('1800'));
-  assert.deepEqual([matchTrackStations(db, track).stations[cell].id, matchTrackStations(db, track).stations[cell].kind], ['maszt', 'guess']);
+  assert.deepEqual(matchTrackStations(db, track).stations, {});
   // A community link settles it.
   db.prepare("INSERT INTO node_links(operator,tech,nodeId,stationId,towerId,addedBy,createdAt) VALUES('Play','LTE',777,'WAR1013','x','t','2026')").run();
   assert.deepEqual([matchTrackStations(db, track).stations[cell].id, matchTrackStations(db, track).stations[cell].kind], ['rywal', 'exact']);
@@ -56,8 +56,8 @@ test('abroad cells are matched to stations added to BTMap', () => {
   const r = matchTrackStations(db, [...drive(50.45, 30.52, 10, 5, known, '25506', '2600'), ...drive(50.46, 30.52, 10, 2, unknown, '25506', '2600')]);
   assert.equal(r.country, 'UA'); assert.equal(r.operator, 'lifecell');
   assert.deepEqual([r.stations[known].id, r.stations[known].kind], ['ua', 'exact']);
-  // The database is incomplete there, so the nearest station is never more than a guess.
-  assert.equal(r.stations[unknown].kind, 'guess');
+  // The database is incomplete there, so the nearest station is not taken for it.
+  assert.equal(r.stations[unknown], undefined);
   assert.equal(parseCellSearch('255 06 eNB 802038')?.operator, 'lifecell');
 });
 

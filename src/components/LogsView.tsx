@@ -21,9 +21,9 @@ const away = (m: number) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : km(m));
 const duration = (ms: number) => { const min = Math.max(1, Math.round(ms / 60_000)); return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`; };
 
 /** The pin of the main map, so a station does not look like a point of the route; hollow when uncertain. */
-const stationPin = (colour: string, hollow: boolean) => L.divIcon({
+const stationPin = (colour: string) => L.divIcon({
   className: 'lg-pin', iconSize: [15, 21], iconAnchor: [7.5, 21],
-  html: `<svg width="15" height="21" viewBox="0 0 22 31"><path d="M11 1.2C5.6 1.2 1.5 5.3 1.5 10.6c0 6.1 7.1 16.1 8.8 19.1.35.6 1.05.6 1.4 0 1.7-3 8.8-13 8.8-19.1 0-5.3-4.1-9.4-9.5-9.4Z" fill="${hollow ? '#1b1c1f' : colour}" stroke="${hollow ? colour : '#0b0c0e'}" stroke-width="${hollow ? 2.6 : 1.6}"/></svg>`,
+  html: `<svg width="15" height="21" viewBox="0 0 22 31"><path d="M11 1.2C5.6 1.2 1.5 5.3 1.5 10.6c0 6.1 7.1 16.1 8.8 19.1.35.6 1.05.6 1.4 0 1.7-3 8.8-13 8.8-19.1 0-5.3-4.1-9.4-9.5-9.4Z" fill="${colour}" stroke="#0b0c0e" stroke-width="1.6"/></svg>`,
 });
 
 /** The route coloured by signal; everything outside the picked cell is dimmed. */
@@ -68,7 +68,7 @@ function RouteLayer({ track, focus, hover, onHover, stations, colour }: { track:
     }
     return () => { group.remove(); renderer.remove(); };
   }, [map, track, focus]);
-  // Stations of the cells, in the operator's colour; an uncertain one is hollow.
+  // Stations of the cells, in the operator's colour.
   useEffect(() => {
     const group = L.layerGroup().addTo(map);
     const seen = new Set<string>();
@@ -77,7 +77,7 @@ function RouteLayer({ track, focus, hover, onHover, stations, colour }: { track:
       seen.add(s.id);
       const label = document.createElement('span');
       label.textContent = [s.stationId, s.address].filter(Boolean).join(' · ');
-      L.marker([s.lat, s.lng], { icon: stationPin(colour, s.kind === 'guess'), keyboard: false }).bindTooltip(label, { direction: 'top', offset: [0, -20] }).addTo(group);
+      L.marker([s.lat, s.lng], { icon: stationPin(colour), keyboard: false }).bindTooltip(label, { direction: 'top', offset: [0, -20] }).addTo(group);
     }
     return () => { group.remove(); };
   }, [map, stations, focus, colour]);
@@ -176,10 +176,10 @@ const NO_STATIONS: Record<string, CellStation> = {};
 const rememberedOperator = () => { try { return localStorage.getItem('btmap.logs.operator'); } catch { return null; } };
 
 function StationName({ station }: { station: CellStation }) {
-  return <span className={`lg-station ${station.kind === 'guess' ? 'is-guess' : ''}`}>
+  return <span className="lg-station">
     <a href={`/btmap?station=${encodeURIComponent(station.id)}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} title={say('Pokaż stację na mapie', 'Show the station on the map', 'Показати станцію на мапі')}>{[station.stationId, station.address].filter(Boolean).join(' · ')}</a>
     {station.host && <em>{say(`maszt ${station.host}`, `${station.host} mast`, `вежа ${station.host}`)}</em>}
-    {station.kind !== 'exact' && <em>{station.kind === 'likely' ? say('prawdopodobnie', 'probably', 'імовірно') : say('niepewne', 'uncertain', 'непевно')}</em>}
+    {station.kind !== 'exact' && <em>{say('prawdopodobnie', 'probably', 'імовірно')}</em>}
   </span>;
 }
 

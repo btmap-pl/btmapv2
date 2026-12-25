@@ -4,14 +4,15 @@ import type { TrackPoint } from './tracks.ts';
 
 /**
  * Which station each cell of a route belongs to: a station of the UKE registry in Poland, one of
- * the BTMap database elsewhere. UKE publishes no eNB numbers, so there are three levels:
+ * the BTMap database elsewhere. UKE publishes no eNB numbers, so there are two levels:
  *  - exact: the number says it (see [sharedMast] for Orange and T-Mobile). Plus names its stations
  *    after the eNB (BT24102), other networks need a link or a BTMap station with that eNB;
  *  - likely: the station nearest to where the signal was strongest, with every band that was seen,
- *    at least twice as near as the next one;
- *  - guess: the same, but another station is nearly as near.
+ *    clearly nearer than the next one. On 113 cells of real routes with a known station 62 of 63 were
+ *    right.
+ * When another station is nearly as near (half of those were wrong), the cell gets no station.
  */
-export type MatchKind = 'exact' | 'likely' | 'guess';
+export type MatchKind = 'exact' | 'likely';
 export interface CellStation {
   kind: MatchKind; id: string; stationId: string | null; address: string; lat: number; lng: number; source: 'UKE' | 'BTMAP';
   /** The other N! operator, when the mast is registered as its station. */
@@ -26,7 +27,7 @@ export interface TrackStations {
   stations: Record<string, CellStation>;
 }
 
-const EXACT_KM = 35, NEAR_KM = 12, GUESS_ABROAD_KM = 4, CLEAR = 2;
+const EXACT_KM = 35, NEAR_KM = 12, CLEAR = 1.5;
 const rad = Math.PI / 180;
 const km = (aLat: number, aLng: number, bLat: number, bLng: number) =>
   6371 * Math.hypot((bLng - aLng) * rad * Math.cos(((aLat + bLat) / 2) * rad), (bLat - aLat) * rad);
@@ -158,23 +159,25 @@ function matcher(db: DatabaseSync, country: Country, operator: string, track: Tr
     }
     return null;
   };
-  const byPlace = (n: Node, taken: (r: Row) => boolean): Found & { kind: MatchKind; d: number } | null => {
+  /** The nearest free mast with the seen bands; [clear] when no other is nearly as near. */
+  const byPlace = (n: Node, taken: (r: Row) => boolean): Found & { clear: boolean; d: number } | null => {
+    // A community database is not complete, so abroad the nearest station says nothing.
+    if (!country.registry) return null;
     const mast = mastOf(n), name = mast?.host ?? operator, of = index(name);
-    const near = of.rows.filter(r => r.source === (country.registry ? 'UKE' : 'BTMAP')
+    const near = of.rows.filter(r => r.source === 'UKE'
       // A station with a NetWorkS! number belongs to that eNB, and this is another one.
       && !(mast?.host === 'Orange' && (digits(r.stationId) ?? 0) >= NETWORKS_FROM))
       .map(r => ({ r, d: km(n.lat, n.lng, r.lat, r.lng) }))
-      .filter(c => c.d <= (country.registry ? NEAR_KM : GUESS_ABROAD_KM)).sort((a, b) => a.d - b.d);
+      .filter(c => c.d <= NEAR_KM).sort((a, b) => a.d - b.d);
     const fits = (r: Row) => {
       const bands = (of.opOf(r)?.bands ?? []).filter(b => (b?.tech === 'NR' ? '5G' : b?.tech) === n.tech).map(b => band(b.band));
-      return [...n.bands].every(b => bands.includes(b)) && (bands.length > 0 || !country.registry);
+      return [...n.bands].every(b => bands.includes(b)) && bands.length > 0;
     };
     const best: typeof near = [];
     for (const c of near) if (!taken(c.r) && fits(c.r) && !best.some(b => km(b.r.lat, b.r.lng, c.r.lat, c.r.lng) < 0.05) && best.push(c) === 2) break;
     if (!best.length) return null;
-    // A community database is not complete abroad, so the nearest station there is only a guess.
-    const clear = !!country.registry && (best.length === 1 || best[1].d >= CLEAR * Math.max(best[0].d, 0.05));
-    return { r: best[0].r, d: best[0].d, kind: clear ? 'likely' : 'guess', host: name === operator ? undefined : name };
+    const clear = best.length === 1 || best[1].d >= CLEAR * Math.max(best[0].d, 0.05);
+    return { r: best[0].r, d: best[0].d, clear, host: name === operator ? undefined : name };
   };
   return { exact, byPlace };
 }
@@ -233,23 +236,21 @@ export function matchTrackStations(db: DatabaseSync, track: TrackPoint[], chosen
   };
   // A mast has one eNB, now and then two: once a cell is matched, the mast is no longer free for
   // the others. Numbers go first, then the nearest pairs.
-  // Abroad the list of masts is not complete, so a nearby one stays a hint for every cell.
   const owner = new Set<string>();
   const place = (r: Row): string => `${r.lat.toFixed(3)}|${r.lng.toFixed(3)}`;
   const waiting: Node[] = [];
   for (const n of nodesOf(track, history)) {
     const sure = match.exact(n);
-    if (sure) { put(n, { ...sure, kind: 'exact' }); if (country.registry && n.ids.length) owner.add(place(sure.r)); } else waiting.push(n);
+    if (sure) { put(n, { ...sure, kind: 'exact' }); if (n.ids.length) owner.add(place(sure.r)); } else waiting.push(n);
   }
   const numbered = waiting.filter(n => n.tech === 'LTE' && n.ids.length);
-  for (const n of waiting) if (!numbered.includes(n)) { const found = match.byPlace(n, () => false); if (found) put(n, found); }
+  for (const n of waiting) if (!numbered.includes(n)) { const found = match.byPlace(n, () => false); if (found?.clear) put(n, { ...found, kind: 'likely' }); }
   const best = new Map(numbered.map(n => [n, match.byPlace(n, r => owner.has(place(r)))]));
   while (best.size) {
     const [n, found] = [...best].reduce((a, b) => ((b[1]?.d ?? Infinity) < (a[1]?.d ?? Infinity) ? b : a));
     best.delete(n);
     if (!found) continue;
-    put(n, found);
-    if (!country.registry) continue;
+    if (found.clear) put(n, { ...found, kind: 'likely' });
     owner.add(place(found.r));
     for (const [other, f] of best) if (f && place(f.r) === place(found.r)) best.set(other, match.byPlace(other, r => owner.has(place(r))));
   }
