@@ -109,7 +109,14 @@ export interface StationTimelineDiffItem {
   label: string;
   oldValue?: string;
   newValue: string;
+  /** A cell added, removed or changed (shown green, struck through, or old → new). */
+  tone?: 'added' | 'removed' | 'changed';
 }
+
+const CELL_FIELD_LABELS: Record<string, string> = {
+  band: 'Pasmo', pci: 'PCI', earfcn: 'Kanał', azimuth: 'Azymut', mode: 'Tryb 5G', tac: 'TAC', lac: 'LAC',
+  rnc: 'RNC', bsic: 'BSIC', bandwidth: 'Szerokość kanału', cellType: 'Rodzaj', isIot: 'IoT',
+};
 
 export interface StationTimelineEvent {
   id: string;
@@ -287,6 +294,16 @@ function buildRealTimelineEvents(
     const diffs: StationTimelineDiffItem[] = [];
     if (item.diff) {
       for (const [k, v] of Object.entries(item.diff)) {
+        if (k === '__cells') {
+          for (const c of (Array.isArray(v.new) ? v.new : []) as Array<{ kind: string; cell: string; fields?: Array<{ field: string; old: string; new: string }> }>) {
+            if (c.kind === 'added') diffs.push({ label: 'Dodano komórkę', newValue: c.cell, tone: 'added' });
+            else if (c.kind === 'removed') diffs.push({ label: 'Usunięto komórkę', newValue: c.cell, tone: 'removed' });
+            else for (const f of c.fields ?? []) {
+              diffs.push({ label: `${c.cell} · ${CELL_FIELD_LABELS[f.field] || f.field}`, oldValue: f.old || '—', newValue: f.new || '—', tone: 'changed' });
+            }
+          }
+          continue;
+        }
         const labelMap: Record<string, string> = {
           address: 'Adres',
           mastType: 'Konstrukcja',
@@ -295,7 +312,8 @@ function buildRealTimelineEvents(
           stationId: 'ID stacji',
           lat: 'Szerokość geogr.',
           lng: 'Długość geogr.',
-          owner: 'Właściciel / operator wieży'
+          owner: 'Właściciel / operator wieży',
+          position: 'Położenie'
         };
         diffs.push({
           label: labelMap[k] || k,

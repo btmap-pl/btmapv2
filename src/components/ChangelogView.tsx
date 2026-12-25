@@ -7,7 +7,7 @@ export default function ChangelogView() {
   const [selectedVer, setSelectedVer] = useState<string>(releases[0].version);
   const activeRelease = releases.find((r) => r.version === selectedVer) || releases[0];
   const isPl = lang === 'pl';
-  const locale = lang === 'en' ? 'en-US' : 'pl-PL';
+  const locale = lang === 'pl' ? 'pl-PL' : lang === 'uk' ? 'uk-UA' : 'en-US';
 
   const format = (value: string, dayOnly = false) =>
     new Intl.DateTimeFormat(locale, {

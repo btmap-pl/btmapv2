@@ -1,0 +1,21 @@
+# Production on the VPS: images built elsewhere (docker compose build) and loaded with docker load.
+# Visitors → Cloudflare → tunnel (cloudflared, outbound only, no open ports) → web (nginx) → backend.
+# cloudflared runs as its own container, started with the tunnel token from Cloudflare Zero Trust
+# (the token never goes into git), and is attached to this project's network so it reaches web:80:
+#   docker network connect btmap_default <cloudflared container>
+services:
+  web:
+    image: btmapv2-web:latest
+    depends_on:
+      - backend
+    restart: unless-stopped
+  backend:
+    image: btmapv2-backend:latest
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3001
+      BTMAP_DB: /app/data/btmap.sqlite
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

@@ -104,7 +104,8 @@ test('real session, validation, comments and admin moderation work end to end',a
     const submitted=await request('/submit',{type:'REPORT',data:{towerId:'rare',category:'location',notes:'Please check the address of this station.'}});assert.equal(submitted.status,201);
     const submission=await submitted.json();
     db.prepare("UPDATE users SET role='ADMIN' WHERE id=?").run(user.id);
-    const queue=await (await request('/admin/queue')).json();assert.equal(queue.length,1);
+    // The report and the comment above (a user's comment waits for approval too).
+    const queue=await (await request('/admin/queue')).json() as Array<{type:string}>;assert.deepEqual(queue.map(i=>i.type).sort(),['COMMENT','REPORT']);
     assert.equal((await request('/admin/moderate',{id:submission.id,action:'APPROVE'})).status,200);
     assert.equal((await request('/admin/moderate',{id:submission.id,action:'APPROVE'})).status,404);
     assert.equal(JSON.stringify(db.prepare('SELECT * FROM towers ORDER BY id').all()),before);

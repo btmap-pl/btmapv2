@@ -1,13 +1,20 @@
 export async function api<T>(path:string,init:RequestInit = {}):Promise<T> {
   // A 15 MB photo is a ~20 MB upload, which needs far longer than a regular request on a mobile uplink.
-  const isPhotoUpload=init.method==='POST'&&path.endsWith('/comments');
+  const isPhotoUpload=init.method==='POST'&&(path.endsWith('/comments')||path.endsWith('/photos')||path==='/submit');
   const timeout=AbortSignal.timeout(isPhotoUpload ? 180000 : path.includes('/pem-reports') || path.includes('/terrain-profile') || path.includes('/area-evaluation') ? 45000 : 12000);
   const signal=init.signal?AbortSignal.any([init.signal,timeout]):timeout;
   let response:Response;
   try{response=await fetch(`/api${path}`,{credentials:'same-origin',...init,signal,headers:{...(init.body?{'Content-Type':'application/json'}:{}),...init.headers}});}
   catch(e){if((e as Error).name==='TimeoutError')throw new Error('Serwer odpowiada zbyt długo. Spróbuj ponownie.');throw e;}
-  const data=await response.json().catch(()=>null);
-  if(!response.ok)throw new Error(data?.error || 'Nie udało się połączyć z serwerem. Spróbuj ponownie.');
+  // A proxy error page (e.g. while the server restarts) is HTML, not JSON: never hand it to the UI as data.
+  // Reading the body can be cut short when the request is cancelled (a new map view, a closed
+  // panel): that is a cancellation, not an empty answer.
+  let text:string;
+  try{text=await response.text();}
+  catch(e){if(signal.aborted)throw new DOMException('Przerwano.','AbortError');throw new Error('Nie udało się połączyć z serwerem. Spróbuj ponownie.');}
+  let data:any=null, parsed=true;
+  if(text){try{data=JSON.parse(text);}catch{parsed=false;}}
+  if(!response.ok||!parsed)throw new Error(data?.error || 'Nie udało się połączyć z serwerem. Spróbuj ponownie.');
   return data as T;
 }
 export const post = <T>(path:string,body:unknown) => api<T>(path,{method:'POST',body:JSON.stringify(body)});

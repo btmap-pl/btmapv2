@@ -1,0 +1,171 @@
+import { randomUUID } from 'node:crypto';
+import { deflateSync, inflateSync } from 'node:zlib';
+import type { DatabaseSync } from 'node:sqlite';
+
+/**
+ * Routes a user chose to send from the app: where the phone was and the signal of its serving cell.
+ * They are private: every query is bound to the owner's account, there is no public route endpoint,
+ * and only totals (kilometres, routes) reach the ranking, for users who asked to be listed.
+ */
+
+/** What one SIM measured: RAT, dBm, band, "RAT:cell id:PCI:channel", RSRQ, SNR, PLMN. */
+export type SimReading = [string | null, number | null, string | null, string | null, number | null, number | null, string | null];
+/** [time ms, lat, lng, reading of the data SIM…, readings of the other SIMs] */
+export type TrackPoint = [number, number, number, ...SimReading, SimReading[]?];
+
+export const MAX_TRACK_POINTS = 20_000;
+export const MAX_TRACKS_PER_USER = 3_000;
+/** Routes sent in one request. */
+export const MAX_TRACKS_PER_UPLOAD = 20;
+const RATS = new Set(['NR', 'LTE', 'WCDMA', 'GSM']);
+
+export function ensureTrackSchema(db: DatabaseSync) {
+  db.exec(`CREATE TABLE IF NOT EXISTS tracks (
+    id TEXT PRIMARY KEY, userId TEXT NOT NULL, startedAt INTEGER NOT NULL, endedAt INTEGER NOT NULL,
+    points INTEGER NOT NULL, meters INTEGER NOT NULL, avgDbm INTEGER, cells INTEGER NOT NULL, rats TEXT NOT NULL, plmns TEXT NOT NULL,
+    data BLOB NOT NULL, createdAt TEXT NOT NULL,
+    UNIQUE (userId, startedAt)
+  );
+  CREATE TABLE IF NOT EXISTS coverage_contributions (
+    userId TEXT NOT NULL, month TEXT NOT NULL, samples INTEGER NOT NULL, PRIMARY KEY (userId, month)
+  ) WITHOUT ROWID;`);
+  // Being listed in the ranking is the user's own choice, off until they turn it on.
+  const columns = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+  if (!columns.some(c => c.name === 'inRanking')) db.exec('ALTER TABLE users ADD COLUMN inRanking INTEGER NOT NULL DEFAULT 0');
+}
+
+function metres(a: TrackPoint, b: TrackPoint) {
+  const rad = Math.PI / 180, dLat = (b[1] - a[1]) * rad, dLng = (b[2] - a[2]) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6_371_008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+const intIn = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : null);
+const matching = (v: unknown, pattern: RegExp) => (typeof v === 'string' && pattern.test(v) ? v : null);
+
+/** A point as the app sends it, or null when its place or time makes no sense. */
+function cleanPoint(raw: unknown, now: number): TrackPoint | null {
+  if (!Array.isArray(raw)) return null;
+  const [t, lat, lng, ...rest] = raw;
+  if (!(typeof t === 'number' && t > 1_577_836_800_000 && t < now + 86_400_000)) return null;
+  if (!(typeof lat === 'number' && typeof lng === 'number' && Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return null;
+  const others = (Array.isArray(rest[7]) ? rest[7].slice(0, 3) : []).filter(Array.isArray).map(cleanReading).filter(r => r.some(v => v !== null));
+  const point: TrackPoint = [Math.round(t), Math.round(lat * 1e5) / 1e5, Math.round(lng * 1e5) / 1e5, ...cleanReading(rest)];
+  if (others.length) point.push(others);
+  return point;
+}
+
+function cleanReading([rat, dbm, band, cell, rsrq, snr, plmn]: unknown[]): SimReading {
+  return [
+    typeof rat === 'string' && RATS.has(rat) ? rat : null, intIn(dbm, -150, -20), matching(band, /^[\w .+-]{1,12}$/),
+    matching(cell, /^[A-Z]{2,5}:\d{0,12}:\d{0,4}:\d{0,7}$/), intIn(rsrq, -50, 30), intIn(snr, -40, 60), matching(plmn, /^\d{5,6}$/),
+  ];
+}
+
+/** The route as the SIM of [plmn] saw it: on a phone with two SIMs each point holds both readings. */
+export function trackOfNetwork(track: TrackPoint[], plmn: string): TrackPoint[] {
+  return track.map(p => {
+    if (p[9] === plmn) return p;
+    const other = p[10]?.find(o => o[6] === plmn);
+    return [p[0], p[1], p[2], ...(other ?? [null, null, null, null, null, null, plmn] as SimReading)] as TrackPoint;
+  });
+}
+
+/** Stores the routes of one request; a route sent again replaces its earlier copy. Returns their start times. */
+export function addTracks(db: DatabaseSync, userId: string, body: unknown): { stored: number[] } {
+  const list = (body as { trips?: unknown })?.trips;
+  if (!Array.isArray(list) || !list.length) throw new Error('Brak tras.');
+  if (list.length > MAX_TRACKS_PER_UPLOAD) throw new Error(`Za dużo tras w jednym zapytaniu (maks. ${MAX_TRACKS_PER_UPLOAD}).`);
+  const now = Date.now();
+  const stored: number[] = [];
+  const insert = db.prepare(`INSERT INTO tracks(id,userId,startedAt,endedAt,points,meters,avgDbm,cells,rats,plmns,data,createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(userId,startedAt) DO UPDATE SET endedAt=excluded.endedAt, points=excluded.points, meters=excluded.meters, avgDbm=excluded.avgDbm,
+      cells=excluded.cells, rats=excluded.rats, plmns=excluded.plmns, data=excluded.data`);
+  let count = Number((db.prepare('SELECT COUNT(*) AS n FROM tracks WHERE userId=?').get(userId) as { n: number }).n);
+  const exists = db.prepare('SELECT 1 FROM tracks WHERE userId=? AND startedAt=?');
+  db.exec('BEGIN');
+  try {
+    for (const trip of list) {
+      const raw = (trip as { points?: unknown })?.points;
+      if (!Array.isArray(raw)) continue;
+      if (raw.length > MAX_TRACK_POINTS) throw new Error(`Trasa ma za dużo punktów (maks. ${MAX_TRACK_POINTS}).`);
+      const points = raw.map(p => cleanPoint(p, now)).filter((p): p is TrackPoint => p !== null).sort((a, b) => a[0] - b[0]);
+      if (points.length < 2) continue;
+      const startedAt = points[0][0];
+      if (!exists.get(userId, startedAt)) {
+        if (count >= MAX_TRACKS_PER_USER) throw new Error(`Na koncie jest już ${MAX_TRACKS_PER_USER} tras. Usuń starsze na btmap.pl.`);
+        count++;
+      }
+      let length = 0;
+      for (let i = 1; i < points.length; i++) length += metres(points[i - 1], points[i]);
+      const signal = points.map(p => p[4]).filter((v): v is number => v !== null);
+      insert.run(
+        randomUUID(), userId, startedAt, points[points.length - 1][0], points.length, Math.round(length),
+        signal.length ? Math.round(signal.reduce((a, b) => a + b, 0) / signal.length) : null,
+        new Set(points.map(p => p[6]).filter(Boolean)).size,
+        [...new Set(points.map(p => p[3]).filter(Boolean))].join(','), [...new Set(points.flatMap(p => [p[9], ...(p[10] ?? []).map(o => o[6])]).filter(Boolean))].join(','),
+        deflateSync(JSON.stringify(points)), new Date().toISOString(),
+      );
+      stored.push(startedAt);
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  return { stored };
+}
+
+const SUMMARY = 'id,startedAt,endedAt,points,meters,avgDbm,cells,rats,plmns';
+const summary = (r: Record<string, unknown>) => ({
+  ...r, rats: String(r.rats || '').split(',').filter(Boolean), plmns: String(r.plmns || '').split(',').filter(Boolean),
+});
+
+export const listTracks = (db: DatabaseSync, userId: string) =>
+  (db.prepare(`SELECT ${SUMMARY} FROM tracks WHERE userId=? ORDER BY startedAt DESC LIMIT ${MAX_TRACKS_PER_USER}`).all(userId) as Array<Record<string, unknown>>).map(summary);
+
+export function getTrack(db: DatabaseSync, userId: string, id: string) {
+  const row = db.prepare(`SELECT ${SUMMARY},data FROM tracks WHERE id=? AND userId=?`).get(id, userId) as (Record<string, unknown> & { data: Uint8Array }) | undefined;
+  if (!row) return null;
+  const { data, ...rest } = row;
+  return { ...summary(rest), track: JSON.parse(inflateSync(data).toString('utf8')) as TrackPoint[] };
+}
+
+/** The owner's routes, newest first, up to about [maxPoints] points in all. */
+export function* recentTracks(db: DatabaseSync, userId: string, maxPoints = 100_000): Generator<TrackPoint[]> {
+  let left = maxPoints;
+  for (const row of db.prepare('SELECT points,data FROM tracks WHERE userId=? ORDER BY startedAt DESC').iterate(userId) as Iterable<{ points: number; data: Uint8Array }>) {
+    if ((left -= row.points) < 0) return;
+    yield JSON.parse(inflateSync(row.data).toString('utf8')) as TrackPoint[];
+  }
+}
+
+export const deleteTrack = (db: DatabaseSync, userId: string, id: string) => Number(db.prepare('DELETE FROM tracks WHERE id=? AND userId=?').run(id, userId).changes);
+export const deleteAllTracks = (db: DatabaseSync, userId: string) => Number(db.prepare('DELETE FROM tracks WHERE userId=?').run(userId).changes);
+
+/** Adds accepted coverage measurements to a listed user's monthly count: a number only, no places. */
+export function countCoverage(db: DatabaseSync, userId: string, samples: number) {
+  if (samples > 0) db.prepare(`INSERT INTO coverage_contributions(userId,month,samples) VALUES(?,?,?)
+    ON CONFLICT(userId,month) DO UPDATE SET samples=samples+excluded.samples`).run(userId, new Date().toISOString().slice(0, 7), samples);
+}
+
+/**
+ * Most active contributors. Routes and coverage list only users who turned the ranking on;
+ * stations count approved ones, whose author is already shown publicly in the station's history.
+ */
+export function contributors(db: DatabaseSync, period: 'month' | 'all') {
+  const month = new Date().toISOString().slice(0, 7);
+  const since = period === 'month' ? `${month}-01T00:00:00.000Z` : '';
+  const listed = "u.inRanking=1 AND COALESCE(u.role,'USER')<>'BLOCKED'";
+  const rows = (sql: string, ...args: Array<string | number>) => db.prepare(sql).all(...args) as Array<Record<string, string | number>>;
+  return {
+    period, month,
+    routes: rows(`SELECT u.nick, SUM(t.meters) AS meters, COUNT(*) AS routes, SUM(t.points) AS points FROM tracks t JOIN users u ON u.id=t.userId
+      WHERE ${listed} AND t.startedAt>=? GROUP BY u.id ORDER BY meters DESC, u.nick LIMIT 20`, since ? Date.parse(since) : 0),
+    coverage: rows(`SELECT u.nick, SUM(c.samples) AS samples FROM coverage_contributions c JOIN users u ON u.id=c.userId
+      WHERE ${listed} AND c.month>=? GROUP BY u.id ORDER BY samples DESC, u.nick LIMIT 20`, period === 'month' ? month : ''),
+    stations: rows(`SELECT u.nick, COUNT(*) AS stations FROM towers t JOIN users u ON u.nick=t.addedBy
+      WHERE t.source='BTMAP' AND t.status='APPROVED' AND COALESCE(u.role,'USER')<>'BLOCKED' AND COALESCE(t.createdAt,'')>=?
+      GROUP BY u.id ORDER BY stations DESC, u.nick LIMIT 20`, since),
+  };
+}

@@ -502,6 +502,7 @@ export default function SettingsDialog({
                       options={[
                         { value: 'pl', label: 'Polski (PL)' },
                         { value: 'en', label: 'English (EN)' },
+                        { value: 'uk', label: 'Українська (UK)' },
                       ]}
                     />
                   }

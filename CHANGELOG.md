@@ -1,5 +1,49 @@
 # Changelog BTMap
 
+## v2.1.0 (2026-12-19)
+
+Pierwsze publiczne wydanie BTMap v2 pod adresem btmap.pl.
+
+### Aplikacja na telefon (PWA)
+- **BTMap na ekranie głównym**: stronę można dodać do ekranu głównego iPhone'a i Androida. Otwiera się wtedy w osobnym oknie bez paska przeglądarki, z ikoną BTMap, i uwzględnia wycięcia ekranu. Szkielet strony jest w pamięci telefonu, więc start jest szybki; dane stacji i mapy zawsze idą z sieci.
+
+### Mapa zasięgu
+- **Zasięg z pomiarów użytkowników** aplikacji BTMap Mobile: kwadraty ~100 m w kolorze operatora, z filtrem pasma. Kafelki nie tną już plam na krawędziach, a stacje można na tej mapie ukryć.
+- **Statystyki pokrycia**: udział zmierzonego obszaru dla każdego operatora i pasma, osobno dla Polski, Rumunii i Ukrainy.
+
+### Ukraina na mapie
+- **Stacje, statystyki i mapa zasięgu Ukrainy**: Kyivstar, Vodafone UA i lifecell w ich kolorach; 3Mob liczy się jako Vodafone UA, bo korzysta z jego sieci. Ukraiński regulator nie publikuje wykazu stacji, więc są tylko dane społeczności.
+
+### Konto
+- **Logowanie przez Google**. Konto z tym samym potwierdzonym adresem e-mail zostaje połączone z kontem Google.
+
+### Dodawanie stacji
+- **Ten sam maszt**: przy dodawaniu stacji z UKE można wskazać na mapie stację z bazy BTMap na tym samym maszcie, a nowa stacja przejmie jej położenie.
+
+### Rumunia na mapie
+- **Stacje z Rumunii**: ponad 700 stacji Orange RO, Vodafone RO, Telekom RO i Digi RO z bazy NetMonstera użytkownika z Rumunii (za jego zgodą). Komórki wpisane pod kilkoma sieciami (współdzielenie RAN) trafiają do operatora, pod którym widziano je najczęściej.
+- **Filtry dopasowują się do kraju** na środku mapy: w Rumunii operatorzy RO i rumuńskie pasma, bez województw; wybory, których nie ma w nowym kraju, same się czyszczą.
+- **Dodawanie stacji w Rumunii**: formularz startuje w miejscu, które oglądasz, operatorzy i plan pasm zależą od kraju pinezki, walidacja sprawdza pasmo zamiast polskich zakresów operatorów.
+- **Wyszukiwarka**: prefiks `226 10` wskazuje Orange RO (`226 01` Vodafone, `226 03` Telekom, `226 05` Digi).
+- Rumuński regulator (ANCOM) nie publikuje wykazu stacji, więc w Rumunii są tylko dane społeczności.
+
+### Statystyki Rumunii
+- **Nowa sekcja „Rumunia”** w statystykach: liczba stacji i komórek, operatorzy RO w ich kolorach, technologie, pasma z podziałem na operatorów i stacje w każdym okręgu (județ, z kodu w nazwie stacji, np. „MM” → Maramureș). Statystyki Polski liczą tylko stacje w Polsce.
+- Komórki z bazy BTMap liczą się w statystykach jako pojedyncze komórki (a nie 3 sektory), a pasma „1800 (b3)” trafiają do „1800”.
+
+### Komórki w karcie stacji
+- **Tabela jak w logu NetMonstera**: komórki z bazy BTMap w kolumnach Pasmo, Azymut, eNBID/gNBID, CLID, ECI/NCI, PCI, EARFCN (z częstotliwością MHz) i Notatki; w nagłówku technologii TAC/LAC.
+- **Nowe komórki na zielono, zmienione na żółto** przez 30 dni, z datą dodania lub zmiany. Daty zapisują się przy każdej zmianie stacji; nowe pozwolenia UKE też podświetlają się na zielono.
+- **Edycja stacji z bazy BTMap** zmienia ją na miejscu zamiast tworzyć kopię.
+
+### Opcje tylko tam, gdzie działają
+- Poza Polską pasek mapy, filtry i karta stacji pokazują tylko to, co ma dane: bez mapy zasięgu, warstw PEM i radiolinii, wyboru źródła UKE, CDMA/IoT, audytu operatorów i profilu terenu (wymaga parametrów anten z SI2PEM).
+
+### Poprawki
+- **Filtr pasm** obejmuje komórki z bazy BTMap zapisane jako „1800 (b3)”.
+- **Karta stacji**: dla komórek społeczności zamiast pustego pola pozwolenia widać eNB:CID, PCI i EARFCN; raporty SI2PEM tylko dla stacji w Polsce.
+- **Statystyki** liczą tylko stacje w Polsce.
+
 ## v2.0.4 (2026-11-15)
 
 Wyszukiwanie komórek 5G SA prosto z NetMonstera, odnajdywanie stacji Play po gNB/eNB, rzeczywiste wysokości anten z Rejestru Urządzeń UKE, odświeżone statystyki i formularz zgłoszeń oraz seria poprawek synchronizacji, bezpieczeństwa i mapy.

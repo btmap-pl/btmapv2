@@ -22,19 +22,30 @@ import {
   History,
   ChevronRight,
   Navigation,
+  Share2,
+  BadgeCheck,
+  Pencil,
+  MessageSquare,
+  Image as ImageIcon,
 } from 'lucide-react';
 import type { Tower, Operator, Band, User, NodeLinkSuggestion } from '../types';
 import { cachedPemReports, freshPemReports, loadPemReports, pemSummary } from '../lib/pemCache';
 import PemReportsDialog from './PemReportsDialog';
+import { COUNTRIES, countryAt, type CountryCode } from '../../shared/countries';
+import { channelMhz } from '../../shared/radioBands';
+import { calculateEci } from '../../shared/cellValidation';
 import PemReportList from './PemReportList';
+import StationPhotos from './StationPhotos';
 import StationComments from './StationComments';
+import { AzimuthsTab, OperatorTile, SameLocation } from './StationSheetParts';
 import NodeLinksSection from './NodeLinksSection';
 import StationHistoryDialog from './StationHistoryDialog';
 import NavigationDialog from './NavigationDialog';
 import { formatDms } from '../lib/geoCoords';
 import type { PemReportsResult } from '../../shared/pem';
 import { operatorColor, towerTechs } from '../lib/constants';
-import { useI18n } from '../lib/i18n';
+import { useI18n, say, ukAgo } from '../lib/i18n';
+import { storedValue } from '../lib/formI18n';
 
 const technologyNames: Record<string, string> = {
   '5G': '5G NR',
@@ -60,26 +71,28 @@ type Props = {
 };
 
 function formatRelativeTime(dateStr?: string | null, isPl = true): string {
-  if (!dateStr) return isPl ? 'Brak daty' : 'No date';
+  if (!dateStr) return say('Brak daty', 'No date');
   const d = new Date(dateStr);
   if (isNaN(d.getTime())) return dateStr;
   const now = new Date();
   const diffMs = Math.max(0, now.getTime() - d.getTime());
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  const uk = ukAgo(diffDays);
+  if (uk) return uk;
 
-  if (diffDays < 1) return isPl ? 'dzisiaj' : 'today';
-  if (diffDays === 1) return isPl ? 'wczoraj' : 'yesterday';
+  if (diffDays < 1) return say('dzisiaj', 'today');
+  if (diffDays === 1) return say('wczoraj', 'yesterday');
   if (diffDays < 30) return isPl ? `${diffDays} dni temu` : `${diffDays} days ago`;
 
   const diffMonths = Math.floor(diffDays / 30.44);
   if (diffMonths < 12) {
-    if (diffMonths <= 1) return isPl ? '1 miesiąc temu' : '1 month ago';
+    if (diffMonths <= 1) return say('1 miesiąc temu', '1 month ago');
     if (diffMonths >= 2 && diffMonths <= 4) return isPl ? `${diffMonths} miesiące temu` : `${diffMonths} months ago`;
     return isPl ? `${diffMonths} miesięcy temu` : `${diffMonths} months ago`;
   }
 
   const diffYears = Math.floor(diffDays / 365.25);
-  if (diffYears <= 1) return isPl ? '1 rok temu' : '1 year ago';
+  if (diffYears <= 1) return say('1 rok temu', '1 year ago');
   if (diffYears >= 2 && diffYears <= 4) return isPl ? `${diffYears} lata temu` : `${diffYears} years ago`;
   return isPl ? `${diffYears} lat temu` : `${diffYears} years ago`;
 }
@@ -137,6 +150,75 @@ function techGen(tech: string) {
 function recordedModes(bands: Band[]): Array<'SA' | 'NSA'> {
   const modes = new Set(bands.map(b => String(b.mode || '').toUpperCase()));
   return (['SA', 'NSA'] as const).filter(mode => modes.has(mode));
+}
+
+/** Cells added or changed within this many days are highlighted (green / yellow). */
+const RECENT_CELL_DAYS = 30;
+const isRecent = (date?: string) => Boolean(date) && Date.now() - Date.parse(date!) < RECENT_CELL_DAYS * 86_400_000;
+
+/** Community cells (no UKE permit) carry their field identity: shown in columns, like a NetMonster log. */
+const isFieldCells = (bands: Band[]) =>
+  bands.every(b => !b.permit) && bands.some(b => b.nodeId != null || b.pci != null || b.earfcn != null);
+
+function cellStatus(b: Band): 'new' | 'modified' | null {
+  if (isRecent(b.modifiedAt)) return 'modified';
+  if (isRecent(b.addedAt) || b.isNew) return 'new';
+  return null;
+}
+
+function FieldCellTable({ tech, bands, isPl }: { tech: string; bands: Band[]; isPl: boolean }) {
+  const nr = tech === '5G';
+  const legacy = tech === 'UMTS' || tech === 'GSM';
+  const nodeLabel = nr ? 'gNBID' : tech === 'LTE' ? 'eNBID' : tech === 'UMTS' ? 'RNC' : '—';
+  const physLabel = tech === 'UMTS' ? 'PSC' : tech === 'GSM' ? 'BSIC' : 'PCI';
+  const channelLabel = nr ? 'NR-ARFCN' : tech === 'LTE' ? 'EARFCN' : tech === 'UMTS' ? 'UARFCN' : 'ARFCN';
+  const date = (d?: string) => (d ? new Date(d).toLocaleDateString(isPl ? 'pl-PL' : 'en-GB', { day: 'numeric', month: 'short' }) : '');
+  return (
+    <div className="cell-table-wrap">
+      <table className="cell-table cell-table-field">
+        <thead>
+          <tr>
+            <th>{say('Pasmo', 'Band')}</th>
+            <th>{say('Azymut', 'Azimuth')}</th>
+            {!legacy || tech === 'UMTS' ? <th>{nodeLabel}</th> : null}
+            <th>{legacy ? 'CID' : 'CLID'}</th>
+            {!legacy && <th>{nr ? 'NCI' : 'ECI'}</th>}
+            <th>{physLabel}</th>
+            <th>{channelLabel}</th>
+            <th>{say('Notatki', 'Notes')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {bands.map((b, idx) => {
+            const status = cellStatus(b);
+            const mhz = channelMhz(tech, b.earfcn);
+            const eci = !legacy && b.nodeId != null && b.cellId != null ? calculateEci(b.nodeId, b.cellId, nr ? '5G' : 'LTE') : null;
+            return (
+              <tr key={idx} className={status ? `cell-row-${status}` : undefined}>
+                <td className="cell-col-pasmo">
+                  <strong className="cell-pasmo-main">{b.band || '—'}</strong>
+                  {b.mode && <span className={`cell-mode-tag mode-${b.mode.toLowerCase()}`}>{b.mode}</span>}
+                </td>
+                <td>{b.azimuth != null ? `${b.azimuth}°` : '—'}</td>
+                {!legacy || tech === 'UMTS' ? <td className="cell-num">{b.nodeId ?? '—'}</td> : null}
+                <td className="cell-num">{b.cellId ?? '—'}</td>
+                {!legacy && <td className="cell-num">{eci ?? '—'}</td>}
+                <td className="cell-num">{b.pci ?? '—'}</td>
+                <td className="cell-num">
+                  {b.earfcn ?? '—'}
+                  {mhz != null && <span className="cell-freq"> {mhz.toFixed(1)} MHz</span>}
+                </td>
+                <td>
+                  {status === 'modified' && <span className="cell-date-badge is-modified" title={say('Zmieniona komórka', 'Changed cell')}>✎ {date(b.modifiedAt)}</span>}
+                  {status === 'new' && <span className="cell-date-badge is-new" title={say('Nowa komórka', 'New cell')}>+ {date(b.addedAt) || (say('nowa', 'new'))}</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: string) => void }) {
@@ -208,14 +290,23 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
                   <strong>{gen.label}</strong>
                 </span>
                 <span className="cell-tech-count">
-                  ({techBands.length} {techBands.length === 1 ? (isPl ? 'pasmo' : 'band') : techBands.length < 5 ? (isPl ? 'pasma' : 'bands') : (isPl ? 'pasm' : 'bands')})
+                  ({techBands.length} {techBands.length === 1 ? (say('pasmo', 'band')) : techBands.length < 5 ? (say('pasma', 'bands')) : (say('pasm', 'bands'))})
                 </span>
                 {gen.gen === '5G' && recordedModes(techBands).length > 0 && (
-                  <span className="cell-tag cell-tag-5g-mode" title={isPl ? 'Tryb 5G wpisany przy komórkach tej stacji' : '5G mode recorded for the cells of this station'}>
+                  <span className="cell-tag cell-tag-5g-mode" title={say('Tryb 5G wpisany przy komórkach tej stacji', '5G mode recorded for the cells of this station')}>
                     <span>5G</span>
                     <strong>{recordedModes(techBands).join(' / ')}</strong>
                   </span>
                 )}
+                {(() => {
+                  const areas = [...new Set(techBands.map(b => (tech === 'UMTS' || tech === 'GSM' ? b.lac : b.tac)).filter(v => v != null))];
+                  return areas.length === 1 ? (
+                    <span className="cell-tag">
+                      <span>{tech === 'UMTS' || tech === 'GSM' ? 'LAC' : 'TAC'}</span>
+                      <strong>{areas[0]}</strong>
+                    </span>
+                  ) : null;
+                })()}
                 {op.stationIds?.[0] && (
                   <span
                     className="cell-tag"
@@ -223,7 +314,7 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
                       e.stopPropagation();
                       void copyId(op.stationIds![0]);
                     }}
-                    title={isPl ? "Kopiuj ID stacji" : "Copy station ID"}
+                    title={say("Kopiuj ID stacji", "Copy station ID")}
                   >
                     <span>ID</span>
                     <strong>{op.stationIds[0]}</strong>
@@ -234,20 +325,27 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
               <ChevronDown size={17} className={`cell-chevron ${isCollapsed ? 'rotated' : ''}`} />
             </button>
 
-            {!isCollapsed && (
+            {!isCollapsed && isFieldCells(techBands) && <FieldCellTable tech={tech} bands={techBands} isPl={isPl} />}
+            {!isCollapsed && !isFieldCells(techBands) && (
               <div className="cell-table-wrap">
                 <table className="cell-table">
                   <thead>
                     <tr>
                       <th className="cell-col-pasmo">{t.detailsColBand}</th>
-                      <th className="cell-col-zastosowanie">{isPl ? 'Zastosowanie' : 'Application'}</th>
-                      <th className="cell-col-details">{isPl ? 'Szczegóły pozwolenia / ECI / PCI' : 'Permit details / ECI / PCI'}</th>
+                      <th className="cell-col-zastosowanie">{say('Zastosowanie', 'Application')}</th>
+                      <th className="cell-col-details">{say('Szczegóły pozwolenia / ECI / PCI', 'Permit details / ECI / PCI')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {techBands.map((b, idx) => {
                       const meta = bandMeta(tech, b.band);
-                      const permitNo = b.permit?.match(/^([^\[-]+)/)?.[1]?.trim() || (b.permit || '—');
+                      // Community cells carry no permit: show the cell identity reported from the field instead.
+                      const cellIdentity = [
+                        b.nodeId != null ? `${tech === '5G' ? 'gNB' : 'eNB'} ${b.nodeId}${b.cellId != null ? `:${b.cellId}` : ''}` : null,
+                        b.pci != null ? `PCI ${b.pci}` : null,
+                        b.earfcn != null ? `${tech === '5G' ? 'NR-ARFCN' : tech === 'LTE' ? 'EARFCN' : 'ARFCN'} ${b.earfcn}` : null,
+                      ].filter(Boolean).join(' · ');
+                      const permitNo = b.permit?.match(/^([^\[-]+)/)?.[1]?.trim() || b.permit || cellIdentity || '—';
                       const permitType = b.permit?.match(/\[([^\]]+)\]/)?.[1] || null;
                       const expMatch = b.permit?.match(/expires\s+(\d{4}-\d{2}-\d{2})/);
                       const wpisMatch = b.entryDate || b.permit?.match(/wpis\s+(\d{4}-\d{2}-\d{2})/)?.[1] || null;
@@ -256,7 +354,7 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
                       const permitYear = b.permit?.match(/\/(\d{2})\s/)?.[1];
                       const expiryDate = expMatch
                         ? expMatch[1].startsWith('2099')
-                          ? (isPl ? 'Bezterminowo' : 'Indefinite')
+                          ? (say('Bezterminowo', 'Indefinite'))
                           : expMatch[1]
                         : null;
                       const azList = Array.isArray(b.azimuths) && b.azimuths.length > 0
@@ -264,7 +362,7 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
                         : (b.azimuth != null ? [b.azimuth] : []);
 
                       return (
-                        <tr key={idx}>
+                        <tr key={idx} className={cellStatus(b) ? `cell-row-${cellStatus(b)}` : undefined}>
                           <td className="cell-col-pasmo">
                             <strong className="cell-pasmo-main">{b.band}</strong>
                             {/* Only a mode entered for the cell is shown; the UKE registry has none and it is not inferred from the band. */}
@@ -272,14 +370,14 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
                               <span className={`cell-mode-tag mode-${b.mode.toLowerCase()}`} title={`Tryb 5G ${b.mode}`}>{b.mode}</span>
                             )}
                             {azList.length > 0 && (
-                              <span className="cell-azimuth-tag" title={isPl ? 'Azymuty sektorów' : 'Sector azimuths'}>
+                              <span className="cell-azimuth-tag" title={say('Azymuty sektorów', 'Sector azimuths')}>
                                 {azList.map(a => `${a}°`).join(' / ')}
                               </span>
                             )}
                           </td>
                           <td className="cell-col-zastosowanie">
                             <span className="cell-pasmo-sub">
-                              {meta.tag} | {b.duplex || meta.duplex} | {b.sectors ? `${b.sectors} ${isPl ? 'sekt.' : 'sect.'}` : meta.macro}
+                              {meta.tag} | {b.duplex || meta.duplex} | {b.sectors ? `${b.sectors} ${say('sekt.', 'sect.')}` : meta.macro}
                             </span>
                           </td>
                           <td className="cell-col-details">
@@ -292,7 +390,7 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
                                   <span className="cell-badge-type">[{permitType}]</span>
                                 )}
                                 {isNewPermit && (
-                                  <span className="cell-badge-new-2026" title={isPl ? 'Nowy wpis / pozwolenie w rejestrze BIP UKE' : 'New BIP UKE registry entry / permit'}>
+                                  <span className="cell-badge-new-2026" title={say('Nowy wpis / pozwolenie w rejestrze BIP UKE', 'New BIP UKE registry entry / permit')}>
                                     ★ {wpisMatch || (isPl ? `Nowe${permitYear ? ` 20${permitYear}` : ''}` : `New${permitYear ? ` 20${permitYear}` : ''}`)}
                                   </span>
                                 )}
@@ -302,9 +400,9 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
                               </div>
                               {(wpisMatch || expiryDate) && (
                                 <span className="cell-expiry">
-                                  {wpisMatch ? `${isPl ? 'Wpis UKE:' : 'Entry:'} ${wpisMatch}` : ''}
+                                  {wpisMatch ? `${say('Wpis UKE:', 'Entry:')} ${wpisMatch}` : ''}
                                   {wpisMatch && expiryDate ? ' · ' : ''}
-                                  {expiryDate ? `${isPl ? 'Ważność:' : 'Expires:'} ${expiryDate}` : ''}
+                                  {expiryDate ? `${say('Ważność:', 'Expires:')} ${expiryDate}` : ''}
                                 </span>
                               )}
                             </div>
@@ -343,6 +441,7 @@ export default function DetailsPanel({
   const [copied, setCopied] = useState<'link' | 'gps' | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [tab, setTab] = useState<'spec' | 'azimuths' | 'comments' | 'photos'>('spec');
 
   const pemOperator = tower.operators[operator]?.name || '';
   const [reportData, setReportData] = useState<{ towerId: string; operator: string; result: PemReportsResult | null }>(
@@ -362,7 +461,11 @@ export default function DetailsPanel({
     setCopied(null);
     setHistoryOpen(false);
     setNavOpen(false);
+    setTab('spec');
   }, [tower.id]);
+
+  const towerCountry = tower.country ? COUNTRIES[tower.country as CountryCode] : countryAt(tower.lat, tower.lng);
+  const isPolish = (towerCountry?.code ?? 'PL') === 'PL';
 
   useEffect(() => {
     let active = true;
@@ -386,7 +489,9 @@ export default function DetailsPanel({
           if (active) setReportLoading(false);
         });
 
-    if (!saved || !freshPemReports(saved) || reportRetry > 0) void load();
+    // SI2PEM covers Poland only.
+    if (!isPolish) setReportLoading(false);
+    else if (!saved || !freshPemReports(saved) || reportRetry > 0) void load();
     else setReportLoading(false);
 
     return () => {
@@ -422,197 +527,104 @@ export default function DetailsPanel({
     }) || [])
     .reduce((max, y) => Math.max(max, y), 0);
   const azimuthSourceLabel = tower.azimuthsSource === 'si2pem'
-    ? (isPl ? 'z raportu SI2PEM' : 'from SI2PEM report')
+    ? (say('z raportu SI2PEM', 'from SI2PEM report'))
     : tower.azimuthsSource === 'verified'
-    ? (isPl ? 'zweryfikowane w terenie' : 'verified on site')
+    ? (say('zweryfikowane w terenie', 'verified on site'))
     : tower.azimuthsSource === 'uke'
-    ? (isPl ? 'z pozwoleń UKE' : 'from UKE permits')
-    : (isPl ? 'ze zgłoszenia terenowego' : 'from field submission');
+    ? (say('z pozwoleń UKE', 'from UKE permits'))
+    : (say('ze zgłoszenia terenowego', 'from field submission'));
   const newPermitsCount = tower.operators
     .flatMap(op => op.bands || [])
     .filter(b => b.isNew).length;
 
   return (
     <aside className="details-panel station-sheet" aria-labelledby="station-sheet-title">
-      <header className="station-sheet-header">
-        <div className="station-sheet-header-top">
-          <div className="station-sheet-identity">
-            <span className="station-sheet-brands">
-              {tower.operators.map(item => (
-                <span key={item.name}>
-                  <i style={{ background: operatorColor(item.name) }} />
-                  {item.name}
-                </span>
-              ))}
-            </span>
-            <span className="station-sheet-id">
-              {tower.operators.length > 1
-                ? tower.operators.map(o => o.stationIds?.[0] || tower.stationId).filter(Boolean).join(' · ')
-                : tower.stationId || tower.operators[0]?.stationIds?.[0] || tower.id}
-            </span>
-            <span className="station-sheet-source">
-              <Database size={12} aria-hidden="true" />
-              {tower.source === 'BTMAP' ? t.detailsSourceBtmap : t.detailsSourceUke}
-            </span>
-            {newPermitsCount > 0 && (
-              <span className="station-sheet-new-badge" title={isPl ? `${newPermitsCount} nowych pozwoleń / wpisów w rejestrze UKE` : `${newPermitsCount} new UKE permits / registry entries`}>
-                ★ {isPl ? `${newPermitsCount} nowych pozwoleń` : `${newPermitsCount} new permits`}
+      <header className="station-sheet-header sh3">
+        <div className="sh3-top">
+          <OperatorTile name={tower.operators[0]?.name || '?'} size={44} />
+          <div className="sh3-title">
+            <p className="sh3-overline">
+              <span>{tower.operators.map(o => o.name).join(' · ') || (say('Stacja', 'Station'))}</span>
+              <span className="sh3-id">
+                {tower.operators.length > 1
+                  ? tower.operators.map(o => o.stationIds?.[0] || tower.stationId).filter(Boolean).join(' · ')
+                  : tower.stationId || tower.operators[0]?.stationIds?.[0] || tower.id}
               </span>
-            )}
-            {tower.operators.some(o => o.name === 'Orange' || o.name === 'T-Mobile') && (
-              <span className="station-networks-badge" title="Stacja współdzielona w ramach sojuszu NetWorkS! (Orange + T-Mobile)">
-                <span className="networks-n-badge">N!</span>
-                <span className="networks-text">NetWorkS!</span>
-              </span>
-            )}
+            </p>
+            <h2 id="station-sheet-title">{tower.address || (say('Stacja bazowa', 'Base station'))}</h2>
+            <p className="sh3-support">
+              {tower.source === 'BTMAP'
+                ? <span className="sh3-verified"><BadgeCheck size={15} aria-hidden="true" />{say('Potwierdzona w BTMap', 'Confirmed in BTMap')}</span>
+                : <span>{t.detailsSourceUke}</span>}
+              <span>{isPolish ? (tower.province || 'Polska') : [tower.province, (towerCountry && say(towerCountry.name.pl, towerCountry.name.en))].filter(Boolean).join(', ')}</span>
+              {tower.mastType && <span>{storedValue(tower.mastType, lang)}</span>}
+              {tower.height != null && tower.height > 0 && <span>{tower.height} m</span>}
+              {newPermitsCount > 0 && <span className="sh3-new">{isPl ? `${newPermitsCount} nowych wpisów UKE` : `${newPermitsCount} new UKE entries`}</span>}
+              {tower.operators.some(o => o.name === 'Orange' || o.name === 'T-Mobile') && <span title={say('Sieć współdzielona Orange i T-Mobile', 'Network shared by Orange and T-Mobile')}>NetWorkS!</span>}
+            </p>
           </div>
-
-          {/* Action buttons on top right */}
-          <div className="station-sheet-actions">
-            {onOpenAreaEvaluation && (
-              <button
-                type="button"
-                className="header-profile-btn"
-                onClick={() => onOpenAreaEvaluation([tower.lat, tower.lng])}
-                title="Audyt i ocena 4 operatorów w tej lokalizacji (maks. 3.0 km²)"
-                aria-label="Audyt i ocena 4 operatorów w tej lokalizacji"
-              >
-                <Radar size={14} />
-                <span>{t.detailsAudit}</span>
-              </button>
-            )}
-            {onOpenTerrainProfile && (
-              <button
-                type="button"
-                className="header-profile-btn"
-                onClick={() => onOpenTerrainProfile(tower)}
-                title="Profil terenu i widoczność optyczna (Line-of-Sight)"
-                aria-label="Profil terenu i widoczność optyczna"
-              >
-                <Mountain size={14} />
-                <span>{t.detailsTerrainProfile}</span>
-              </button>
-            )}
+          <div className="sh3-actions">
+            <button className="sh3-icon" onClick={() => void copy('link')} aria-label={copied === 'link' ? t.detailsLinkCopied : t.detailsCopyLink} title={t.detailsCopyLink}>
+              {copied === 'link' ? <Check size={18} /> : <Share2 size={18} />}
+            </button>
             {onOpenCreateStation && (
-              <button
-                type="button"
-                className="header-create-station-btn"
-                onClick={() => onOpenCreateStation(tower)}
-                title="Zgłoś aktualizację lub edycję stacji w bazie BTMap"
-                aria-label="Zgłoś aktualizację lub edycję stacji w bazie BTMap"
-              >
-                <Plus size={14} />
-                <span>{tower.source === 'BTMAP' ? t.detailsEditStation : t.detailsCreateStation}</span>
+              <button type="button" className="sh3-tonal" onClick={() => onOpenCreateStation(tower)} title={say('Zgłoś aktualizację lub edycję stacji w bazie BTMap', 'Submit an update of the station to BTMap')}>
+                {tower.source === 'BTMAP' ? <Pencil size={16} /> : <Plus size={16} />}
+                <span>{tower.source === 'BTMAP' ? (say('Edytuj', 'Edit')) : (say('Dodaj do BTMap', 'Add to BTMap'))}</span>
               </button>
             )}
-            <button
-              type="button"
-              className="header-profile-btn header-nav-btn"
-              onClick={() => setNavOpen(true)}
-              title={isPl ? "Nawiguj do stacji (Google Maps, Waze, Apple Maps, GPX)" : "Navigate to station (Google Maps, Waze, Apple Maps, GPX)"}
-              aria-label={isPl ? "Nawiguj do stacji" : "Navigate to station"}
-            >
-              <Navigation size={14} />
-              <span>{t.detailsNavigate}</span>
-            </button>
-            {tower.source === 'BTMAP' && (
-              <button
-                type="button"
-                className="header-profile-btn"
-                onClick={() => setHistoryOpen(true)}
-                title={isPl ? "Historia zmian stacji w bazie BTMap" : "Station change history in the BTMap database"}
-                aria-label={isPl ? "Historia zmian stacji w bazie BTMap" : "Station change history in the BTMap database"}
-              >
-                <History size={14} />
-                <span>{isPl ? 'Historia' : 'History'}</span>
-              </button>
-            )}
-            <button
-              className="icon-button"
-              onClick={() => void copy('link')}
-              aria-label={copied === 'link' ? t.detailsLinkCopied : t.detailsCopyLink}
-              title={t.detailsCopyLink}
-            >
-              {copied === 'link' ? <Check size={17} /> : <Copy size={17} />}
-            </button>
-            <button
-              className="icon-button"
-              onClick={onClose}
-              aria-label={t.detailsCloseAria}
-              title="Zamknij"
-            >
-              <X size={19} />
+            <button className="sh3-icon" onClick={onClose} aria-label={t.detailsCloseAria} title={say('Zamknij', 'Close')}>
+              <X size={20} />
             </button>
           </div>
         </div>
 
-        <h2 id="station-sheet-title">{tower.address || 'Stacja bazowa'}</h2>
-        <div className="station-sheet-meta">
-          <span>
-            <MapPin size={13} aria-hidden="true" />
-            {tower.province || 'Polska'}
-          </span>
-          {tower.mastType && (
-            <span>
-              <Building2 size={13} aria-hidden="true" />
-              {tower.mastType}
-            </span>
+        <div className="sh3-chips">
+          {tower.source === 'BTMAP' && (
+            <button type="button" onClick={() => setHistoryOpen(true)}><History size={16} />{say('Historia', 'History')}</button>
           )}
+          <button type="button" onClick={() => setNavOpen(true)}><Navigation size={16} />{t.detailsNavigate}</button>
+          {onOpenTerrainProfile && towerCountry?.features.terrainProfile !== false && (
+            <button type="button" onClick={() => onOpenTerrainProfile(tower)}><Mountain size={16} />{say('Profil terenu', 'Terrain')}</button>
+          )}
+          {onOpenAreaEvaluation && towerCountry?.features.areaEvaluation !== false && (
+            <button type="button" onClick={() => onOpenAreaEvaluation([tower.lat, tower.lng])}><Radar size={16} />{t.detailsAudit}</button>
+          )}
+          {tower.createdAt && <span className="sh3-date">{tower.source === 'BTMAP' ? (say('Dodano', 'Added')) : (say('W bazie od', 'Listed'))} {formatRelativeTime(tower.createdAt, isPl)}</span>}
         </div>
-        <div className="station-sheet-techs" aria-label="Technologie na stacji">
-          {towerTechs(tower).map(t => (
-            <span key={t}>{technologyNames[t] || t}</span>
-          ))}
-          {tower.azimuths && tower.azimuths.length > 0 && (
-            <div className="station-azimuths-group" title={`${isPl ? 'Kierunki sektorów anten nadawczych' : 'Antenna sector directions'} · ${azimuthSourceLabel} (${isPl ? 'kliknij, aby podświetlić na mapie' : 'click to highlight on the map'})`}>
-              <Compass size={11} aria-hidden="true" />
-              {tower.azimuths.map((a, idx) => (
-                <button
-                  key={`${a}-${idx}`}
-                  type="button"
-                  className="station-azimuth-chip-btn"
-                  onClick={() => onSelectSector?.(a, idx + 1)}
-                  title={isPl ? `Podświetl Sektor ${idx + 1} (${a}°) na mapie` : `Highlight Sector ${idx + 1} (${a}°) on map`}
-                >
-                  S{idx + 1}: {a}°
-                </button>
-              ))}
-              <small style={{ opacity: 0.75, marginLeft: '4px' }}>{azimuthSourceLabel}</small>
-            </div>
-          )}
-          {tower.azimuthsSource === 'unknown' && (
-            <div className="station-azimuths-group" title={isPl ? 'Azymuty pokazujemy tylko wtedy, gdy pochodzą z raportu SI2PEM, pozwoleń UKE lub zgłoszenia terenowego. Nie są szacowane.' : 'Azimuths are shown only when they come from an SI2PEM report, UKE permits or a field submission. They are never estimated.'}>
-              <Compass size={11} aria-hidden="true" />
-              <small style={{ opacity: 0.75 }}>{isPl ? 'Azymuty: brak danych' : 'Azimuths: no data'}</small>
-            </div>
-          )}
-        </div>
+        <SameLocation tower={tower} onSelect={onSelectTower} isPl={isPl} />
         <span className="sr-only" role="status">
           {copied === 'link' ? t.detailsLinkCopied : copied === 'gps' ? t.detailsGpsCopied : ''}
         </span>
       </header>
 
-      {/* Main scrollable body with facts and bands */}
+      {/* Main scrollable body: specification, azimuths, comments and photos in tabs */}
       <div className="station-sheet-scroll">
-        {/* Change history: only for stations of the BTMap database, and only their changes there */}
-        {tower.source === 'BTMAP' && (
-          <button
-            type="button"
-            className="station-history-meta-bar"
-            onClick={() => setHistoryOpen(true)}
-          >
-            <span className="sh-meta-bar-dates">
-              {isPl
-                ? `Dodano do BTMap: ${formatRelativeTime(tower.createdAt, true)}`
-                : `Added to BTMap: ${formatRelativeTime(tower.createdAt, false)}`}
-            </span>
-            <span className="sh-meta-bar-action">
-              <span>{isPl ? 'Oś czasu zmian' : 'Change history'}</span>
-              <ChevronRight size={13} />
-            </span>
-          </button>
-        )}
+        <div className="sh3-tabs" role="tablist" aria-label={say('Informacje o stacji', 'Station information')}>
+          {([
+            ['spec', <Signal size={15} key="i" />, say('Specyfikacja', 'Specification'), 0],
+            ['azimuths', <Compass size={15} key="i" />, say('Azymuty', 'Azimuths'), tower.azimuths?.length || 0],
+            ['comments', <MessageSquare size={15} key="i" />, say('Komentarze', 'Comments'), 0],
+            ['photos', <ImageIcon size={15} key="i" />, say('Zdjęcia', 'Photos'), 0],
+          ] as const).map(([key, icon, label, count]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-active' : ''} onClick={() => setTab(key)}>
+              {icon}<span>{label}</span>{count > 0 && <em>{count}</em>}
+            </button>
+          ))}
+        </div>
 
+        {tab === 'azimuths' && <AzimuthsTab tower={tower} isPl={isPl} sourceLabel={azimuthSourceLabel} onSelectSector={onSelectSector} />}
+        {tab === 'comments' && (
+          <StationComments key={`c:${tower.id}`} tower={tower} user={user ?? null} onRequireAuth={onRequireAuth || (() => {})} onNotice={onNotice} onOpenCreateStation={onOpenCreateStation} />
+        )}
+        {tab === 'photos' && (tower.source === 'BTMAP'
+          ? <StationPhotos key={`g:${tower.id}`} tower={tower} user={user ?? null} onRequireAuth={onRequireAuth || (() => {})} onNotice={onNotice} variant="gallery" />
+          : <p className="azimuths-empty">{say('Zdjęcia można dodawać do stacji w bazie BTMap. Ta pochodzi z rejestru UKE: utwórz z niej stację BTMap, aby dodać zdjęcia.', 'Photos can be added to stations in the BTMap database. This one comes from the UKE registry: create a BTMap station from it to add photos.')}</p>)}
+        {tab === 'spec' && <>
+        {/* Photos of a BTMap station: the main one first (UKE records take none) */}
+        {tower.source === 'BTMAP' && (
+          <StationPhotos key={tower.id} tower={tower} user={user ?? null} onRequireAuth={onRequireAuth || (() => {})} onNotice={onNotice} variant="hero" />
+        )}
         <dl className="station-facts">
           <div>
             <dt>
@@ -629,8 +641,8 @@ export default function DetailsPanel({
                   type="button"
                   className="icon-button"
                   onClick={() => setNavOpen(true)}
-                  aria-label={isPl ? "Otwórz nawigację i formaty GPS" : "Open navigation & GPS formats"}
-                  title={isPl ? "Nawiguj do stacji / Formaty GPS" : "Navigate to station / GPS formats"}
+                  aria-label={say("Otwórz nawigację i formaty GPS", "Open navigation & GPS formats")}
+                  title={say("Nawiguj do stacji / Formaty GPS", "Navigate to station / GPS formats")}
                 >
                   <Navigation size={14} />
                 </button>
@@ -649,9 +661,9 @@ export default function DetailsPanel({
           <div>
             <dt>
               <Globe size={16} />
-              {t.detailsProvince}
+              {isPolish ? t.detailsProvince : (say('Kraj', 'Country'))}
             </dt>
-            <dd>{tower.province || (isPl ? 'Brak danych' : 'No data')}</dd>
+            <dd>{isPolish ? (tower.province || (say('Brak danych', 'No data'))) : (towerCountry && say(towerCountry.name.pl, towerCountry.name.en))}</dd>
           </div>
           <div>
             <dt>
@@ -666,10 +678,17 @@ export default function DetailsPanel({
                 : tower.operators[0]?.stationIds?.join(', ') || tower.stationId || tower.id}
             </dd>
           </div>
-          <div className="station-report-fact">
+          <div>
+            <dt>
+              <Signal size={16} />
+              {say('Technologie', 'Technologies')}
+            </dt>
+            <dd>{towerTechs(tower).map(tech => technologyNames[tech] || tech).join(' · ') || '—'}</dd>
+          </div>
+          {isPolish && <div className="station-report-fact">
             <dt>
               <Activity size={16} />
-              {isPl ? 'Raporty PEM' : 'PEM Reports'}
+              {say('Raporty PEM', 'PEM Reports')}
             </dt>
             <dd>
               {tower.operators.length > 1 && (
@@ -703,7 +722,7 @@ export default function DetailsPanel({
                 onSelect={report => setReportOpen(report.id)}
               />
             </dd>
-          </div>
+          </div>}
           {tower.height != null && tower.height > 0 && (
             <div>
               <dt>
@@ -747,19 +766,11 @@ export default function DetailsPanel({
           </section>
         )}
 
-        {/* Komentarze i zdjęcia terenowe (tylko dla stacji w bazie BTMap) */}
-        <StationComments
-          tower={tower}
-          user={user ?? null}
-          onRequireAuth={onRequireAuth || (() => {})}
-          onNotice={onNotice}
-          onOpenCreateStation={onOpenCreateStation}
-        />
-
         <p className="station-data-note">
           <Info size={15} />
           <span>{t.detailsPermitNotice}</span>
         </p>
+        </>}
       </div>
 
       {reportOpen && reports && (

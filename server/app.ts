@@ -16,16 +16,24 @@ import type {createSi2pemSync} from './si2pemSync.ts';
 import type {Tower} from '../src/types.ts';
 import {validateStationSubmission} from '../shared/cellValidation.ts';
 import { MAP_RADIOLINE_LIMIT } from '../shared/mapLimits.ts';
-import { MAX_JSON_BODY_BYTES, MAX_PHOTO_BODY_BYTES, MAX_PHOTO_BYTES } from '../shared/uploadLimits.ts';
+import { MAX_JSON_BODY_BYTES, MAX_PHOTO_BODY_BYTES, MAX_PHOTO_BYTES, MAX_TRACK_BODY_BYTES } from '../shared/uploadLimits.ts';
 import {calculateTerrainProfile, TerrainDataUnavailableError} from './terrainProfile.ts';
 import {evaluateAreaCoverage} from './areaEvaluation.ts';
 import {getTelecomStats, invalidateStatsCache, warmStatsCache} from './stats.ts';
 import {getTowerHistory, recordTowerChange} from './towerHistory.ts';
 import {getKmzCatalog, generateKmzArchive} from './kmzExport.ts';
+import {addCoverage,coverageMeta,coverageVersion,coverageTile,createTileCache,ensureCoverageSchema,coverageStats} from './coverage.ts';
 import {cleanNodeLinkRequest, resolveNodeLink, saveNodeLink, withNodeLinks, getNearestTowers} from './nodeLinks.ts';
+import { countryAt } from '../shared/countries.ts';
+import { addTracks, contributors, countCoverage, deleteAllTracks, deleteTrack, ensureTrackSchema, getTrack, listTracks, recentTracks, trackOfNetwork } from './tracks.ts';
+import { matchTrackStations } from './trackStations.ts';
+import { diffCells, stampCells } from '../shared/cellStamps.ts';
+import { ensureGoogleSchema, googleAccount, googleKeys as defaultGoogleKeys, verifyGoogleIdToken, type GoogleKeyProvider } from './googleAuth.ts';
+import { contentModeration, ensureContentSchema, isContentType } from './content.ts';
+import { registerAdminRoutes, type SyncJobs } from './admin.ts';
 
 type User = { id: string; email: string; nick: string; role: string; points: number; level: number };
-const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level });
+const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level, inRanking:Boolean(user.inRanking) });
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 const text = (value: unknown, max = 500) => typeof value === 'string' ? value.trim().slice(0,max) : '';
 /** The released version, read from package.json so it is stated in one place. */
@@ -47,7 +55,12 @@ const cellNumber = (value: unknown) => value === null || value === undefined || 
 export function createApp(
   db: DatabaseSync,
   si2pem?: ReturnType<typeof createSi2pemSync>,
-  { trustProxy = process.env.TRUST_PROXY }: { trustProxy?: string } = {},
+  {
+    trustProxy = process.env.TRUST_PROXY,
+    googleClientId = process.env.GOOGLE_CLIENT_ID || '',
+    googleKeys = defaultGoogleKeys,
+    syncs = {},
+  }: { trustProxy?: string; googleClientId?: string; googleKeys?: GoogleKeyProvider; syncs?: SyncJobs } = {},
 ) {
   const app = express();
   // Behind a reverse proxy req.ip is the proxy itself, so every visitor would share one rate-limit bucket.
@@ -63,7 +76,8 @@ export function createApp(
   // Only the photo comment endpoint accepts large bodies; everything else stays small.
   const jsonBody = express.json({ limit: MAX_JSON_BODY_BYTES });
   const photoBody = express.json({ limit: MAX_PHOTO_BODY_BYTES });
-  app.use((req, res, next) => (/^\/api\/towers\/[^/]+\/comments\/?$/.test(req.path) ? photoBody : jsonBody)(req, res, next));
+  const trackBody = express.json({ limit: MAX_TRACK_BODY_BYTES });
+  app.use((req, res, next) => (/^\/api\/towers\/[^/]+\/(comments|photos)\/?$/.test(req.path) || req.path === '/api/submit' ? photoBody : /^\/api\/tracks\/?$/.test(req.path) ? trackBody : jsonBody)(req, res, next));
   app.use((req,res,next) => {
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cache-Control','no-store');
@@ -78,9 +92,11 @@ export function createApp(
     next();
   });
   const sessionToken = (req: Request) => req.headers.cookie?.split(';').map(c=>c.trim()).find(c=>c.startsWith('btmap_session='))?.slice(14) || '';
-  const currentUser = (req: Request) => db.prepare('SELECT u.* FROM users u JOIN sessions s ON s.userId=u.id WHERE s.token=? AND s.expiresAt>?').get(digest(sessionToken(req)), Date.now()) as (User & Record<string, unknown>) | undefined;
+  // A blocked account has no session that counts, even one that has not expired yet.
+  const currentUser = (req: Request) => db.prepare("SELECT u.* FROM users u JOIN sessions s ON s.userId=u.id WHERE s.token=? AND s.expiresAt>? AND COALESCE(u.role,'USER')!='BLOCKED'").get(digest(sessionToken(req)), Date.now()) as (User & Record<string, unknown>) | undefined;
   const requireUser = (req: Request,res: Response,next: NextFunction) => { const user=currentUser(req); if(!user) return res.status(401).json({error:'Zaloguj się, aby kontynuować.'}); res.locals.user=user; next(); };
   const requireAdmin = (req: Request,res: Response,next: NextFunction) => { const user=currentUser(req); if(user?.role!=='ADMIN') return res.status(403).json({error:'Ta sekcja wymaga konta administratora.'}); res.locals.user=user; next(); };
+  const BLOCKED = 'To konto zostało zablokowane przez administratora.';
   const log = (nick:string,action:string,target:string) => db.prepare('INSERT INTO logs (id,userNick,action,target,status,createdAt) VALUES (?,?,?,?,?,?)').run(randomUUID(),nick,action,target,'SUCCESS',new Date().toISOString());
   const setSession = (res:Response,id:string) => {
     const token=randomBytes(32).toString('hex');
@@ -122,10 +138,81 @@ export function createApp(
     const ident=text(req.body.email,254);
     const user=db.prepare('SELECT * FROM users WHERE (email=? OR nick=?) COLLATE NOCASE').get(ident,ident) as Record<string,unknown> | undefined;
     if(!user?.password || !await bcrypt.compare(text(req.body.password,128),String(user.password))) return res.status(401).json({error:'Nieprawidłowy login, e-mail lub hasło.'});
+    if(user.role==='BLOCKED') return res.status(403).json({error:BLOCKED});
     setSession(res,String(user.id)); res.json(publicUser(user));
+  });
+  // Sign-in with Google (Google Identity Services); off until GOOGLE_CLIENT_ID is set.
+  ensureGoogleSchema(db);
+  app.get('/api/auth/config',(_req,res)=>{ res.json({googleClientId:googleClientId||null}); });
+  app.post('/api/auth/google',rateLimit,async(req,res)=>{
+    if(!googleClientId) return res.status(404).json({error:'Logowanie przez Google nie jest włączone.'});
+    let claims;
+    try{ claims=await verifyGoogleIdToken(text(req.body.credential,4096),googleClientId,googleKeys); }
+    catch(e){ return res.status(401).json({error:(e as Error).message}); }
+    const account=googleAccount(db,claims);
+    if((db.prepare('SELECT role FROM users WHERE id=?').get(account.id) as {role?:string}|undefined)?.role==='BLOCKED') return res.status(403).json({error:BLOCKED});
+    if(account.created) log(String((db.prepare('SELECT nick FROM users WHERE id=?').get(account.id) as {nick:string}).nick),'REGISTER_GOOGLE',account.id);
+    setSession(res,account.id); res.status(account.created?201:200).json(publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(account.id)!));
   });
   app.post('/api/auth/logout',(req,res)=>{ db.prepare('DELETE FROM sessions WHERE token=?').run(digest(sessionToken(req))); res.clearCookie('btmap_session',{path:'/'}); res.json({ok:true}); });
   let cachedStats: { at:number; data:unknown } | null=null;
+  // Crowdsourced coverage map: anonymous measurements in, PNG tiles out.
+  ensureCoverageSchema(db);
+  const coverageTiles=createTileCache();
+  // A phone uploads at most every few minutes; 120 batches per 10 min leaves room for retries.
+  const coverageLimit=limiter(120,600000);
+  // Crashes of the web app (its error screen), so they can be found in the server log.
+  const clientErrorLimit = limiter(20,3600000);
+  app.post('/api/client-errors',clientErrorLimit,(req,res)=>{
+    const cut=(v:unknown,n:number)=>typeof v==='string'?v.slice(0,n).replace(/[\r\n]+/g,' | '):'';
+    console.warn(`[client-error] ${cut(req.body?.message,300)} @ ${cut(req.body?.url,200)} :: ${cut(req.body?.stack,1500)} :: ${cut(req.body?.component,800)} :: ${cut(req.headers['user-agent'],160)}`);
+    res.status(204).end();
+  });
+  // The app's own uploads keep its session alive: otherwise they would quietly stop a week after signing in.
+  const keepSession=(req:Request)=>db.prepare('UPDATE sessions SET expiresAt=? WHERE token=? AND expiresAt<?').run(Date.now()+7*86400000,digest(sessionToken(req)),Date.now()+6*86400000);
+  app.post('/api/coverage',coverageLimit,(req,res)=>{try{
+    const accepted=addCoverage(db,req.body);
+    // Anonymous unless the user asked to be in the ranking; then only the number is added to their account.
+    const user=currentUser(req);
+    if(user?.inRanking){countCoverage(db,String(user.id),accepted);keepSession(req);}
+    res.json({accepted});
+  }catch(e){res.status(400).json({error:(e as Error).message});}});
+  // Routes sent from the app, visible to their owner only.
+  ensureTrackSchema(db);
+  const trackLimit=limiter(240,3600000,byAccount);
+  app.post('/api/tracks',requireUser,trackLimit,(req,res)=>{try{const result=addTracks(db,String(res.locals.user.id),req.body);keepSession(req);res.status(201).json(result);}catch(e){res.status(400).json({error:(e as Error).message});}});
+  app.get('/api/tracks',requireUser,(_req,res)=>{res.json({items:listTracks(db,String(res.locals.user.id))});});
+  app.delete('/api/tracks',requireUser,(_req,res)=>{res.json({removed:deleteAllTracks(db,String(res.locals.user.id))});});
+  app.get('/api/tracks/:id',requireUser,(req,res)=>{const track=getTrack(db,String(res.locals.user.id),String(req.params.id));if(!track)return res.status(404).json({error:'Nie znaleziono trasy.'});res.json(track);});
+  // The stations of the route's cells; ?plmn= picks a SIM's network, ?operator= names one the route does not know.
+  app.get('/api/tracks/:id/stations',requireUser,(req,res)=>{try{
+    const track=getTrack(db,String(res.locals.user.id),String(req.params.id));if(!track)return res.status(404).json({error:'Nie znaleziono trasy.'});
+    const plmn=text(req.query.plmn,6);
+    res.json(matchTrackStations(db,track.plmns.includes(plmn)?trackOfNetwork(track.track,plmn):track.track,text(req.query.operator,40)||undefined,recentTracks(db,String(res.locals.user.id))));
+  }catch(e){serverError(res,e,'Błąd dopasowania stacji.');}});
+  app.delete('/api/tracks/:id',requireUser,(req,res)=>{if(!deleteTrack(db,String(res.locals.user.id),String(req.params.id)))return res.status(404).json({error:'Nie znaleziono trasy.'});res.json({ok:true});});
+  // Ranking of contributors: who is listed decides for themselves.
+  app.get('/api/contributors',(req,res)=>{try{res.json(contributors(db,req.query.period==='all'?'all':'month'));}catch(e){serverError(res,e,'Błąd rankingu.');}});
+  app.post('/api/my/ranking',requireUser,(req,res)=>{
+    if(typeof req.body?.enabled!=='boolean')return res.status(400).json({error:'Podaj, czy pokazywać Cię w rankingu.'});
+    db.prepare('UPDATE users SET inRanking=? WHERE id=?').run(req.body.enabled?1:0,String(res.locals.user.id));
+    res.json(publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(String(res.locals.user.id))!));
+  });
+  app.get('/api/coverage/stats',(req,res)=>{try{res.json(coverageStats(db,typeof req.query.country==='string'?req.query.country:'PL'));}catch(e){serverError(res,e,'Błąd statystyk zasięgu.');}});
+  app.get('/api/coverage/meta',(_req,res)=>{try{res.json(coverageMeta(db));}catch(e){serverError(res,e,'Błąd mapy zasięgu.');}});
+  app.get('/api/coverage/tiles/:z/:x/:y.png',(req,res)=>{
+    try{
+      const z=Number(req.params.z),x=Number(req.params.x),y=Number(req.params.y);
+      if(![z,x,y].every(Number.isInteger)||x<0||y<0||x>=2**z||y>=2**z)return res.status(400).json({error:'Nieprawidłowy kafelek.'});
+      const filter={operator:String(req.query.operator||''),tech:req.query.tech?String(req.query.tech):undefined,band:req.query.band?String(req.query.band):undefined};
+      const version=coverageVersion(db);
+      const tile=coverageTiles.get(`${filter.operator}|${filter.tech}|${filter.band}|${z}/${x}/${y}`,version,()=>coverageTile(db,z,x,y,filter));
+      res.setHeader('Content-Type','image/png');
+      // Short cache: new measurements show within minutes.
+      res.setHeader('Cache-Control','public, max-age=300');
+      res.end(tile);
+    }catch(e){res.status(400).json({error:(e as Error).message});}
+  });
   app.get('/api/health',(_req,res)=>{
     if(cachedStats && Date.now()-cachedStats.at<30000) return res.json(cachedStats.data);
     const count=(sql:string)=>Number(db.prepare(sql).get()!.count);
@@ -146,7 +233,7 @@ export function createApp(
   app.get('/api/stats', (req, res) => {
     try {
       const source = typeof req.query.source === 'string' ? req.query.source : 'ALL';
-      const stats = getTelecomStats(db, source);
+      const stats = getTelecomStats(db, source, typeof req.query.country === 'string' ? req.query.country : 'PL');
       res.json(stats);
     } catch (e) {
       serverError(res, e, 'Błąd pobierania statystyk.');
@@ -249,6 +336,14 @@ export function createApp(
     if(!db.prepare("SELECT id FROM towers WHERE id=?  AND status='APPROVED'").get(String(req.params.id))) return res.status(404).json({error:'Nie znaleziono stacji w bazie.'});
     next();
   });
+  // The other BTMap stations on the same mast (one site), for the "same location" chips.
+  app.get('/api/towers/:id/site',(req,res)=>{
+    const row=db.prepare("SELECT siteId FROM towers WHERE id=? AND status='APPROVED'").get(String(req.params.id)) as {siteId:string|null}|undefined;
+    if(!row)return res.status(404).json({error:'Nie znaleziono stacji.'});
+    if(!row.siteId)return res.json({items:[]});
+    const rows=db.prepare("SELECT * FROM towers WHERE siteId=? AND id<>? AND source='BTMAP' AND status='APPROVED' ORDER BY id LIMIT 20").all(row.siteId,String(req.params.id));
+    res.json({items:rows.map(r=>normalizeTower(r,getNewEntryWindow(db)))});
+  });
   app.get('/api/towers/:id',(req,res)=>{const row=db.prepare("SELECT * FROM towers WHERE id=? AND status='APPROVED' ").get(String(req.params.id)); if(!row)return res.status(404).json({error:'Nie znaleziono stacji.'});res.json(withNodeLinks(db,withAzimuths(db,withPemCounts(db,[normalizeTower(row,getNewEntryWindow(db))])))[0]);});
   app.get('/api/towers/:id/node-links',(req,res)=>{const row=db.prepare("SELECT id,stationId,operators FROM towers WHERE id=? AND status='APPROVED'").get(String(req.params.id)); if(!row)return res.status(404).json({error:'Nie znaleziono stacji.'}); res.json((withNodeLinks(db,[row])[0] as {nodeLinks?:unknown[]}).nodeLinks??[]);});
   app.get('/api/towers/:id/pem-reports',async(req,res)=>{
@@ -325,127 +420,245 @@ export function createApp(
     res.json(history);
   });
 
-  // Station Comments & Field Photos
+  // Station Comments & Field Photos. What users add, edit or delete waits for an administrator
+  // (server/content.ts); a waiting comment or photo is shown only to its author.
+  ensureContentSchema(db);
+  const content = contentModeration(db);
+  const isAdminUser = (res: Response) => res.locals.user.role === 'ADMIN';
+  const viewerNick = (req: Request) => String(currentUser(req)?.nick ?? '');
+  const actor = (res: Response) => ({ id: String(res.locals.user.id), nick: String(res.locals.user.nick) });
+
+  /** Saves an uploaded image as WebP under data/uploads; returns its URL, or an error for the client. */
+  const storeImage = async (imageBase64: string, id: string): Promise<{ url: string } | { error: string }> => {
+    const raw = imageBase64.match(/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/)?.[1] ?? imageBase64;
+    const buffer = Buffer.from(raw, 'base64');
+    if (buffer.length > MAX_PHOTO_BYTES) return { error: 'Zdjęcie przekracza dopuszczalny rozmiar 15 MB.' };
+    const uploadsDir = resolve(process.cwd(), 'data', 'uploads');
+    if (!existsSync(uploadsDir)) mkdirSync(uploadsDir, { recursive: true });
+    const filePath = resolve(uploadsDir, `${id}.webp`);
+    try {
+      // Auto-orient from EXIF, downscale phone-camera sizes, compress to WebP.
+      await sharp(buffer).rotate().resize({ width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82, effort: 4 }).toFile(filePath);
+    } catch {
+      // Not an image, or a format the decoder cannot read: the sender's problem, not a server fault.
+      try { unlinkSync(filePath); } catch { /* nothing was written */ }
+      return { error: 'Nie udało się odczytać zdjęcia. Użyj pliku JPG, PNG lub WebP.' };
+    }
+    return { url: `/api/uploads/${id}.webp` };
+  };
+  const btmapTower = (towerId: string) => {
+    const tower = db.prepare('SELECT id, source FROM towers WHERE id=?').get(towerId) as { id: string; source: string } | undefined;
+    if (!tower) return { status: 404, error: 'Nie znaleziono stacji.' };
+    // Only stations of the BTMap database take comments and photos, not raw UKE permits.
+    if (tower.source !== 'BTMAP' && tower.source !== 'User') return { status: 403, error: 'Komentarze i zdjęcia można dodawać wyłącznie do stacji w bazie BTMap. Stacje z surowego rejestru UKE ich nie obsługują.' };
+    return null;
+  };
+  const PENDING_NOTE = 'Czeka na akceptację administratora.';
+
   app.get('/api/towers/:id/comments', (req, res) => {
-    const comments = db.prepare('SELECT * FROM comments WHERE towerId=? ORDER BY createdAt DESC LIMIT 200').all(String(req.params.id));
-    res.json(comments);
+    res.json(db.prepare("SELECT * FROM comments WHERE towerId=? AND (status='APPROVED' OR userNick=?) ORDER BY createdAt DESC LIMIT 200").all(String(req.params.id), viewerNick(req)));
   });
 
   app.post('/api/towers/:id/comments', requireUser, commentLimit, async (req, res) => {
     try {
       const towerId = String(req.params.id);
-      const tower = db.prepare('SELECT id, source FROM towers WHERE id=?').get(towerId) as { id: string; source: string } | undefined;
-      if (!tower) return res.status(404).json({ error: 'Nie znaleziono stacji.' });
-
-      // Only allow comments on stations added to our BTMap database (not raw UKE permits)
-      const isBtmap = tower.source === 'BTMAP' || tower.source === 'User';
-      if (!isBtmap) {
-        return res.status(403).json({
-          error: 'Komentarze i zdjęcia można dodawać wyłącznie do stacji w bazie BTMap. Stacje z surowego rejestru UKE nie obsługują komentarzy.'
-        });
-      }
-
+      const bad = btmapTower(towerId);
+      if (bad) return res.status(bad.status).json({ error: bad.error });
       const message = text(req.body.text, 2000);
       const imageBase64 = typeof req.body.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
-
-      if (!message && !imageBase64) {
-        return res.status(400).json({ error: 'Wpisz treść komentarza lub dołącz zdjęcie.' });
-      }
-
+      if (!message && !imageBase64) return res.status(400).json({ error: 'Wpisz treść komentarza lub dołącz zdjęcie.' });
+      const status = isAdminUser(res) ? 'APPROVED' : 'PENDING';
+      const createdAt = new Date().toISOString();
       let photoUrl: string | null = null;
       if (imageBase64) {
-        const match = imageBase64.match(/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/);
-        const rawData = match ? match[1] : imageBase64;
-        const buffer = Buffer.from(rawData, 'base64');
-
-        if (buffer.length > MAX_PHOTO_BYTES) {
-          return res.status(400).json({ error: 'Zdjęcie przekracza dopuszczalny rozmiar 15 MB.' });
-        }
-
         const photoId = randomUUID();
-        const uploadsDir = resolve(process.cwd(), 'data', 'uploads');
-        if (!existsSync(uploadsDir)) {
-          mkdirSync(uploadsDir, { recursive: true });
-        }
-        const filename = `${photoId}.webp`;
-        const filePath = resolve(uploadsDir, filename);
-
-        // Auto-orient based on EXIF, downscale large phone camera resolutions, and compress to crisp WebP
-        try {
-          await sharp(buffer)
-            .rotate()
-            .resize({ width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true })
-            .webp({ quality: 82, effort: 4 })
-            .toFile(filePath);
-        } catch {
-          // Not an image, or a format the decoder cannot read: the sender's problem, not a server fault.
-          try { unlinkSync(filePath); } catch { /* nothing was written */ }
-          return res.status(400).json({ error: 'Nie udało się odczytać zdjęcia. Użyj pliku JPG, PNG lub WebP.' });
-        }
-
-        photoUrl = `/api/uploads/${filename}`;
-        db.prepare('INSERT INTO photos (id, towerId, userNick, url, caption, createdAt) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(photoId, towerId, res.locals.user.nick, photoUrl, message || null, new Date().toISOString());
+        const stored = await storeImage(imageBase64, photoId);
+        if ('error' in stored) return res.status(400).json({ error: stored.error });
+        photoUrl = stored.url;
+        db.prepare('INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, isMain, status) VALUES (?, ?, ?, ?, ?, ?, 0, ?)')
+          .run(photoId, towerId, res.locals.user.nick, photoUrl, message || null, createdAt, status);
       }
-
       const commentId = randomUUID();
-      const createdAt = new Date().toISOString();
-      db.prepare('INSERT INTO comments (id, towerId, userNick, text, photoUrl, createdAt) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(commentId, towerId, res.locals.user.nick, message, photoUrl, createdAt);
-
-      // Award points (+15 for photo, +5 for text comment)
-      const points = photoUrl ? 15 : 5;
-      db.prepare('UPDATE users SET points = points + ? WHERE id = ?').run(points, res.locals.user.id);
-
-      const comment = {
-        id: commentId,
-        towerId,
-        userNick: res.locals.user.nick,
-        text: message,
-        photoUrl,
-        createdAt,
-      };
-      res.status(201).json(comment);
+      db.prepare('INSERT INTO comments (id, towerId, userNick, text, photoUrl, createdAt, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(commentId, towerId, res.locals.user.nick, message, photoUrl, createdAt, status);
+      if (status === 'APPROVED') {
+        if (photoUrl) content.ensureMain(towerId);
+        db.prepare('UPDATE users SET points = points + ? WHERE id = ?').run(photoUrl ? 15 : 5, res.locals.user.id);
+      } else {
+        content.enqueue('COMMENT', { towerId, commentId, text: message, photoUrl }, actor(res));
+      }
+      res.status(201).json({ id: commentId, towerId, userNick: res.locals.user.nick, text: message, photoUrl, createdAt, status, ...(status === 'PENDING' ? { note: PENDING_NOTE } : {}) });
     } catch (err) {
       serverError(res, err, 'Wystąpił błąd podczas dodawania komentarza.');
     }
   });
 
   app.delete('/api/towers/:towerId/comments/:commentId', requireUser, (req, res) => {
-    const comment = db.prepare('SELECT * FROM comments WHERE id=? AND towerId=?').get(String(req.params.commentId), String(req.params.towerId)) as { id: string; userNick: string; photoUrl?: string } | undefined;
+    const comment = db.prepare('SELECT * FROM comments WHERE id=? AND towerId=?').get(String(req.params.commentId), String(req.params.towerId)) as { id: string; towerId: string; userNick: string; text: string; photoUrl?: string; status: string } | undefined;
     if (!comment) return res.status(404).json({ error: 'Nie znaleziono komentarza.' });
     const isAuthor = comment.userNick === res.locals.user.nick;
-    const isAdmin = res.locals.user.role === 'ADMIN';
-    if (!isAuthor && !isAdmin) {
-      return res.status(403).json({ error: 'Brak uprawnień do usunięcia tego komentarza.' });
+    if (!isAuthor && !isAdminUser(res)) return res.status(403).json({ error: 'Brak uprawnień do usunięcia tego komentarza.' });
+    // An administrator deletes at once; so does an author taking back a comment nobody has approved yet.
+    if (isAdminUser(res) || comment.status !== 'APPROVED') {
+      if (comment.status !== 'APPROVED') content.withdraw('COMMENT', 'commentId', comment.id);
+      content.removeComment(comment.id);
+      return res.json({ success: true, message: 'Komentarz został usunięty.' });
     }
-    db.prepare('DELETE FROM comments WHERE id=?').run(comment.id);
-    if (comment.photoUrl) {
-      const fn = basename(comment.photoUrl);
-      const fp = resolve(process.cwd(), 'data', 'uploads', fn);
-      if (existsSync(fp)) {
-        try { unlinkSync(fp); } catch {}
-      }
-      db.prepare('DELETE FROM photos WHERE url=?').run(comment.photoUrl);
-    }
-    res.json({ success: true, message: 'Komentarz został usunięty.' });
+    if (content.waiting('COMMENT_DELETE', 'commentId', comment.id)) return res.status(409).json({ error: 'Usunięcie tego komentarza już czeka na akceptację.' });
+    content.enqueue('COMMENT_DELETE', { towerId: comment.towerId, commentId: comment.id, text: comment.text, photoUrl: comment.photoUrl ?? null }, actor(res));
+    res.status(202).json({ success: true, pending: true, message: 'Usunięcie czeka na akceptację administratora.' });
   });
 
-  app.get('/api/towers/:id/photos', (req, res) => res.json(db.prepare('SELECT * FROM photos WHERE towerId=? ORDER BY createdAt DESC').all(String(req.params.id))));
+  // ---- Station photos: a gallery with one main photo, a caption and the month it was taken ----
+  app.get('/api/towers/:id/photos', (req, res) => res.json(
+    db.prepare("SELECT * FROM photos WHERE towerId=? AND (status='APPROVED' OR userNick=?) ORDER BY status='APPROVED' DESC, isMain DESC, COALESCE(takenAt, substr(createdAt,1,7)) DESC, createdAt DESC")
+      .all(String(req.params.id), viewerNick(req))
+      .map(p => ({ ...p, isMain: Boolean(p.isMain) })),
+  ));
+  /** "YYYY-MM", not in the future; '' clears it, anything else is invalid (undefined). */
+  const takenMonth = (value: unknown): string | null | undefined => {
+    if (value === null || value === '') return null;
+    if (typeof value !== 'string' || !/^(19|20)\d{2}-(0[1-9]|1[0-2])$/.test(value)) return undefined;
+    return value <= new Date().toISOString().slice(0, 7) ? value : undefined;
+  };
+  const photoOwnerOrAdmin = (photo: { userNick: string }, res: Response) => photo.userNick === res.locals.user.nick || isAdminUser(res);
+  const photoRow = (towerId: string, photoId: string) => db.prepare('SELECT * FROM photos WHERE id=? AND towerId=?').get(photoId, towerId) as { id: string; towerId: string; url: string; userNick: string; isMain: number; caption?: string; status: string } | undefined;
+  const publicPhoto = (id: string, extra: Record<string, unknown> = {}) => { const p = db.prepare('SELECT * FROM photos WHERE id=?').get(id) as Record<string, unknown>; return { ...p, isMain: Boolean(p.isMain), ...extra }; };
+
+  app.post('/api/towers/:id/photos', requireUser, commentLimit, async (req, res) => {
+    try {
+      const towerId = String(req.params.id);
+      const bad = btmapTower(towerId);
+      if (bad) return res.status(bad.status).json({ error: bad.error });
+      const caption = text(req.body.caption, 500);
+      const takenAt = takenMonth(req.body.takenAt ?? null);
+      if (takenAt === undefined) return res.status(400).json({ error: 'Data zdjęcia: podaj miesiąc i rok (nie z przyszłości).' });
+      const imageBase64 = typeof req.body.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+      if (!imageBase64) return res.status(400).json({ error: 'Dołącz zdjęcie.' });
+      const id = randomUUID();
+      const stored = await storeImage(imageBase64, id);
+      if ('error' in stored) return res.status(400).json({ error: stored.error });
+      const status = isAdminUser(res) ? 'APPROVED' : 'PENDING';
+      const makeMain = req.body.makeMain === true;
+      db.prepare('INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, takenAt, isMain, status) VALUES (?,?,?,?,?,?,?,0,?)')
+        .run(id, towerId, res.locals.user.nick, stored.url, caption || null, new Date().toISOString(), takenAt, status);
+      if (status === 'APPROVED') {
+        // The first photo of a station becomes its main photo.
+        if (makeMain) content.setMain(towerId, id); else content.ensureMain(towerId);
+        db.prepare('UPDATE users SET points = points + 15 WHERE id = ?').run(res.locals.user.id);
+        return res.status(201).json(publicPhoto(id));
+      }
+      content.enqueue('PHOTO', { towerId, photoId: id, url: stored.url, caption, takenAt, makeMain }, actor(res));
+      res.status(201).json(publicPhoto(id, { note: PENDING_NOTE }));
+    } catch (err) {
+      serverError(res, err, 'Wystąpił błąd podczas dodawania zdjęcia.');
+    }
+  });
+
+  // PATCH, and POST for clients without PATCH (Android's HttpURLConnection).
+  const editPhoto = (req: Request, res: Response) => {
+    const photo = photoRow(String(req.params.id), String(req.params.photoId));
+    if (!photo) return res.status(404).json({ error: 'Nie znaleziono zdjęcia.' });
+    if (!photoOwnerOrAdmin(photo, res)) return res.status(403).json({ error: 'Opis może zmienić autor zdjęcia albo administrator.' });
+    const changes: { caption?: string; takenAt?: string | null } = {};
+    if (req.body.caption !== undefined) changes.caption = text(req.body.caption, 500);
+    if (req.body.takenAt !== undefined) {
+      const takenAt = takenMonth(req.body.takenAt);
+      if (takenAt === undefined) return res.status(400).json({ error: 'Data zdjęcia: podaj miesiąc i rok (nie z przyszłości).' });
+      changes.takenAt = takenAt;
+    }
+    // An administrator's edit, or one to a photo still waiting for approval, applies at once.
+    if (isAdminUser(res) || photo.status !== 'APPROVED') {
+      if (changes.caption !== undefined) db.prepare('UPDATE photos SET caption=? WHERE id=?').run(changes.caption || null, photo.id);
+      if (changes.takenAt !== undefined) db.prepare('UPDATE photos SET takenAt=? WHERE id=?').run(changes.takenAt, photo.id);
+      return res.json(publicPhoto(photo.id));
+    }
+    content.enqueue('PHOTO_EDIT', { towerId: photo.towerId, photoId: photo.id, url: photo.url, before: { caption: photo.caption ?? null }, ...changes }, actor(res));
+    res.status(202).json(publicPhoto(photo.id, { pending: true, note: 'Zmiana opisu czeka na akceptację administratora.' }));
+  };
+  app.patch('/api/towers/:id/photos/:photoId', requireUser, editPhoto);
+  app.post('/api/towers/:id/photos/:photoId', requireUser, editPhoto);
+
+  app.post('/api/towers/:id/photos/:photoId/main', requireUser, (req, res) => {
+    const towerId = String(req.params.id);
+    const photo = photoRow(towerId, String(req.params.photoId));
+    if (!photo) return res.status(404).json({ error: 'Nie znaleziono zdjęcia.' });
+    // Anyone signed in may propose the main photo; an administrator's choice applies at once.
+    if (photo.status !== 'APPROVED') return res.status(400).json({ error: 'Zdjęcie czeka jeszcze na akceptację.' });
+    if (photo.isMain) return res.json(publicPhoto(photo.id));
+    if (isAdminUser(res)) { content.setMain(towerId, photo.id); return res.json(publicPhoto(photo.id)); }
+    if (content.waiting('PHOTO_MAIN', 'photoId', photo.id)) return res.status(409).json({ error: 'Ta zmiana już czeka na akceptację.' });
+    content.enqueue('PHOTO_MAIN', { towerId, photoId: photo.id, url: photo.url, caption: photo.caption ?? null }, actor(res));
+    res.status(202).json(publicPhoto(photo.id, { pending: true, note: 'Zmiana zdjęcia głównego czeka na akceptację administratora.' }));
+  });
+
+  app.delete('/api/towers/:id/photos/:photoId', requireUser, (req, res) => {
+    const towerId = String(req.params.id);
+    const photo = photoRow(towerId, String(req.params.photoId));
+    if (!photo) return res.status(404).json({ error: 'Nie znaleziono zdjęcia.' });
+    if (!photoOwnerOrAdmin(photo, res)) return res.status(403).json({ error: 'Zdjęcie może usunąć autor albo administrator.' });
+    if (isAdminUser(res) || photo.status !== 'APPROVED') {
+      if (photo.status !== 'APPROVED') content.withdraw('PHOTO', 'photoId', photo.id);
+      content.removePhoto(photo.id);
+      return res.json({ ok: true });
+    }
+    if (content.waiting('PHOTO_DELETE', 'photoId', photo.id)) return res.status(409).json({ error: 'Usunięcie tego zdjęcia już czeka na akceptację.' });
+    content.enqueue('PHOTO_DELETE', { towerId, photoId: photo.id, url: photo.url, caption: photo.caption ?? null }, actor(res));
+    res.status(202).json({ ok: true, pending: true, message: 'Usunięcie czeka na akceptację administratora.' });
+  });
   type StationData = {
     operator: string; stationId: string; address: string; province: string; lat: number; lng: number;
     mastType: string; owner: string; height: number | null; notes: string; cells: unknown; sourceTowerId: string | null;
+    /** The BTMap station whose mast the submitter picked: both then belong to one site. */
+    mastTowerId?: string | null;
+  };
+  /**
+   * The history entry of a save: station fields that changed (with their old values) and, for an
+   * update, the cells added, removed or changed. A new station lists what it was given.
+   */
+  const stationDiff = (before: Record<string, unknown> | undefined, clean: StationData, cells: ReturnType<typeof diffCells>) => {
+    const diff: Record<string, { old: unknown; new: unknown }> = {};
+    const value = (v: unknown) => (v == null || v === '' ? null : v);
+    const fields: Array<[string, unknown]> = [
+      ['stationId', clean.stationId], ['address', clean.address], ['mastType', clean.mastType], ['owner', clean.owner],
+      ['height', clean.height], ['notes', clean.notes],
+    ];
+    for (const [key, next] of fields) {
+      const old = before ? value(before[key]) : null;
+      if (String(old ?? '') !== String(value(next) ?? '') && (before || value(next) != null)) diff[key] = { old, new: value(next) };
+    }
+    if (before && (Math.abs(Number(before.lat) - clean.lat) > 1e-6 || Math.abs(Number(before.lng) - clean.lng) > 1e-6)) {
+      diff.position = { old: `${Number(before.lat).toFixed(6)}, ${Number(before.lng).toFixed(6)}`, new: `${clean.lat.toFixed(6)}, ${clean.lng.toFixed(6)}` };
+    }
+    if (cells.length) diff.__cells = { old: null, new: cells };
+    return Object.keys(diff).length ? diff : undefined;
   };
   // Publishes a reviewed station as a BTMap record. The UKE permit row it was based on is never modified.
   const publishStation = (clean: StationData, userNick: string, titles: { updated: string; created: string }) => {
     if (!clean.operator || !Number.isFinite(clean.lat) || !Number.isFinite(clean.lng)) {
       throw new Error('Zgłoszenie nie zawiera operatora lub poprawnych współrzędnych stacji.');
     }
-    const newId = clean.sourceTowerId ? ('BTMAP_' + clean.sourceTowerId.replace(/^UKE_/, '')) : ('BTMAP_' + randomUUID().slice(0, 12));
+    // A BTMap station is updated in place; a registry station gets its BTMap counterpart.
+    const newId = clean.sourceTowerId
+      ? (clean.sourceTowerId.startsWith('BTMAP_') ? clean.sourceTowerId : 'BTMAP_' + clean.sourceTowerId.replace(/^UKE_/, ''))
+      : ('BTMAP_' + randomUUID().slice(0, 12));
+    // The BTMap record as it was before this save (none for a new station), for the history.
+    const existing = db.prepare('SELECT stationId, address, mastType, owner, height, notes, lat, lng, operators FROM towers WHERE id=?').get(newId) as Record<string, unknown> | undefined;
+    // Cells as they were before this save: the BTMap record, or the registry station it starts from.
+    const previousRow = (db.prepare('SELECT operators FROM towers WHERE id=?').get(newId)
+      ?? (clean.sourceTowerId ? db.prepare('SELECT operators FROM towers WHERE id=?').get(clean.sourceTowerId) : undefined)) as { operators?: string } | undefined;
+    let previousCells: Array<Record<string, unknown>> | null = null;
+    if (previousRow) {
+      try {
+        const prevOps = JSON.parse(String(previousRow.operators || '[]')) as Array<{ name?: string; bands?: Array<Record<string, unknown>> }>;
+        previousCells = (prevOps.find(o => o.name === clean.operator) ?? prevOps[0])?.bands ?? [];
+      } catch { previousCells = []; }
+    }
     const ops = [{
       name: clean.operator,
       stationIds: clean.stationId ? [clean.stationId] : [],
-      bands: Array.isArray(clean.cells) ? clean.cells.map((c: any) => ({
+      // No cells in the submission (place and photos first): the station keeps the ones it has.
+      bands: !(Array.isArray(clean.cells) && clean.cells.length) ? (previousCells ?? []) : stampCells(clean.cells.map((c: any) => ({
         tech: c.tech,
         band: c.band,
         pci: c.pci,
@@ -463,14 +676,22 @@ export function createApp(
         rnc: cellNumber(c.rnc),
         bsic: cellNumber(c.bsic),
         bandwidth: cellNumber(c.bandwidth),
-      })) : []
+      })), previousCells, new Date().toISOString())
     }];
+    // One site (mast) is shared only when the submitter picked another BTMap station's mast:
+    // the new station joins that station's site, which is opened on it if it had none.
+    const mast = clean.mastTowerId && clean.mastTowerId !== newId
+      ? db.prepare("SELECT id, siteId FROM towers WHERE id=? AND source='BTMAP' AND status='APPROVED'").get(clean.mastTowerId) as { id: string; siteId: string | null } | undefined
+      : undefined;
+    const siteId = mast ? (mast.siteId || mast.id) : null;
+    if (mast && !mast.siteId) db.prepare('UPDATE towers SET siteId=? WHERE id=?').run(siteId, mast.id);
     db.prepare(`
       INSERT INTO towers (
         id, stationId, address, province, lat, lng, operators,
-        mastType, owner, height, notes, source, addedBy, status, createdAt
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'BTMAP', ?, 'APPROVED', ?)
+        mastType, owner, height, notes, source, addedBy, status, createdAt, country, siteId
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'BTMAP', ?, 'APPROVED', ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
+        siteId = COALESCE(excluded.siteId, towers.siteId),
         stationId = excluded.stationId,
         address = excluded.address,
         province = excluded.province,
@@ -481,6 +702,7 @@ export function createApp(
         owner = excluded.owner,
         height = excluded.height,
         notes = excluded.notes,
+        country = excluded.country,
         source = 'BTMAP'
     `).run(
       newId,
@@ -495,7 +717,9 @@ export function createApp(
       clean.height || null,
       clean.notes || null,
       userNick,
-      new Date().toISOString()
+      new Date().toISOString(),
+      countryAt(clean.lat, clean.lng)?.code ?? 'PL',
+      siteId
     );
     recordTowerChange(db, {
       towerId: newId,
@@ -503,15 +727,37 @@ export function createApp(
       changeType: clean.sourceTowerId ? 'UPDATED' : 'CREATED',
       title: clean.sourceTowerId ? titles.updated : titles.created,
       description: clean.notes || 'Zaktualizowano dane stacji w bazie BTMap.',
-      diff: {
-        mastType: { old: null, new: clean.mastType || null },
-        height: { old: null, new: clean.height || null },
-        owner: { old: null, new: clean.owner || null }
-      }
+      diff: stationDiff(existing, clean, existing && previousCells ? diffCells(previousCells, ops[0].bands as Array<Record<string, unknown>>) : []),
     });
     return newId;
   };
-  app.post('/api/submit',requireUser,submitLimit,(req,res)=>{
+  /** A submission's photos (at most 10), stored now; they join the station when it is published. */
+  const MAX_SUBMISSION_PHOTOS = 10;
+  const storeSubmissionPhotos = async (raw: unknown): Promise<{ photos: Array<{ url: string; caption: string | null }> } | { error: string }> => {
+    const list = Array.isArray(raw) ? raw.slice(0, MAX_SUBMISSION_PHOTOS) : [];
+    const photos: Array<{ url: string; caption: string | null }> = [];
+    for (const item of list) {
+      const image = typeof item?.imageBase64 === 'string' ? item.imageBase64.trim() : '';
+      if (!image) continue;
+      const stored = await storeImage(image, randomUUID());
+      if ('error' in stored) { photos.forEach(p => content.unlinkUpload(p.url)); return { error: stored.error }; }
+      photos.push({ url: stored.url, caption: text(item.caption, 500) || null });
+    }
+    return { photos };
+  };
+  /** Puts a published submission's photos on its station (the moderator approved them with it). */
+  const attachSubmissionPhotos = (towerId: string, photos: unknown, userNick: string) => {
+    if (!Array.isArray(photos) || !photos.length) return;
+    const now = new Date().toISOString();
+    for (const p of photos as Array<{ url: string; caption?: string | null }>) {
+      if (typeof p?.url !== 'string' || db.prepare('SELECT 1 FROM photos WHERE url=?').get(p.url)) continue;
+      db.prepare("INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, isMain, status) VALUES (?,?,?,?,?,?,0,'APPROVED')")
+        .run(randomUUID(), towerId, userNick, p.url, p.caption ?? null, now);
+    }
+    content.ensureMain(towerId);
+  };
+
+  app.post('/api/submit',requireUser,submitLimit,async(req,res)=>{
     const type=req.body.type, data=req.body.data || {};
     if(type==='NEW_STATION'){
       const validation=validateStationSubmission({
@@ -550,13 +796,19 @@ export function createApp(
         technologies:Array.isArray(data.technologies)?data.technologies:[],
         cells:data.cells,
         sourceTowerId:text(data.sourceTowerId,200)||null,
+        mastTowerId:text(data.mastTowerId,200)||null,
+        photos:[] as Array<{ url: string; caption: string | null }>,
       };
+      const stored=await storeSubmissionPhotos(data.photos);
+      if('error' in stored) return res.status(400).json({error:stored.error});
+      clean.photos=stored.photos;
       const id=randomUUID();
       if (res.locals.user.role === 'ADMIN') {
         const newId = publishStation(clean, res.locals.user.nick || 'BTMAP', {
           updated: 'Weryfikacja parametrów stacji w BTMap',
           created: 'Utworzenie stacji w bazie BTMap',
         });
+        attachSubmissionPhotos(newId, clean.photos, res.locals.user.nick);
         db.prepare('INSERT INTO queue(id,type,data,userNick,createdAt,userId,status) VALUES(?,?,?,?,?,?,?)').run(id,'NEW_STATION',JSON.stringify(clean),res.locals.user.nick,new Date().toISOString(),res.locals.user.id,'APPROVED');
         log(res.locals.user.nick,'NOWA_STACJA_AUTO_APPROVE',id);
         cachedStats=null; invalidateStatsCache();
@@ -593,7 +845,6 @@ export function createApp(
   app.get('/api/my/submissions',requireUser,(_req,res)=>res.json(db.prepare('SELECT id,type,status,createdAt FROM queue WHERE userId=? ORDER BY createdAt DESC').all(res.locals.user.id)));
   app.use('/api/admin',requireAdmin);
   app.get('/api/admin/queue',(_req,res)=>res.json(db.prepare("SELECT * FROM queue WHERE status='PENDING' ORDER BY createdAt").all().map(r=>({...r,data:JSON.parse(String(r.data))}))));
-  app.get('/api/admin/users',(_req,res)=>res.json(db.prepare('SELECT id,email,nick,role,points,createdAt FROM users ORDER BY createdAt DESC').all()));
   app.get('/api/admin/logs',(_req,res)=>res.json(db.prepare('SELECT * FROM logs ORDER BY createdAt DESC LIMIT 100').all()));
   app.post('/api/admin/moderate',(req,res)=>{
     const item=db.prepare("SELECT * FROM queue WHERE id=? AND status='PENDING'").get(text(req.body.id,200));
@@ -603,6 +854,10 @@ export function createApp(
     try {
       // Reviewing a REPORT never changes station data. Approving a NEW_STATION publishes it as a BTMap record.
       let towerId: string | undefined;
+      // Comments and photos (new ones, edits, deletions): server/content.ts applies or drops them.
+      if(isContentType(item.type)){
+        if(req.body.action==='APPROVE') content.approve(item as never); else content.reject(item as never);
+      }
       if(req.body.action==='APPROVE'){
         if(item.type==='TOWER') throw new Error('Starsze zgłoszenie nie jest już obsługiwane.');
         if(item.type==='NODE_LINK'){
@@ -629,19 +884,26 @@ export function createApp(
             notes:text(stData.notes,2000),
             cells:stData.cells,
             sourceTowerId:text(stData.sourceTowerId,200)||null,
+            mastTowerId:text(stData.mastTowerId,200)||null,
           }, String(item.userNick || 'Moderator'), {
             updated: 'Zatwierdzenie aktualizacji stacji przez moderatora',
             created: 'Zatwierdzenie nowej stacji przez moderatora',
           });
+          attachSubmissionPhotos(towerId, stData.photos, String(item.userNick || 'Moderator'));
           if(item.userId){
             db.prepare('UPDATE users SET points=points+10 WHERE id=?').run(item.userId);
           }
         }
       }
+      // A rejected station takes its photos with it.
+      if(req.body.action==='REJECT'&&item.type==='NEW_STATION'){
+        try{ for(const p of (JSON.parse(String(item.data)).photos||[])) content.unlinkUpload(p?.url); }catch{ /* no photos */ }
+      }
       db.prepare('UPDATE queue SET status=? WHERE id=?').run(req.body.action==='APPROVE'?'APPROVED':'REJECTED',item.id);
       log(res.locals.user.nick,req.body.action,String(item.id));db.exec('COMMIT');cachedStats=null;invalidateStatsCache();res.json(towerId?{ok:true,towerId}:{ok:true});
     } catch(e){db.exec('ROLLBACK');res.status(400).json({error:(e as Error).message});}
   });
+  registerAdminRoutes(app, db, { version: APP_VERSION, syncs: { ...(si2pem ? { si2pem } : {}), ...syncs }, onDataChanged: () => { cachedStats=null; invalidateStatsCache(); }, log });
   app.use('/api',(_req,res)=>res.status(404).json({error:'Nie znaleziono tej funkcji API.'}));
   app.use((error:Error&{type?:string},_req:Request,res:Response,_next:NextFunction)=>{
     if(error.type==='entity.too.large')return res.status(413).json({error:'Przesyłane dane są za duże. Zdjęcie może mieć maksymalnie 15 MB.'});

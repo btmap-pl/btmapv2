@@ -1,8 +1,10 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
-import {Map as MapIcon,Database,ChartNoAxesCombined,FolderDown,Sun,Moon,Plus,Minus,LocateFixed,Maximize,Radio,RadioTower,ArrowUpRight,SlidersHorizontal,PanelLeftClose,PanelLeftOpen,X,Info,ChevronRight,UserRound,List,Menu,RotateCcw,DatabaseZap,History,Crosshair,Radar,Compass,Languages,Settings as SettingsIcon,Signal,Sparkles} from 'lucide-react';
+import {Map as MapIcon,Database,ChartNoAxesCombined,FolderDown,Sun,Moon,Plus,Minus,LocateFixed,Maximize,Radio,RadioTower,ArrowUpRight,SlidersHorizontal,PanelLeftClose,PanelLeftOpen,X,Info,ChevronRight,UserRound,List,Menu,RotateCcw,DatabaseZap,History,Route as RouteIcon,Crosshair,Radar,Compass,Languages,Settings as SettingsIcon,Signal,Sparkles} from 'lucide-react';
 import type L from 'leaflet';
 import MapView, { type HighlightedSector } from './components/MapView';
 import BasemapPicker from './components/BasemapPicker';
+import CoverageControl,{coverageTileUrl} from './components/CoverageControl';
+import type {CoverageSelection} from './components/CoverageControl';
 import FiltersPanel from './components/Filters';
 import Search, { type SectorSelection } from './components/Search';
 import TowerList from './components/TowerList';
@@ -10,7 +12,10 @@ import DetailsPanel from './components/DetailsPanel';
 import ChangelogView from './components/ChangelogView';
 import KmzView from './components/KmzView';
 import {AuthDialog,ProfileDialog,SubmitDialog} from './components/Forms';
-import {AdminView,DatabaseView,GuidesView,StatsView,type StatsSection} from './components/Views';
+import {LogsView} from './components/LogsView';
+import {DatabaseView,GuidesView,StatsView,readStatsCountry,statsSectionsFor,type StatsSection} from './components/Views';
+import type {FlagCountry} from './components/CountryFlag';
+import {AdminView} from './components/AdminPanel';
 import StationSubmissionDialog from './components/StationSubmissionDialog';
 import TerrainProfileDialog from './components/TerrainProfileDialog';
 import AreaEvaluationDialog from './components/AreaEvaluationDialog';
@@ -24,29 +29,35 @@ import {DEFAULT_FILTERS,OPERATORS,filterCount,readStored,saveStored} from './lib
 import {getStoredBasemap} from './lib/basemaps';
 import type {BasemapId} from './lib/basemaps';
 import type {Bounds,Filters,Health,NodeLinkSuggestion,Theme,Tower,View} from './types';
-import {i18n, I18nProvider, type Lang} from './lib/i18n';
+import {I18nProvider, LANGS, detectLang, setSayLang, translations, type Lang, say } from './lib/i18n';
 import {AppSettings, DEFAULT_SETTINGS, formatCoordinates, readSettings, saveSettings} from './lib/settings';
+import {COUNTRIES,countryAt} from '../shared/countries';
 
 const readView=():View=>{
-  if(window.location.pathname.replace(/\/+$/,'')==='/btmap/changelog')return 'changelog';
+  const path=window.location.pathname.replace(/\/+$/,'');
+  if(path==='/btmap/changelog')return 'changelog';
+  // The app links here from its settings.
+  if(path==='/btmap/logs')return 'logs';
   const saved=window.history.state?.btmapView;
   return ['map','database','stats','kmz','guides','admin'].includes(saved)?saved:'map';
 };
 
 export default function App(){
   const [theme,setTheme]=useState<Theme>(()=>{const stored=readStored<unknown>('btmap.theme',null);return stored==='light'?'light':'dark';});
-  const [lang,setLang]=useState<Lang>(()=>{const stored=readStored<unknown>('btmap.lang',null);return stored==='en'?'en':'pl';});
+  const [lang,setLang]=useState<Lang>(()=>{const stored=readStored<unknown>('btmap.lang',null);return LANGS.includes(stored as Lang)?stored as Lang:detectLang();});
+  setSayLang(lang);
   const [settings,setSettings]=useState<AppSettings>(readSettings);
-  const t = i18n[lang];
+  const t = translations[lang];
 
   useEffect(()=>{saveStored('btmap.lang',lang);document.documentElement.lang=lang;},[lang]);
   useEffect(()=>{saveSettings(settings);},[settings]);
 
   const navItems=useMemo(()=>[
     {id:'map' as const,label:t.map,icon:MapIcon},
-    {id:'coverage' as const,label:t.coverageMap,icon:Signal,disabled:true,badge:t.comingSoon},
+    {id:'coverage' as const,label:t.coverageMap,icon:Signal},
     {id:'database' as const,label:t.database,icon:Database},
     {id:'stats' as const,label:t.stats,icon:ChartNoAxesCombined},
+    {id:'logs' as const,label:t.logs,icon:RouteIcon},
     {id:'kmz' as const,label:t.kmz,icon:FolderDown},
   ],[t]);
   const viewNames:Record<View,string>=useMemo(()=>({
@@ -55,24 +66,36 @@ export default function App(){
     database:t.databaseViewTitle,
     stats:t.statsViewTitle,
     kmz:t.kmzViewTitle,
+    logs:t.logs,
     guides:t.guides,
     admin:t.admin,
     changelog:t.changelog,
   }),[t]);
   const [view,setView]=useState<View>(readView);
   const [statsSection,setStatsSection]=useState<StatsSection>('uke');
+  // The statistics country (flag switch) decides which sections the side menu offers.
+  const [statsCountry,setStatsCountryState]=useState<FlagCountry>(readStatsCountry);
+  const setStatsCountry=(next:FlagCountry)=>{
+    setStatsCountryState(next);
+    if(!statsSectionsFor(next).includes(statsSection))setStatsSection('btmap');
+  };
   const [statsExpanded,setStatsExpanded]=useState<boolean>(()=>readView()==='stats');
   const statsSubItems=useMemo(()=>[
-    {id:'uke' as const,label:lang==='pl'?'Rejestr UKE':'UKE Registry'},
-    {id:'radiolines' as const,label:lang==='pl'?'Radiolinie UKE':'UKE Microwave Links'},
-    {id:'btmap' as const,label:lang==='pl'?'Wewnętrzna baza':'Internal Database'},
-    {id:'growth' as const,label:lang==='pl'?'Nowe stacje i pasma':'New Sites & Bands'},
-    {id:'quality' as const,label:lang==='pl'?'Jakość danych':'Data Quality'},
-  ],[lang]);
+    {id:'uke' as const,label:say('Rejestr UKE', 'UKE Registry')},
+    {id:'radiolines' as const,label:say('Radiolinie UKE', 'UKE Microwave Links')},
+    {id:'btmap' as const,label:statsCountry==='PL'?(say('Wewnętrzna baza', 'Internal Database')):(say('Stacje społeczności', 'Community stations'))},
+    {id:'coverage' as const,label:say('Zasięg (pomiary)', 'Coverage (measured)')},
+    {id:'contributors' as const,label:say('Najaktywniejsi', 'Top contributors', 'Найактивніші')},
+    {id:'growth' as const,label:say('Nowe stacje i pasma', 'New Sites & Bands')},
+    {id:'quality' as const,label:say('Jakość danych', 'Data Quality')},
+  ].filter(item=>statsSectionsFor(statsCountry).includes(item.id)),[lang,statsCountry]);
   const [filters,setFilters]=useState<Filters>(DEFAULT_FILTERS);
   const [showPem,setShowPem]=useState(false);
   const [showAzimuths,setShowAzimuths]=useState(false);
   const [showRadiolines,setShowRadiolines]=useState(false);
+  const [showCoverage,setShowCoverage]=useState(false);
+  const [coverage,setCoverage]=useState<CoverageSelection>({operator:'Play'});
+  const [coverageVersion,setCoverageVersion]=useState('0');
   const [onlyNewRadiolines,setOnlyNewRadiolines]=useState(false);
   const [panel,setPanel]=useState<'filters'|'stations'|null>(null),[navCollapsed,setNavCollapsed]=useState(false),[mobileNav,setMobileNav]=useState(false);
   const [basemap,setBasemap]=useState<BasemapId>(getStoredBasemap);
@@ -147,7 +170,7 @@ export default function App(){
       Math.sin(terrainTower.lat * (Math.PI / 180)) * Math.cos(terrainTarget[0] * (Math.PI / 180)) * Math.cos(dLng);
     return Math.round((Math.atan2(y, x) * (180 / Math.PI) + 360) % 360);
   }, [terrainTower, terrainTarget]);
-  const {user,authenticate,logout}=useAuth();
+  const {user,setUser,authenticate,logout}=useAuth();
   const {result,loading,error}=useTowers(filters,bounds,query,view==='database'?'database':'map',page,refresh);
   const pem=usePemPlans(showPem&&view==='map',bounds,filters.operators,refresh);
   const pemCount=pem.data?.items.length??0;
@@ -155,9 +178,9 @@ export default function App(){
   const pemStatus=pem.loading?'Wczytywanie pomiarów SI2PEM…':pem.error?'Nie udało się wczytać pomiarów SI2PEM':!pem.data?.checkedAt?(pem.data?.error||'Wczytywanie z SI2PEM…'):pemCount===0?'Brak pomiarów SI2PEM w tym obszarze':`${pemCount} ${pemUnit} w obszarze${pem.data.hasMore?' · przybliż mapę, aby zobaczyć pozostałe':''}`;
   const radiolines=useRadiolines(showRadiolines&&view==='map',bounds,filters.operators,refresh,onlyNewRadiolines);
   const radiolinesStatus = (!onlyNewRadiolines && bounds && bounds.zoom < 8)
-    ? (lang === 'pl' ? 'Przybliż mapę (Z8+), aby zobaczyć linie dosyłowe' : 'Zoom in (Z8+) to view microwave links')
+    ? (say('Przybliż mapę (Z8+), aby zobaczyć linie dosyłowe', 'Zoom in (Z8+) to view microwave links'))
     : radiolines.loading
-    ? (lang === 'pl' ? 'Wczytywanie radiolinii…' : 'Loading microwave links…')
+    ? (say('Wczytywanie radiolinii…', 'Loading microwave links…'))
     : radiolines.data.length > 0
     ? t.radiolinesCount(radiolines.data.length)
     : t.radiolinesActive;
@@ -240,9 +263,26 @@ export default function App(){
     return () => window.removeEventListener('keydown', handle);
   }, [dialog, isPickingTerrainTarget, terrainTower, terrainTarget, isPickingEvalTarget, evalTarget]);
   const changeFilters=(value:Filters)=>{setFilters(value);setPage(0);};
+  // The country in the middle of the map decides which operators, bands and regions the filters offer.
+  const country=useMemo(()=>bounds?countryAt((bounds.minLat+bounds.maxLat)/2,(bounds.minLng+bounds.maxLng)/2)??COUNTRIES.PL:COUNTRIES.PL,[bounds]);
+  useEffect(()=>{
+    // Choices that do not exist in the new country would hide every station there.
+    setFilters(f=>{
+      const operators=f.operators.filter(o=>country.operators.some(c=>c.name===o));
+      const bands=f.bands.filter(b=>country.bands.includes(b));
+      const province=country.provinces.includes(f.province)?f.province:'';
+      const techs=f.techs.filter(x=>country.techs.includes(x));
+      const source=country.registry?f.source:'ALL';
+      return operators.length===f.operators.length&&bands.length===f.bands.length&&techs.length===f.techs.length&&province===f.province&&source===f.source
+        ?f:{...f,operators,bands,techs,province,source};
+    });
+    if(!country.features.pem)setShowPem(false);
+    if(!country.features.radiolines)setShowRadiolines(false);
+    if(!country.features.coverage)setShowCoverage(false);
+  },[country]);
   const changeView=(next:View)=>{
     if(next!=='map'){setSelected(null);setMap(null);}
-    if(next!==view){const url=new URL(window.location.href);url.pathname=next==='changelog'?'/btmap/changelog':'/btmap';url.hash='';if(next!=='map')url.searchParams.delete('station');window.history.pushState({...window.history.state,btmapView:next},'',url);}
+    if(next!==view){const url=new URL(window.location.href);url.pathname=next==='changelog'?'/btmap/changelog':next==='logs'?'/btmap/logs':'/btmap';url.hash='';if(next!=='map')url.searchParams.delete('station');window.history.pushState({...window.history.state,btmapView:next},'',url);}
     setView(next);setPanel(null);setMobileNav(false);
   };
   const openOnMap=(tower:Tower)=>{pendingPlace.current=[tower.lat,tower.lng];changeView('map');selectTower(tower);};
@@ -260,11 +300,30 @@ export default function App(){
       setLocating(false);
     },()=>{setLocating(false);setNotice('Nie udało się pobrać lokalizacji. Sprawdź zgodę przeglądarki lub wyszukaj miejscowość.');},{enableHighAccuracy:true,timeout:12000});
   };
+  // On opening the map, ask for the location once (the browser's own prompt); with consent the map
+  // flies to the user, on later visits too. A shared station link keeps its own view.
+  const autoLocated=useRef(false);
+  useEffect(()=>{
+    if(!map||view!=='map'||autoLocated.current||!navigator.geolocation)return;
+    autoLocated.current=true;
+    if(new URLSearchParams(window.location.search).get('station'))return;
+    const go=()=>navigator.geolocation.getCurrentPosition(p=>{
+      setPosition([p.coords.latitude,p.coords.longitude]);
+      map.setView([p.coords.latitude,p.coords.longitude],14);
+    },()=>{},{enableHighAccuracy:false,timeout:10000,maximumAge:300000});
+    const asked=readStored<boolean>('btmap.geoAsked',false);
+    const perms=(navigator as Navigator&{permissions?:Permissions}).permissions;
+    if(!perms?.query){if(!asked){saveStored('btmap.geoAsked',true);go();}return;}
+    perms.query({name:'geolocation' as PermissionName}).then(st=>{
+      if(st.state==='granted')go();
+      else if(st.state==='prompt'&&!asked){saveStored('btmap.geoAsked',true);go();}
+    }).catch(()=>{});
+  },[map,view]);
   const openSubmit=(tower:Tower)=>{setEditTower(tower);setDialog(user?'submit':'auth');};
   const openCreateStation=(tower:Tower|null)=>{
     setCreateStationTower(tower||'blank');
   };
-  const handleAuth=async(mode:'login'|'register',data:unknown)=>{
+  const handleAuth=async(mode:'login'|'register'|'google',data:unknown)=>{
     const u=await authenticate(mode,data);
     if(editTower){
       setCreateStationTower(editTower);
@@ -277,7 +336,7 @@ export default function App(){
   const filterTotal=filterCount(filters)+(showPem&&view==='map'?1:0)+(showAzimuths&&view==='map'?1:0)+(showRadiolines&&view==='map'?1:0);
   const filterPanel=<aside className="floating-panel filter-drawer" aria-labelledby="station-filters-title">
     <div className="filter-drawer-heading"><h2 id="station-filters-title">{view==='map'?t.filterMapTitle:t.filterStationTitle}</h2><span className="filter-data-source"><DatabaseZap size={13} aria-hidden="true"/>{filters.source==='UKE'?t.filterSourceUke:filters.source==='BTMAP'?'BTMap':t.filterSourceAll}{showPem&&view==='map'?' · SI2PEM':''}{showRadiolines&&view==='map'?' · Radiolinie':''}</span><button className="icon-button" aria-label={t.close} onClick={()=>setPanel(null)}><X size={18}/></button></div>
-    <div className="panel-scroll"><FiltersPanel filters={filters} onChange={changeFilters} pemEnabled={showPem} onPemChange={view==='map'?setShowPem:undefined} pemStatus={pemStatus} azimuthsEnabled={showAzimuths} onAzimuthsChange={view==='map'?setShowAzimuths:undefined} radiolinesEnabled={showRadiolines} onRadiolinesChange={view==='map'?setShowRadiolines:undefined} radiolinesStatus={radiolinesStatus} onlyNewRadiolines={onlyNewRadiolines} onOnlyNewRadiolinesChange={view==='map'?setOnlyNewRadiolines:undefined}/></div>
+    <div className="panel-scroll"><FiltersPanel filters={filters} onChange={changeFilters} pemEnabled={showPem} onPemChange={view==='map'?setShowPem:undefined} pemStatus={pemStatus} azimuthsEnabled={showAzimuths} onAzimuthsChange={view==='map'?setShowAzimuths:undefined} radiolinesEnabled={showRadiolines} onRadiolinesChange={view==='map'?setShowRadiolines:undefined} radiolinesStatus={radiolinesStatus} onlyNewRadiolines={onlyNewRadiolines} onOnlyNewRadiolinesChange={view==='map'?setOnlyNewRadiolines:undefined} country={country}/></div>
     <div className="filter-drawer-footer"><p className="filter-results" role="status">{loading?t.filterLoading:error?t.filterLoadError:<><strong>{formatNumber(view==='map'?Math.min(result.total, 1000):result.total)}</strong> {view==='database'?t.filterResultsInDb(formatNumber(result.total)):t.filterResultsInArea(formatNumber(Math.min(result.total, 1000)))}</>}</p><div className="filter-drawer-actions"><button className="filter-reset" disabled={!filterTotal} onClick={()=>{changeFilters(DEFAULT_FILTERS);if(view==='map'){setShowPem(false);setShowAzimuths(false);setShowRadiolines(false);}}}><RotateCcw size={14}/>{t.clear}{filterTotal>0&&<span>{filterTotal}</span>}</button><button className="primary-button" onClick={()=>setPanel(null)}>{t.ready}</button></div></div>
   </aside>;
 
@@ -287,8 +346,12 @@ export default function App(){
     {mobileNav&&<button className="nav-scrim" aria-label={t.closeNav} onClick={()=>setMobileNav(false)}/>}
     <aside className="app-sidebar" aria-label={t.appMenu}>
       <button className="sidebar-brand" onClick={()=>changeView('map')} aria-label={t.brandAria}><span className="sidebar-brand-symbol"><Radio size={25}/></span><span className="sidebar-wordmark">btmap<span>.</span></span><span className="sidebar-version">v2</span></button>
-      <nav className="side-nav" aria-label={t.mainNav}>{navItems.map(item=>('disabled' in item && item.disabled)?<div key={item.id} className="side-nav-disabled-wrap" title={`${item.label} (${item.badge})`}><button type="button" disabled className="side-nav-disabled" aria-disabled="true" tabIndex={-1} aria-label={`${item.label} - ${item.badge}`}><item.icon size={19}/><span>{item.label}</span><span className="side-nav-soon-badge">{item.badge}</span></button></div>:item.id==='stats'?<div key={item.id} className={`side-nav-group ${statsExpanded?'is-expanded':''}`}><button type="button" className={view===item.id?'active':''} aria-current={view===item.id?'page':undefined} aria-expanded={statsExpanded} title={item.label} onClick={()=>{if(view!=='stats'){changeView('stats');setStatsExpanded(true);}else{setStatsExpanded(prev=>!prev);}}}><item.icon size={19}/><span>{item.label}</span></button>{statsExpanded&&<div className="side-subnav" role="group" aria-label={item.label}>{statsSubItems.map(sub=>{const isSubActive=view==='stats'&&statsSection===sub.id;return <button key={sub.id} type="button" className={`side-subnav-item ${isSubActive?'active':''}`} onClick={()=>{setStatsSection(sub.id);if(view!=='stats')changeView('stats');else setMobileNav(false);}}><span>{sub.label}</span></button>;})}</div>}</div>:<button key={item.id} className={view===item.id?'active':''} aria-current={view===item.id?'page':undefined} title={item.label} onClick={()=>changeView(item.id)}><item.icon size={19}/><span>{item.label}</span>{view===item.id&&<span className="nav-active-dot"/>}</button>)}</nav>
-      <div className="sidebar-bottom"><a className="sidebar-about" href="/btmap/changelog" title="Changelog" aria-current={view==='changelog'?'page':undefined} onClick={e=>{if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();changeView('changelog');}}}><History size={18}/><span>Changelog</span></a><button className="sidebar-about" title={t.guides} onClick={()=>changeView('guides')}><Info size={18}/><span>{t.guides}</span></button><button className="sidebar-about" title={t.settings} onClick={()=>setDialog('settings')}><SettingsIcon size={18}/><span>{t.settings}</span></button><div className="sidebar-lang-wrap"><button type="button" className="sidebar-about sidebar-lang-compact-btn" onClick={()=>setLang(lang==='pl'?'en':'pl')} title={t.switchLanguage} aria-label={t.switchLanguage}><Languages size={18}/><span className="sidebar-lang-compact-badge">{lang.toUpperCase()}</span></button><div className="sidebar-lang-toggle" title={t.switchLanguage}><Languages size={17} className="sidebar-lang-icon"/><span className="sidebar-lang-text">{t.language}</span><div className="lang-toggle-pills" role="group" aria-label={t.language}><button type="button" className={`lang-pill ${lang==='pl'?'is-active':''}`} onClick={()=>setLang('pl')} aria-pressed={lang==='pl'} title="Polski (PL)">PL</button><button type="button" className={`lang-pill ${lang==='en'?'is-active':''}`} onClick={()=>setLang('en')} aria-pressed={lang==='en'} title="English (ENG)">ENG</button></div></div></div><div className="sidebar-account"><button onClick={()=>setDialog(user?'profile':'auth')} title={user?t.account:t.signIn}><span className="sidebar-avatar">{user?user.nick.slice(0,1).toUpperCase():<UserRound size={19}/>}</span><span><strong>{user?user.nick:t.signIn}</strong><small>{user?t.account:t.accountDesc}</small></span><ArrowUpRight size={16}/></button></div></div>
+      <nav className="side-nav" aria-label={t.mainNav}>{navItems.map(item=>item.id==='stats'?<div key={item.id} className={`side-nav-group ${statsExpanded?'is-expanded':''}`}><button type="button" className={view===item.id?'active':''} aria-current={view===item.id?'page':undefined} aria-expanded={statsExpanded} title={item.label} onClick={()=>{if(view!=='stats'){changeView('stats');setStatsExpanded(true);}else{setStatsExpanded(prev=>!prev);}}}><item.icon size={19}/><span>{item.label}</span></button>{statsExpanded&&<div className="side-subnav" role="group" aria-label={item.label}>{statsSubItems.map(sub=>{const isSubActive=view==='stats'&&statsSection===sub.id;return <button key={sub.id} type="button" className={`side-subnav-item ${isSubActive?'active':''}`} onClick={()=>{setStatsSection(sub.id);if(view!=='stats')changeView('stats');else setMobileNav(false);}}><span>{sub.label}</span></button>;})}</div>}</div>:(()=>{
+        // "Mapa zasięgu" is the map with the crowdsourced coverage layer switched on.
+        const active=item.id==='coverage'?view==='map'&&showCoverage:item.id==='map'?view==='map'&&!showCoverage:view===item.id;
+        return <button key={item.id} className={active?'active':''} aria-current={active?'page':undefined} title={item.label} onClick={()=>{if(item.id==='coverage'){changeView('map');setShowCoverage(true);}else{if(item.id==='map')setShowCoverage(false);changeView(item.id);}}}><item.icon size={19}/><span>{item.label}</span>{active&&<span className="nav-active-dot"/>}</button>;
+      })())}</nav>
+      <div className="sidebar-bottom"><a className="sidebar-about" href="/btmap/changelog" title="Changelog" aria-current={view==='changelog'?'page':undefined} onClick={e=>{if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();changeView('changelog');}}}><History size={18}/><span>Changelog</span></a><button className="sidebar-about" title={t.guides} onClick={()=>changeView('guides')}><Info size={18}/><span>{t.guides}</span></button><button className="sidebar-about" title={t.settings} onClick={()=>setDialog('settings')}><SettingsIcon size={18}/><span>{t.settings}</span></button><div className="sidebar-lang-wrap"><button type="button" className="sidebar-about sidebar-lang-compact-btn" onClick={()=>setLang(LANGS[(LANGS.indexOf(lang)+1)%LANGS.length])} title={t.switchLanguage} aria-label={t.switchLanguage}><Languages size={18}/><span className="sidebar-lang-compact-badge">{lang.toUpperCase()}</span></button><div className="sidebar-lang-toggle" title={t.switchLanguage}><Languages size={17} className="sidebar-lang-icon"/><span className="sidebar-lang-text">{t.language}</span><div className="lang-toggle-pills" role="group" aria-label={t.language}><button type="button" className={`lang-pill ${lang==='pl'?'is-active':''}`} onClick={()=>setLang('pl')} aria-pressed={lang==='pl'} title="Polski (PL)">PL</button><button type="button" className={`lang-pill ${lang==='en'?'is-active':''}`} onClick={()=>setLang('en')} aria-pressed={lang==='en'} title="English (ENG)">ENG</button><button type="button" className={`lang-pill ${lang==='uk'?'is-active':''}`} onClick={()=>setLang('uk')} aria-pressed={lang==='uk'} title="Українська (UKR)">UKR</button></div></div></div><div className="sidebar-account"><button onClick={()=>setDialog(user?'profile':'auth')} title={user?t.account:t.signIn}><span className="sidebar-avatar">{user?user.nick.slice(0,1).toUpperCase():<UserRound size={19}/>}</span><span><strong>{user?user.nick:t.signIn}</strong><small>{user?t.account:t.accountDesc}</small></span><ArrowUpRight size={16}/></button></div></div>
     </aside>
     <section className="app-main">
       <header className="workspace-header"><div className="workspace-heading"><button className="icon-button desktop-nav-toggle" aria-label={navCollapsed?t.expandNav:t.collapseNav} onClick={()=>setNavCollapsed(!navCollapsed)}>{navCollapsed?<PanelLeftOpen size={18}/>:<PanelLeftClose size={18}/>}</button><button className="icon-button mobile-nav-toggle" aria-label={t.openNav} onClick={()=>setMobileNav(!mobileNav)}><Menu size={21}/></button><span className="breadcrumb-parent">{view==='changelog'?'BTMap':t.breadcrumbParent}</span><ChevronRight className="breadcrumb-chevron" size={14}/><h1>{viewNames[view]}</h1></div><div className="workspace-actions"><button className="icon-button" onClick={()=>setDialog('settings')} aria-label={t.settings} title={t.settings}><SettingsIcon size={19}/></button><button className="icon-button theme-toggle" onClick={()=>setTheme(theme==='dark'?'light':'dark')} aria-label={theme==='dark'?t.themeLight:t.themeDark}>{theme==='dark'?<Sun size={19}/>:<Moon size={19}/>}</button></div></header>
@@ -298,12 +361,14 @@ export default function App(){
             theme={theme}
             basemap={basemap}
             onBasemapError={basemapError}
-            items={result.items}
+            // The coverage map shows measured coverage only; stations would cover it.
+            items={showCoverage ? [] : result.items}
             selected={selected}
             onSelect={selectTower}
             onBounds={boundsChanged}
             onReady={mapReady}
             radiolines={showRadiolines ? radiolines.data : []}
+            coverageUrl={showCoverage ? coverageTileUrl(coverage, coverageVersion) : undefined}
             position={position}
             pemPlans={showPem?pem.data?.items:[]}
             terrainTower={terrainTower}
@@ -355,7 +420,7 @@ export default function App(){
               <button type="button" className="ae-pick-cancel" onClick={handleCancelEvalPick}>{t.cancel}</button>
             </div>
           )}
-          <div className="map-hud"><button className="map-summary" aria-label={t.stationsInArea} aria-expanded={panel==='stations'} onClick={()=>togglePanel('stations')}><Radio size={17}/><strong>{loading?'…':formatNumber(Math.min(result.total, 1000))}</strong><span>{t.locationsCount}</span><span className="hud-divider"/><span className="hud-source">{filters.source==='UKE'?'UKE':filters.source==='BTMAP'?'BTMap':'BTMap + UKE'}</span><List size={16}/></button><div className="map-coordinates">{bounds?<><span>{t.mapCenter}</span>{formatCoordinates((bounds.minLat+bounds.maxLat)/2, (bounds.minLng+bounds.maxLng)/2, settings.coordFormat)}<span className="coordinate-zoom">Z{bounds.zoom}</span></>:t.mapLoading}</div></div>
+          <div className="map-hud">{!showCoverage&&<button className="map-summary" aria-label={t.stationsInArea} aria-expanded={panel==='stations'} onClick={()=>togglePanel('stations')}><Radio size={17}/><strong>{loading?'…':formatNumber(Math.min(result.total, 1000))}</strong><span>{t.locationsCount}</span><span className="hud-divider"/><span className="hud-source">{!country.registry||filters.source==='BTMAP'?'BTMap':filters.source==='UKE'?'UKE':'BTMap + UKE'}</span><List size={16}/></button>}<div className="map-coordinates">{bounds?<><span>{t.mapCenter}</span>{formatCoordinates((bounds.minLat+bounds.maxLat)/2, (bounds.minLng+bounds.maxLng)/2, settings.coordFormat)}<span className="coordinate-zoom">Z{bounds.zoom}</span></>:t.mapLoading}</div></div>
           <div className={`map-searchbar ${isSearchActive ? 'search-active' : ''}`}>
             <Search
               getCenter={getMapCenter}
@@ -389,19 +454,30 @@ export default function App(){
               onActiveChange={setIsSearchActive}
             />
             <div className="map-searchbar-actions">
-              <button
+              {country.features.coverage&&<button
+                type="button"
+                className={`filter-trigger is-compactable ${showCoverage ? 'selected' : ''}`}
+                onClick={() => setShowCoverage(prev => !prev)}
+                aria-pressed={showCoverage}
+                aria-label={say('Mapa zasięgu', 'Coverage map')}
+                title={showCoverage ? (say('Ukryj mapę zasięgu', 'Hide coverage')) : (say('Pokaż zasięg zmierzony przez użytkowników', 'Show crowdsourced coverage'))}
+              >
+                <Signal size={17} />
+                <span>{say('Zasięg', 'Coverage')}</span>
+              </button>}
+              {country.features.radiolines&&<button
                 type="button"
                 className={`filter-trigger is-compactable ${showRadiolines ? 'selected' : ''}`}
                 onClick={() => setShowRadiolines(prev => !prev)}
                 aria-pressed={showRadiolines}
-                aria-label={lang === 'pl' ? 'Linie radiowe UKE' : 'UKE Microwave Links'}
-                title={showRadiolines ? (lang === 'pl' ? 'Ukryj linie radiowe' : 'Hide microwave links') : (lang === 'pl' ? 'Pokaż linie radiowe (dosył UKE)' : 'Show microwave links')}
+                aria-label={say('Linie radiowe UKE', 'UKE Microwave Links')}
+                title={showRadiolines ? (say('Ukryj linie radiowe', 'Hide microwave links')) : (say('Pokaż linie radiowe (dosył UKE)', 'Show microwave links'))}
               >
                 <Radio size={17} />
-                <span>{lang === 'pl' ? 'Radiolinie' : 'Links'}</span>
+                <span>{say('Radiolinie', 'Links')}</span>
                 {showRadiolines && radiolines.data.length > 0 && <b>{radiolines.data.length}</b>}
-              </button>
-              <button
+              </button>}
+              {country.features.areaEvaluation&&<button
                 type="button"
                 className={`filter-trigger is-compactable ${evalTarget || isPickingEvalTarget ? 'selected' : ''}`}
                 onClick={() => {
@@ -421,7 +497,7 @@ export default function App(){
               >
                 <Radar size={17} />
                 <span>{t.audit}</span>
-              </button>
+              </button>}
               <button
                 type="button"
                 className={`filter-trigger ${panel==='filters'||filterTotal?'selected':''}`}
@@ -447,8 +523,9 @@ export default function App(){
             </div>
           </div>
           {error&&<div className="map-error" role="alert">{error}<button onClick={()=>setRefresh(r=>r+1)}>{t.retry}</button></div>}
-          {((showPem || showAzimuths || showRadiolines) && !panel && !selected) && (
+          {((showPem || showAzimuths || showRadiolines || showCoverage) && !panel && !selected) && (
             <div className="map-status-stack">
+              {showCoverage && <CoverageControl country={country.code} value={coverage} onChange={setCoverage} onVersion={setCoverageVersion}/>}
               {showAzimuths && <div className="azimuth-map-status" role="status"><Compass size={13} aria-hidden="true"/><span>{bounds&&bounds.zoom<14?t.azimuthsZoomHint:t.azimuthsActive}</span></div>}
               {showRadiolines && (
                 <div className="radioline-map-status" role="status">
@@ -458,9 +535,9 @@ export default function App(){
                     type="button"
                     style={{ marginLeft: '8px', fontSize: '11px', padding: '2px 8px', borderRadius: '12px', border: onlyNewRadiolines ? '1px solid #10b981' : '1px solid rgba(255,255,255,0.2)', background: onlyNewRadiolines ? 'rgba(16,185,129,0.25)' : 'transparent', color: onlyNewRadiolines ? '#10b981' : 'inherit', cursor: 'pointer' }}
                     onClick={() => setOnlyNewRadiolines(prev => !prev)}
-                    title={lang === 'pl' ? 'Przełącz widok: tylko nowe radiolinie z ostatniego wykazu UKE' : 'Toggle only new microwave links from latest UKE registry'}
+                    title={say('Przełącz widok: tylko nowe radiolinie z ostatniego wykazu UKE', 'Toggle only new microwave links from latest UKE registry')}
                   >
-                    {onlyNewRadiolines ? (lang === 'pl' ? '★ Tylko nowe' : '★ Only new') : (lang === 'pl' ? 'Wszystkie' : 'All')}
+                    {onlyNewRadiolines ? (say('★ Tylko nowe', '★ Only new')) : (say('Wszystkie', 'All'))}
                     {health?.stats.radiolines && ` (${new Intl.NumberFormat(lang === 'pl' ? 'pl-PL' : 'en', { notation: 'compact' }).format(onlyNewRadiolines ? health.stats.radiolines.new : health.stats.radiolines.total)})`}
                   </button>
                 </div>
@@ -502,8 +579,8 @@ export default function App(){
             <button
               type="button"
               className={`map-tool ${showRadiolines ? 'active' : ''}`}
-              aria-label={lang === 'pl' ? 'Linie radiowe UKE' : 'Microwave links'}
-              title={showRadiolines ? (lang === 'pl' ? 'Ukryj linie radiowe' : 'Hide microwave links') : (lang === 'pl' ? 'Pokaż linie radiowe' : 'Show microwave links')}
+              aria-label={say('Linie radiowe UKE', 'Microwave links')}
+              title={showRadiolines ? (say('Ukryj linie radiowe', 'Hide microwave links')) : (say('Pokaż linie radiowe', 'Show microwave links'))}
               onClick={() => setShowRadiolines(!showRadiolines)}
             >
               <Radio size={19} />
@@ -511,7 +588,7 @@ export default function App(){
             <button className="map-tool fullscreen-tool" aria-label={t.fullscreen} title={t.fullscreen} onClick={()=>void fullscreen()}><Maximize size={19}/></button>
           </div>
           <BasemapPicker value={basemap} onChange={setBasemap}/>
-          <div className="map-legend" aria-label={t.legendOperators}>{OPERATORS.slice(0,4).map(op=><button key={op.name} aria-label={`${t.filterOperatorPrefix} ${op.name}`} aria-pressed={filters.operators.includes(op.name)} onClick={()=>changeFilters({...filters,operators:filters.operators.length===1&&filters.operators[0]===op.name?[]:[op.name]})}><i style={{background:op.color}}/>{op.name}</button>)}</div>
+          <div className="map-legend" aria-label={t.legendOperators}>{(country.code==='PL'?OPERATORS.slice(0,4):country.operators.filter(op=>op.mnc?.length)).map(op=><button key={op.name} aria-label={`${t.filterOperatorPrefix} ${op.name}`} aria-pressed={filters.operators.includes(op.name)} onClick={()=>changeFilters({...filters,operators:filters.operators.length===1&&filters.operators[0]===op.name?[]:[op.name]})}><i style={{background:op.color}}/>{op.name}</button>)}</div>
           {panel==='filters'&&filterPanel}
           {panel==='stations'&&<aside className="floating-panel stations-drawer" aria-label={t.stationsInArea}><div className="floating-panel-heading"><div><h2>{t.stationsInArea}</h2><p>{t.databaseViewTitle} · {formatNumber(Math.min(result.total, 1000))} {t.locationsCount}</p></div><button className="icon-button" aria-label={t.close} onClick={()=>setPanel(null)}><X size={19}/></button></div><div className="panel-scroll"><TowerList items={result.items.slice(0, 1000)} total={Math.min(result.total, 1000)} loading={loading} error={error} selected={selected?.id} onSelect={selectTower} onRetry={()=>setRefresh(r=>r+1)} hasMore={result.hasMore}/></div></aside>}
           {selected&&<DetailsPanel key={selected.id} tower={selected} nodeLinkSuggestion={nodeLinkSuggestion} onClose={closeTower} onNotice={setNotice} onOpenCreateStation={openCreateStation} onOpenTerrainProfile={openTerrainProfile} onOpenAreaEvaluation={openAreaEvaluation} user={user} onRequireAuth={()=>setDialog('auth')} onSelectTower={(id) => api<Tower>(`/towers/${encodeURIComponent(id)}`).then(selectTower).catch(e => setNotice((e as Error).message))} onSelectSector={(azimuth, sectorNum) => {
@@ -528,7 +605,7 @@ export default function App(){
               }
             }
           }}/>}
-        </div>:<div className="page-workspace">{view==='database'?<><div className="database-filter-action"><button className="secondary-button" aria-expanded={panel==='filters'} onClick={()=>togglePanel('filters')}><SlidersHorizontal size={16}/>{t.filters}{filterTotal?` (${filterTotal})`:''}</button></div><DatabaseView result={result} loading={loading} error={error} query={query} onQuery={q=>{setQuery(q);setPage(0);}} page={page} onPage={setPage} onSelect={openOnMap} onRetry={()=>setRefresh(r=>r+1)} onOpenCreateStation={()=>openCreateStation(null)} source={filters.source}/>{panel==='filters'&&filterPanel}</>:view==='changelog'?<ChangelogView/>:view==='stats'?<StatsView health={health} error={healthError} onRetry={loadHealth} section={statsSection} onSectionChange={setStatsSection}/>:view==='kmz'?<KmzView/>:view==='guides'?<GuidesView/>:user?.role==='ADMIN'?<AdminView user={user} onUpdate={()=>setRefresh(r=>r+1)}/>:<div className="empty-state"><h2>{t.adminRequired}</h2><button className="primary-button" onClick={()=>changeView('map')}>{t.backToMap}</button></div>}</div>}
+        </div>:<div className="page-workspace">{view==='database'?<><div className="database-filter-action"><button className="secondary-button" aria-expanded={panel==='filters'} onClick={()=>togglePanel('filters')}><SlidersHorizontal size={16}/>{t.filters}{filterTotal?` (${filterTotal})`:''}</button></div><DatabaseView result={result} loading={loading} error={error} query={query} onQuery={q=>{setQuery(q);setPage(0);}} page={page} onPage={setPage} onSelect={openOnMap} onRetry={()=>setRefresh(r=>r+1)} onOpenCreateStation={()=>openCreateStation(null)} source={filters.source}/>{panel==='filters'&&filterPanel}</>:view==='changelog'?<ChangelogView/>:view==='stats'?<StatsView health={health} error={healthError} onRetry={loadHealth} section={statsSection} onSectionChange={setStatsSection} country={statsCountry} onCountryChange={setStatsCountry} user={user} onUserChange={setUser} onSignIn={()=>setDialog('auth')}/>:view==='logs'?<LogsView user={user} theme={theme} onSignIn={()=>setDialog('auth')}/>:view==='kmz'?<KmzView/>:view==='guides'?<GuidesView/>:user?.role==='ADMIN'?<AdminView user={user} onUpdate={()=>setRefresh(r=>r+1)}/>:<div className="empty-state"><h2>{t.adminRequired}</h2><button className="primary-button" onClick={()=>changeView('map')}>{t.backToMap}</button></div>}</div>}
       </main>
     </section>
     {notice&&<div className="toast" role="status"><Info size={19}/><span>{notice}</span><button className="icon-button" aria-label={t.close} onClick={()=>setNotice('')}><X size={17}/></button></div>}
@@ -536,7 +613,7 @@ export default function App(){
     {dialog==='profile'&&user&&<ProfileDialog user={user} onClose={()=>setDialog(null)} onLogout={async()=>{await logout();setDialog(null);if(view==='admin')setView('map');}} onAdmin={()=>{setDialog(null);changeView('admin');}}/>}
     {dialog==='submit'&&user&&editTower&&<SubmitDialog tower={editTower} onClose={()=>setDialog(null)} onSuccess={()=>setRefresh(r=>r+1)}/>}
     {dialog==='settings'&&<SettingsDialog onClose={()=>setDialog(null)} settings={settings} onUpdate={setSettings} onReset={()=>setSettings(DEFAULT_SETTINGS)} theme={theme} onThemeChange={setTheme} lang={lang} onLangChange={setLang} onNotice={setNotice}/>}
-    {createStationTower!==null&&<StationSubmissionDialog sourceTower={createStationTower==='blank'?null:createStationTower} onClose={()=>setCreateStationTower(null)} onSuccess={()=>{setCreateStationTower(null);setRefresh(r=>r+1);setNotice(t.stationSubmissionSuccess);}}/>}
+    {createStationTower!==null&&<StationSubmissionDialog sourceTower={createStationTower==='blank'?null:createStationTower} initialCenter={bounds?[(bounds.minLat+bounds.maxLat)/2,(bounds.minLng+bounds.maxLng)/2]:null} onClose={()=>setCreateStationTower(null)} onSuccess={()=>{setCreateStationTower(null);setRefresh(r=>r+1);setNotice(t.stationSubmissionSuccess);}}/>}
     {terrainTower!==null&&terrainTarget!==null&&<TerrainProfileDialog tower={terrainTower} targetCoords={terrainTarget} onTargetChange={setTerrainTarget} onSectorAzimuthChange={setTerrainSectorAzimuth} onPickOnMap={()=>setIsPickingTerrainTarget(true)} onClose={closeTerrainProfile}/>}
     {evalTarget!==null&&<AreaEvaluationDialog targetCoords={evalTarget} radiusM={evalRadiusM} onRadiusChange={setEvalRadiusM} onPickOnMap={()=>setIsPickingEvalTarget(true)} onClose={closeAreaEvaluation} onOpenTerrainProfile={openTerrainProfile}/>}
   </div>
