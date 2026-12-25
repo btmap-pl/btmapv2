@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {openDatabase} from '../server/database.ts';
-import {matchTrackStations} from '../server/trackStations.ts';
+import {matchTrackStations, sharedMast} from '../server/trackStations.ts';
 import {trackOfNetwork, type TrackPoint} from '../server/tracks.ts';
 import {parseCellSearch} from '../shared/cellSearch.ts';
 
@@ -67,4 +67,48 @@ test('a route of two SIMs is split by network', () => {
   assert.deepEqual(trackOfNetwork([p], '26006')[0].slice(3), ['NR', -88, '3500', 'NR:5:6:7', -11, 9, '26006']);
   assert.equal(trackOfNetwork([p], '26001')[0][4], -70);
   assert.deepEqual(trackOfNetwork([p], '26003')[0].slice(3), [null, null, null, null, null, null, '26003']);
+});
+
+test('Orange and T-Mobile share masts: the first digit of the eNB says whose, the rest is the N! number', () => {
+  assert.deepEqual(sharedMast('Orange', 'LTE', 281993), {host: 'Orange', number: 81993});
+  assert.deepEqual(sharedMast('T-Mobile', 'LTE', 114089), {host: 'T-Mobile', number: 14089});
+  assert.equal(sharedMast('Plus', 'LTE', 281993), null); assert.equal(sharedMast('Orange', 'LTE', 24102), null);
+  const {db, add} = setup();
+  add('numer', 'UKE', 'Orange', '81993', 52.0, 21.06, b('1800'));
+  add('blizsza', 'UKE', 'Orange', '4371', 52.005, 21.0, b('1800'));
+  add('tm', 'UKE', 'T-Mobile', '68124', 52.005, 21.004, b('1800'));
+  const route = (enb: number, plmn: string) => matchTrackStations(db, drive(52.0, 21.0, 10, 5, lte(enb), plmn)).stations[lte(enb)];
+  // By the number, although another station is nearer; the T-Mobile SIM is on the same mast.
+  assert.deepEqual([route(281993, '26003').id, route(281993, '26003').kind, route(281993, '26003').host], ['numer', 'exact', undefined]);
+  assert.deepEqual([route(281993, '26002').id, route(281993, '26002').kind, route(281993, '26002').host], ['numer', 'exact', 'Orange']);
+  // An odd first digit: a mast of T-Mobile, also for Orange.
+  assert.deepEqual([route(114089, '26003').id, route(114089, '26003').host], ['tm', 'T-Mobile']);
+  assert.equal(route(114089, '26002').host, undefined);
+  // No station with that number: the nearest, but never one whose N! number is another eNB's.
+  add('cudza', 'UKE', 'Orange', '80001', 52.005, 21.001, b('1800'));
+  assert.equal(route(280573, '26003').id, 'blizsza');
+});
+
+test('other routes show where a cell is strongest, and one mast is not given to several eNBs', () => {
+  const {db, add} = setup();
+  add('a', 'UKE', 'Play', 'WAR1', 52.0, 21.0, b('1800'));
+  add('b', 'UKE', 'Play', 'WAR2', 52.03, 21.0, b('1800'));
+  const far = drive(52.0, 21.0, 5, 4, lte(500), '26006').map(p => { p[4] = -110; return p; });
+  assert.equal(matchTrackStations(db, far).stations[lte(500)].id, 'a');
+  const near = drive(52.025, 21.0, 10, 5, lte(500), '26006');
+  assert.equal(matchTrackStations(db, far, undefined, [near]).stations[lte(500)].id, 'b');
+  // Another network's cell with the same number does not count.
+  assert.equal(matchTrackStations(db, far, undefined, [near.map(p => { const q = [...p] as TrackPoint; q[9] = '26001'; return q; })]).stations[lte(500)].id, 'a');
+  const two = matchTrackStations(db, [...drive(52.0, 21.0, 5, 0, lte(500), '26006'), ...drive(52.006, 21.0, 5, 0, lte(700), '26006')]);
+  assert.deepEqual([two.stations[lte(500)].id, two.stations[lte(700)].id], ['a', 'b']);
+});
+
+test('an old route without its network takes it from later routes on the same cells', () => {
+  const {db, add} = setup();
+  add('numer', 'UKE', 'Orange', '81993', 52.0, 21.01, b('1800'));
+  const old = drive(52.0, 21.0, 10, 5, lte(281993), null);
+  // Orange and T-Mobile have the same numbers: without a hint neither is claimed.
+  assert.equal(matchTrackStations(db, old).operator, null);
+  const r = matchTrackStations(db, old, undefined, [drive(52.0, 21.0, 10, 5, lte(281993), '26003')]);
+  assert.deepEqual([r.operator, r.networkUnknown, r.stations[lte(281993)].id], ['Orange', true, 'numer']);
 });

@@ -131,6 +131,15 @@ export function getTrack(db: DatabaseSync, userId: string, id: string) {
   return { ...summary(rest), track: JSON.parse(inflateSync(data).toString('utf8')) as TrackPoint[] };
 }
 
+/** The owner's routes, newest first, up to about [maxPoints] points in all. */
+export function* recentTracks(db: DatabaseSync, userId: string, maxPoints = 100_000): Generator<TrackPoint[]> {
+  let left = maxPoints;
+  for (const row of db.prepare('SELECT points,data FROM tracks WHERE userId=? ORDER BY startedAt DESC').iterate(userId) as Iterable<{ points: number; data: Uint8Array }>) {
+    if ((left -= row.points) < 0) return;
+    yield JSON.parse(inflateSync(row.data).toString('utf8')) as TrackPoint[];
+  }
+}
+
 export const deleteTrack = (db: DatabaseSync, userId: string, id: string) => Number(db.prepare('DELETE FROM tracks WHERE id=? AND userId=?').run(id, userId).changes);
 export const deleteAllTracks = (db: DatabaseSync, userId: string) => Number(db.prepare('DELETE FROM tracks WHERE userId=?').run(userId).changes);
 

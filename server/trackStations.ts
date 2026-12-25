@@ -5,14 +5,18 @@ import type { TrackPoint } from './tracks.ts';
 /**
  * Which station each cell of a route belongs to: a station of the UKE registry in Poland, one of
  * the BTMap database elsewhere. UKE publishes no eNB numbers, so there are three levels:
- *  - exact: the number says it. Plus names its stations after the eNB (BT24102), other networks
- *    need a link or a BTMap station with that eNB;
+ *  - exact: the number says it (see [sharedMast] for Orange and T-Mobile). Plus names its stations
+ *    after the eNB (BT24102), other networks need a link or a BTMap station with that eNB;
  *  - likely: the station nearest to where the signal was strongest, with every band that was seen,
- *    at least twice as near as the next one. Checked on Plus, where the truth is known: 12 of 13;
- *  - guess: the same, but another station is nearly as near (right in about 4 of 10 cases).
+ *    at least twice as near as the next one;
+ *  - guess: the same, but another station is nearly as near.
  */
 export type MatchKind = 'exact' | 'likely' | 'guess';
-export interface CellStation { kind: MatchKind; id: string; stationId: string | null; address: string; lat: number; lng: number; source: 'UKE' | 'BTMAP' }
+export interface CellStation {
+  kind: MatchKind; id: string; stationId: string | null; address: string; lat: number; lng: number; source: 'UKE' | 'BTMAP';
+  /** The other N! operator, when the mast is registered as its station. */
+  host?: string;
+}
 export interface TrackStations {
   country: string | null;
   /** Networks to choose from, and the one the cells were matched with. */
@@ -32,12 +36,28 @@ type Op = { name?: string; stationIds?: string[]; bands?: Array<{ tech?: string;
 /** One eNB / gNB (or a single cell without a number), with where it was heard best. */
 interface Node { keys: string[]; tech: 'LTE' | '5G' | 'UMTS' | 'GSM'; ids: number[]; bands: Set<string>; lat: number; lng: number }
 
+/**
+ * Orange and T-Mobile share one radio network (NetWorkS!): both transmit from each mast under one
+ * eNB, but UKE lists the mast only as a station of the operator that runs it. The eNB is a digit and
+ * the five-digit NetWorkS! number of the mast. An odd digit means T-Mobile runs it, an even one
+ * Orange (true for 12,900 of 12,910 eNBs in Poland, compared in December 2026). Orange's newer
+ * stations carry the NetWorkS! number in UKE as well: eNB 281993 is Orange 81993.
+ */
+export function sharedMast(operator: string, tech: string, enb: number | undefined): { host: 'Orange' | 'T-Mobile'; number: number } | null {
+  if ((operator !== 'Orange' && operator !== 'T-Mobile') || tech !== 'LTE' || !enb || enb < 100_000 || enb > 999_999) return null;
+  return { host: Math.floor(enb / 100_000) % 2 ? 'T-Mobile' : 'Orange', number: enb % 100_000 };
+}
+/** Orange's own numbers end below this; higher ones are NetWorkS! numbers, which name exactly one eNB. */
+const NETWORKS_FROM = 20_000;
+const digits = (id: string | null) => (id && /^\d+$/.test(id) ? Number(id) : null);
+
 const TECH: Record<string, Node['tech']> = { LTE: 'LTE', NR: '5G', WCDMA: 'UMTS', GSM: 'GSM' };
 /** "1800 (b3)" and "1800" are one band; the C-band is listed as 3500 or 3600. */
 const band = (v: unknown) => { const mhz = Number(String(v ?? '').match(/\d{3,4}/)?.[0]); return mhz >= 3300 && mhz <= 3800 ? 'C' : mhz ? String(mhz) : ''; };
 const parse = (raw: string): Op[] => { try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
 
-function nodesOf(track: TrackPoint[]): Node[] {
+/** [history]: the same cells on the user's other routes, which often passed closer to the mast. */
+function nodesOf(track: TrackPoint[], history: TrackPoint[] = []): Node[] {
   const groups = new Map<string, { keys: Set<string>; tech: Node['tech']; ids: number[]; bands: Set<string>; points: TrackPoint[] }>();
   for (const p of track) {
     if (!p[6]) continue;
@@ -51,6 +71,12 @@ function nodesOf(track: TrackPoint[]): Node[] {
     const g = groups.get(key) ?? { keys: new Set<string>(), tech, ids, bands: new Set<string>(), points: [] };
     g.keys.add(p[6]); if (band(p[5])) g.bands.add(band(p[5])); g.points.push(p);
     groups.set(key, g);
+  }
+  for (const p of history) {
+    // Only cells with a number: a PCI alone repeats from town to town.
+    const [rat, cid] = p[6]!.split(':');
+    const g = rat === 'LTE' && cid ? groups.get(`LTE|${Math.floor(Number(cid) / 256)}`) : undefined;
+    if (g) { g.points.push(p); if (band(p[5])) g.bands.add(band(p[5])); }
   }
   return [...groups.values()].map(g => {
     const best = Math.max(...g.points.map(p => p[4] ?? -200));
@@ -79,84 +105,153 @@ function around(db: DatabaseSync, country: Country, operator: string, track: Tra
     .all(south - dLat, north + dLat, west - dLng, east + dLng, `"name":${JSON.stringify(operator)}`) as unknown as Row[];
 }
 
-function matcher(db: DatabaseSync, country: Country, operator: string, track: TrackPoint[]) {
+/** The stations of one operator around the route, found by number. */
+function stationIndex(db: DatabaseSync, country: Country, operator: string, track: TrackPoint[]) {
   const rows = around(db, country, operator, track);
   const byId = new Map(rows.map(r => [r.id, r]));
   const byStation = new Map<string, Row[]>(), byNode = new Map<string, Row[]>();
   const add = (map: Map<string, Row[]>, key: string, row: Row) => { const list = map.get(key); if (list) { if (!list.includes(row)) list.push(row); } else map.set(key, [row]); };
   const parsed = new Map<Row, Op | undefined>();
   const opOf = (r: Row) => { if (!parsed.has(r)) parsed.set(r, parse(r.operators).find(o => o?.name === operator)); return parsed.get(r); };
+  const addStation = (id: string, r: Row) => { add(byStation, id, r); const n = digits(id); if (n !== null) add(byStation, `#${n}`, r); };
   for (const r of rows) {
     if (r.source === 'BTMAP') {
       for (const b of opOf(r)?.bands ?? []) if (b?.nodeId) add(byNode, `${b.tech === 'NR' ? '5G' : b.tech}|${Number(b.nodeId)}`, r);
     } else {
       // Read without parsing: a long route has thousands of registry stations around it.
-      if (r.stationId) add(byStation, r.stationId, r);
-      for (const m of r.operators.matchAll(/"stationIds":\[([^\]]*)\]/g)) for (const id of m[1].matchAll(/"([^"]+)"/g)) add(byStation, id[1], r);
+      if (r.stationId) addStation(r.stationId, r);
+      for (const m of r.operators.matchAll(/"stationIds":\[([^\]]*)\]/g)) for (const id of m[1].matchAll(/"([^"]+)"/g)) addStation(id[1], r);
     }
   }
   const links = new Map((db.prepare('SELECT tech,nodeId,stationId,towerId FROM node_links WHERE operator=?').all(operator) as Array<{ tech: string; nodeId: number; stationId: string | null; towerId: string }>)
     .map(l => [`${l.tech}|${l.nodeId}`, l]));
+  /** Stations a community link or BTMap says have this number. */
+  const known = (tech: string, id: number): Array<Row | undefined> => {
+    const link = links.get(`${tech}|${id}`);
+    return [...(link ? [byId.get(link.towerId), ...(link.stationId ? byStation.get(link.stationId) ?? [] : [])] : []), ...(byNode.get(`${tech}|${id}`) ?? [])];
+  };
+  return { rows, byStation, opOf, known };
+}
+
+type Found = { r: Row; host?: string };
+function matcher(db: DatabaseSync, country: Country, operator: string, track: TrackPoint[]) {
+  const indexes = new Map<string, ReturnType<typeof stationIndex>>();
+  const index = (name: string) => { if (!indexes.has(name)) indexes.set(name, stationIndex(db, country, name, track)); return indexes.get(name)!; };
+  const mastOf = (n: Node) => (country.code === 'PL' ? sharedMast(operator, n.tech, n.ids[0]) : null);
   const nearest = (list: Array<Row | undefined>, n: Node, max: number) => list.filter((r): r is Row => !!r)
     .map(r => ({ r, d: km(n.lat, n.lng, r.lat, r.lng) })).filter(c => c.d <= max)
     // In Poland the registry entry is preferred over a community station at the same place.
     .sort((a, b) => (country.registry ? Number(b.r.source === 'UKE') - Number(a.r.source === 'UKE') : 0) || a.d - b.d);
-  const exact = (n: Node): Row | null => {
-    for (const id of n.ids) {
-      const link = links.get(`${n.tech}|${id}`);
-      const found = nearest([
-        ...(operator === 'Plus' && n.tech === 'LTE' ? byStation.get(`BT${id}`) ?? [] : []),
-        ...(link ? [byId.get(link.towerId), ...(link.stationId ? byStation.get(link.stationId) ?? [] : [])] : []),
-        ...(byNode.get(`${n.tech}|${id}`) ?? []),
-      ], n, EXACT_KM)[0];
-      if (found) return found.r;
+  const exact = (n: Node): Found | null => {
+    const mast = mastOf(n);
+    // One eNB serves both N! operators, so what is known about it for either holds for the other.
+    for (const name of mast ? [mast.host, mast.host === 'Orange' ? 'T-Mobile' : 'Orange'] : [operator]) {
+      const of = index(name);
+      for (const id of n.ids) {
+        const found = nearest([
+          ...(name === 'Plus' && n.tech === 'LTE' ? of.byStation.get(`BT${id}`) ?? [] : []),
+          ...(mast && name === mast.host ? (of.byStation.get(`#${mast.number}`) ?? []).filter(r => r.source === 'UKE') : []),
+          ...of.known(n.tech, id),
+        ], n, EXACT_KM)[0];
+        if (found) return { r: found.r, host: name === operator ? undefined : name };
+      }
     }
     return null;
   };
-  const byPlace = (n: Node): { r: Row; kind: MatchKind } | null => {
-    const near = rows.filter(r => r.source === (country.registry ? 'UKE' : 'BTMAP')).map(r => ({ r, d: km(n.lat, n.lng, r.lat, r.lng) }))
+  const byPlace = (n: Node, taken: (r: Row) => boolean): Found & { kind: MatchKind; d: number } | null => {
+    const mast = mastOf(n), name = mast?.host ?? operator, of = index(name);
+    const near = of.rows.filter(r => r.source === (country.registry ? 'UKE' : 'BTMAP')
+      // A station with a NetWorkS! number belongs to that eNB, and this is another one.
+      && !(mast?.host === 'Orange' && (digits(r.stationId) ?? 0) >= NETWORKS_FROM))
+      .map(r => ({ r, d: km(n.lat, n.lng, r.lat, r.lng) }))
       .filter(c => c.d <= (country.registry ? NEAR_KM : GUESS_ABROAD_KM)).sort((a, b) => a.d - b.d);
     const fits = (r: Row) => {
-      const bands = (opOf(r)?.bands ?? []).filter(b => (b?.tech === 'NR' ? '5G' : b?.tech) === n.tech).map(b => band(b.band));
+      const bands = (of.opOf(r)?.bands ?? []).filter(b => (b?.tech === 'NR' ? '5G' : b?.tech) === n.tech).map(b => band(b.band));
       return [...n.bands].every(b => bands.includes(b)) && (bands.length > 0 || !country.registry);
     };
     const best: typeof near = [];
-    for (const c of near) if (fits(c.r) && !best.some(b => km(b.r.lat, b.r.lng, c.r.lat, c.r.lng) < 0.05) && best.push(c) === 2) break;
+    for (const c of near) if (!taken(c.r) && fits(c.r) && !best.some(b => km(b.r.lat, b.r.lng, c.r.lat, c.r.lng) < 0.05) && best.push(c) === 2) break;
     if (!best.length) return null;
     // A community database is not complete abroad, so the nearest station there is only a guess.
     const clear = !!country.registry && (best.length === 1 || best[1].d >= CLEAR * Math.max(best[0].d, 0.05));
-    return { r: best[0].r, kind: clear ? 'likely' : 'guess' };
+    return { r: best[0].r, d: best[0].d, kind: clear ? 'likely' : 'guess', host: name === operator ? undefined : name };
   };
   return { exact, byPlace };
 }
 
-/** Matches the cells of a route (of one network) to stations. [chosen] is the user's operator, if any. */
-export function matchTrackStations(db: DatabaseSync, track: TrackPoint[], chosen?: string): TrackStations {
+/** Points of the user's other routes on the cells of this one, on the same network. */
+function sameCells(track: TrackPoint[], others: Iterable<TrackPoint[]>): TrackPoint[] {
+  const enb = (cell: string | null) => (cell?.startsWith('LTE:') ? Math.floor(Number(cell.split(':')[1]) / 256) || null : null);
+  const network = new Map<number, string | null>();
+  for (const p of track) { const id = enb(p[6]); if (id) network.set(id, p[9] ?? network.get(id) ?? null); }
+  const found: TrackPoint[] = [];
+  if (!network.size) return found;
+  const take = (p: TrackPoint) => {
+    const id = enb(p[6]);
+    if (!id || !network.has(id)) return;
+    const own = network.get(id);
+    if (own ? p[9] === own : true) found.push(p);
+  };
+  for (const other of others) for (const p of other) {
+    take(p);
+    for (const o of p[10] ?? []) take([p[0], p[1], p[2], ...o] as TrackPoint);
+  }
+  return found;
+}
+
+/**
+ * Matches the cells of a route (of one network) to stations. [chosen] is the user's operator, if
+ * any; [others] are the same user's other routes, to know better where each cell is strongest.
+ */
+export function matchTrackStations(db: DatabaseSync, track: TrackPoint[], chosen?: string, others: Iterable<TrackPoint[]> = []): TrackStations {
   const middle = track[Math.floor(track.length / 2)];
   const recorded = trackOperators(track);
   const plmn = track.find(p => p[9])?.[9];
   const country = countryAt(middle[1], middle[2]) ?? (plmn ? countryByMcc(Number(plmn.slice(0, 3))) : null);
   const result: TrackStations = { country: country?.code ?? null, operators: [], operator: null, networkUnknown: !recorded.length, stations: {} };
   if (!country) return result;
-  const nodes = nodesOf(track);
+  const history = sameCells(track, others);
   const networks = networksOf(country).map(n => n.name).filter((n, i, all) => all.indexOf(n) === i);
   result.operators = recorded.length ? recorded : networks;
-  let operator = chosen && result.operators.includes(chosen) ? chosen : recorded[0] ?? null;
+  let operator: string | null = chosen && result.operators.includes(chosen) ? chosen : recorded[0] ?? null;
   if (!operator) {
     // Routes recorded before the app kept the network: the one whose stations have these numbers.
-    const numbered = nodes.filter(n => n.ids.length);
+    const numbered = nodesOf(track).filter(n => n.ids.length);
     const votes = networks.map(name => { const m = matcher(db, country, name, track); return { name, hits: numbered.filter(n => m.exact(n)).length }; }).sort((a, b) => b.hits - a.hits);
     if (votes[0]?.hits && votes[0].hits * 2 >= numbered.length) operator = votes[0].name;
+    // Orange and T-Mobile have the same eNBs, so between them only a later route on these cells can tell.
+    const lte = numbered.filter(n => n.tech === 'LTE');
+    const shared = country.code === 'PL' && lte.length > 0 && lte.filter(n => sharedMast('Orange', 'LTE', n.ids[0])).length * 2 > lte.length;
+    if (shared || !operator) operator = trackOperators(history).find(name => !shared || name === 'Orange' || name === 'T-Mobile') ?? null;
   }
   result.operator = operator;
   if (!operator || !networks.includes(operator)) return result;
   const match = matcher(db, country, operator, track);
-  for (const n of nodes) {
+  const put = (n: Node, { r, host, kind }: Found & { kind: MatchKind }) => {
+    const { id, stationId, address, lat, lng, source } = r;
+    for (const key of n.keys) result.stations[key] = { kind, id, stationId, address: address ?? '', lat, lng, source, ...(host ? { host } : {}) };
+  };
+  // A mast has one eNB, now and then two: once a cell is matched, the mast is no longer free for
+  // the others. Numbers go first, then the nearest pairs.
+  // Abroad the list of masts is not complete, so a nearby one stays a hint for every cell.
+  const owner = new Set<string>();
+  const place = (r: Row): string => `${r.lat.toFixed(3)}|${r.lng.toFixed(3)}`;
+  const waiting: Node[] = [];
+  for (const n of nodesOf(track, history)) {
     const sure = match.exact(n);
-    const found = sure ? { r: sure, kind: 'exact' as const } : match.byPlace(n);
+    if (sure) { put(n, { ...sure, kind: 'exact' }); if (country.registry && n.ids.length) owner.add(place(sure.r)); } else waiting.push(n);
+  }
+  const numbered = waiting.filter(n => n.tech === 'LTE' && n.ids.length);
+  for (const n of waiting) if (!numbered.includes(n)) { const found = match.byPlace(n, () => false); if (found) put(n, found); }
+  const best = new Map(numbered.map(n => [n, match.byPlace(n, r => owner.has(place(r)))]));
+  while (best.size) {
+    const [n, found] = [...best].reduce((a, b) => ((b[1]?.d ?? Infinity) < (a[1]?.d ?? Infinity) ? b : a));
+    best.delete(n);
     if (!found) continue;
-    const { id, stationId, address, lat, lng, source } = found.r;
-    for (const key of n.keys) result.stations[key] = { kind: found.kind, id, stationId, address: address ?? '', lat, lng, source };
+    put(n, found);
+    if (!country.registry) continue;
+    owner.add(place(found.r));
+    for (const [other, f] of best) if (f && place(f.r) === place(found.r)) best.set(other, match.byPlace(other, r => owner.has(place(r))));
   }
   return result;
 }

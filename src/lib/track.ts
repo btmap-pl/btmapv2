@@ -5,7 +5,7 @@ type SimReading = [rat: string | null, dbm: number | null, band: string | null, 
 export type TrackPoint = [time: number, lat: number, lng: number, ...reading: SimReading, others?: SimReading[]];
 
 /** A cell's station: from the UKE registry in Poland, from BTMap elsewhere (server/trackStations.ts). */
-export interface CellStation { kind: 'exact' | 'likely' | 'guess'; id: string; stationId: string | null; address: string; lat: number; lng: number; source: 'UKE' | 'BTMAP' }
+export interface CellStation { kind: 'exact' | 'likely' | 'guess'; id: string; stationId: string | null; address: string; lat: number; lng: number; source: 'UKE' | 'BTMAP'; /** The other N! operator, when the mast is registered as its station. */ host?: string }
 export interface TrackStations { country: string | null; operators: string[]; operator: string | null; networkUnknown: boolean; stations: Record<string, CellStation> }
 
 /** The route as the SIM of [plmn] saw it. */

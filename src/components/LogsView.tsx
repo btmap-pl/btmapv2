@@ -178,6 +178,7 @@ const rememberedOperator = () => { try { return localStorage.getItem('btmap.logs
 function StationName({ station }: { station: CellStation }) {
   return <span className={`lg-station ${station.kind === 'guess' ? 'is-guess' : ''}`}>
     <a href={`/btmap?station=${encodeURIComponent(station.id)}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} title={say('Pokaż stację na mapie', 'Show the station on the map', 'Показати станцію на мапі')}>{[station.stationId, station.address].filter(Boolean).join(' · ')}</a>
+    {station.host && <em>{say(`maszt ${station.host}`, `${station.host} mast`, `вежа ${station.host}`)}</em>}
     {station.kind !== 'exact' && <em>{station.kind === 'likely' ? say('prawdopodobnie', 'probably', 'імовірно') : say('niepewne', 'uncertain', 'непевно')}</em>}
   </span>;
 }
