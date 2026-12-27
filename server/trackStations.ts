@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { countryAt, countryByMcc, networksOf, operatorByMnc, type Country } from '../shared/countries.ts';
-import type { TrackPoint } from './tracks.ts';
+import { eachSim, type TrackPoint } from './tracks.ts';
 
 /**
  * Which station each cell of a route belongs to: a station of the UKE registry in Poland, one of
@@ -195,10 +195,7 @@ function sameCells(track: TrackPoint[], others: Iterable<TrackPoint[]>): TrackPo
     const own = network.get(id);
     if (own ? p[9] === own : true) found.push(p);
   };
-  for (const other of others) for (const p of other) {
-    take(p);
-    for (const o of p[10] ?? []) take([p[0], p[1], p[2], ...o] as TrackPoint);
-  }
+  for (const other of others) for (const p of other) eachSim(p).forEach(take);
   return found;
 }
 
@@ -255,4 +252,31 @@ export function matchTrackStations(db: DatabaseSync, track: TrackPoint[], chosen
     for (const [other, f] of best) if (f && place(f.r) === place(found.r)) best.set(other, match.byPlace(other, r => owner.has(place(r))));
   }
   return result;
+}
+
+const PLAY = '26006';
+/**
+ * The number of the station a cell belongs to, and of the cell in it; null for 2G and 3G, whose
+ * numbers do not name the mast. 5G: cell parts of 8 bits up to 2^24 and always at Play, else 12.
+ */
+function stationNumber(cell: string | null, plmn: string | null): { node: string; local: number } | null {
+  const [rat, cid] = (cell ?? '').split(':');
+  const n = Number(cid);
+  if (!n || (rat !== 'LTE' && rat !== 'NR')) return null;
+  const size = rat === 'NR' && n >= 2 ** 24 && plmn !== PLAY ? 4096 : 256;
+  return { node: `${rat}:${Math.floor(n / size)}`, local: n % size };
+}
+
+/** Where all the cells of one station were heard on the user's routes: [lat, lng, dBm, cell, distance in metres or null]. */
+export type HeardAt = [number, number, number, number, number | null];
+export function heardAt(routes: Iterable<TrackPoint[]>, cell: string, plmn: string | null): HeardAt[] {
+  const wanted = stationNumber(cell, plmn)?.node;
+  const found: HeardAt[] = [];
+  if (!wanted) return found;
+  for (const route of routes) for (const point of route) for (const p of eachSim(point)) {
+    if (p[4] === null || (p[9] ?? null) !== plmn) continue;
+    const at = stationNumber(p[6], plmn);
+    if (at?.node === wanted) found.push([p[1], p[2], p[4], at.local, p[11] ?? null]);
+  }
+  return found;
 }

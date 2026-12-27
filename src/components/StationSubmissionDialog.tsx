@@ -206,6 +206,9 @@ interface Props {
   sourceTower?: Tower | null;
   /** Where a new station starts when there is no source tower: the middle of the main map. */
   initialCenter?: [number, number] | null;
+  /** What is already known about a new station, e.g. from the log analyser. */
+  initialOperator?: string | null;
+  initialNotes?: string;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -738,7 +741,7 @@ function OwnerSelect({ value, options, onChange, groups = OWNER_GROUPS, mark = (
   );
 }
 
-export default function StationSubmissionDialog({ sourceTower, initialCenter, onClose, onSuccess }: Props) {
+export default function StationSubmissionDialog({ sourceTower, initialCenter, initialOperator: knownOperator, initialNotes, onClose, onSuccess }: Props) {
   const { lang } = useI18n();
   // Module-level so the form's own sub-components (lists, map tooltips) follow it too.
   setFormLang(lang);
@@ -755,8 +758,8 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
   const [mapBounds, setMapBounds] = useState<{ minLat: number; maxLat: number; minLng: number; maxLng: number } | null>(null);
 
   const initialOperator = useMemo(
-    () => (activeSourceTower?.operators?.[0]?.name ? operatorName(activeSourceTower.operators[0].name) : 'Plus'),
-    [activeSourceTower]
+    () => (activeSourceTower?.operators?.[0]?.name ? operatorName(activeSourceTower.operators[0].name) : knownOperator || 'Plus'),
+    [activeSourceTower, knownOperator]
   );
 
   // Opening a BTMap station (its "Edit" button) is an update of that station, not a new one.
@@ -773,7 +776,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, on
   const [stationId, setStationId] = useState(sourceTower?.stationId || '');
   const [stationName, setStationName] = useState('');
   const [backhaul, setBackhaul] = useState('Nieznany');
-  const [notes, setNotes] = useState(sourceTower?.notes || '');
+  const [notes, setNotes] = useState(sourceTower?.notes || initialNotes || '');
 
   // Location
   const start = sourceTower?.lat ? [sourceTower.lat, sourceTower.lng] : initialCenter && countryAt(initialCenter[0], initialCenter[1]) ? initialCenter : [52.23, 21.01];

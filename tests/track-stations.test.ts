@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {openDatabase} from '../server/database.ts';
-import {matchTrackStations, sharedMast} from '../server/trackStations.ts';
+import {heardAt, matchTrackStations, sharedMast} from '../server/trackStations.ts';
 import {trackOfNetwork, type TrackPoint} from '../server/tracks.ts';
 import {parseCellSearch} from '../shared/cellSearch.ts';
 
@@ -111,4 +111,17 @@ test('an old route without its network takes it from later routes on the same ce
   assert.equal(matchTrackStations(db, old).operator, null);
   const r = matchTrackStations(db, old, undefined, [drive(52.0, 21.0, 10, 5, lte(281993), '26003')]);
   assert.deepEqual([r.operator, r.networkUnknown, r.stations[lte(281993)].id], ['Orange', true, 'numer']);
+});
+
+test('measurements of one station are gathered from all routes, SIMs and cells of it', () => {
+  const eci = (enb: number, cell: number) => enb * 256 + cell;
+  const routes = [[
+    [1, 52.1, 21.1, 'LTE', -90, '1800', `LTE:${eci(24102, 1)}:5:1300`, null, null, '26001', null, 624],
+    [2, 52.2, 21.2, 'LTE', -95, '800', `LTE:${eci(24102, 21)}:5:6200`, null, null, '26001', [['LTE', -80, '2100', `LTE:${eci(24102, 1)}:7:100`, null, null, '26002', 78]]],
+    [3, 52.3, 21.3, 'LTE', -99, '800', `LTE:${eci(24103, 1)}:5:6200`, null, null, '26001'],
+    [4, 52.4, 21.4, 'GSM', -70, '900', 'GSM:24102:5:20', null, null, '26001', [['LTE', -101, '800', `LTE:${eci(24102, 2)}:9:6200`, null, null, '26001']]],
+  ]] as TrackPoint[][];
+  assert.deepEqual(heardAt(routes, `LTE:${eci(24102, 1)}:5:1300`, '26001'), [[52.1, 21.1, -90, 1, 624], [52.2, 21.2, -95, 21, null], [52.4, 21.4, -101, 2, null]]);
+  assert.deepEqual(heardAt(routes, `LTE:${eci(24102, 1)}:7:100`, '26002'), [[52.2, 21.2, -80, 1, 78]]);
+  assert.deepEqual(heardAt(routes, 'GSM:24102:5:20', '26001'), []);
 });

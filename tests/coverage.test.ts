@@ -85,3 +85,44 @@ test('romanian and ukrainian measurements land on their networks, including band
   assert.ok(coverageStats(db,'UA').operators.some(o=>o.operator==='Kyivstar'));
   db.close();
 });
+
+test('coverage by signal and by technology is drawn in the colours of its legend',async()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);ensureCoverageSchema(db); // adding the column twice is harmless
+  const at=(lat:number,tech:string,band:string,rsrp:number,ca?:unknown)=>({lat,lng:21.0008,mcc:'260',mnc:'06',tech,band,rsrp,ca});
+  addCoverage(db,{samples:[
+    at(52.2005,'LTE','800',-120),at(52.2005,'LTE','1800',-80), // the best band counts
+    at(52.2205,'LTE','1800',-100,true),at(52.2205,'GSM','900',-60),
+    at(52.2405,'NR','3500',-110),at(52.2605,'GSM','900',-80,true), // 4G+ is LTE only
+    at(52.2805,'LTE','1800',-100,'yes'),
+  ]});
+  assert.equal(coverageMeta(db).layers.find(l=>l.tech==='LTE'&&l.band==='1800')!.aggregated,1);
+  const {default:sharp}=await import('sharp');
+  const z=16,n=2**z;
+  const colour=async(lat:number,style:'signal'|'tech'|undefined)=>{
+    const px=(21.0008+180)/360*n*256,r=lat*Math.PI/180,py=(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n*256;
+    const tile=coverageTile(db,z,Math.floor(px/256),Math.floor(py/256),{operator:'Play',style});
+    const raw=await sharp(tile).raw().toBuffer(),i=(Math.floor(py%256)*256+Math.floor(px%256))*4;
+    return '#'+[0,1,2].map(c=>raw[i+c].toString(16).padStart(2,'0')).join('');
+  };
+  assert.deepEqual(await Promise.all([52.2005,52.2205,52.2405,52.2605,52.2805].map(l=>colour(l,'tech'))),['#4aa8ff','#1d4ed8','#c026d3','#8a94a3','#4aa8ff']);
+  assert.deepEqual(await Promise.all([52.2005,52.2205,52.2405].map(l=>colour(l,'signal'))),['#16a34a','#16a34a','#f97316']);
+  assert.equal(await colour(52.2005,undefined),'#8c6ec8');
+  db.close();
+});
+
+test('squares next to each other keep their own technology and join across tiles',async()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);
+  const samples=[];
+  for(let y=0;y<30;y++)for(let x=0;x<30;x++)samples.push({lat:52.2+y*0.001+0.0005,lng:21+x*0.0016+0.0008,mcc:'260',mnc:'06',tech:x<15?'LTE':'NR',band:x<15?'800':'3500',rsrp:-90});
+  for(let i=0;i<samples.length;i+=500)addCoverage(db,{samples:samples.slice(i,i+500)});
+  const {default:sharp}=await import('sharp');
+  const z=14,n=2**z,y=Math.floor((1-Math.log(Math.tan(52.215*Math.PI/180)+1/Math.cos(52.215*Math.PI/180))/Math.PI)/2*n);
+  const seen=new Map<string,number>();
+  for(let x=Math.floor((21+180)/360*n);x<=Math.floor((21.048+180)/360*n);x++){
+    const raw=await sharp(coverageTile(db,z,x,y,{operator:'Play',style:'tech'})).raw().toBuffer();
+    for(let i=0;i<raw.length;i+=4)if(raw[i+3]===200){const c='#'+[0,1,2].map(k=>raw[i+k].toString(16).padStart(2,'0')).join('');seen.set(c,(seen.get(c)??0)+1);}
+  }
+  const total=[...seen.values()].reduce((a,b)=>a+b,0),pure=(seen.get('#4aa8ff')??0)+(seen.get('#c026d3')??0);
+  assert.ok(pure/total>0.95,`mixed colours: ${(100-pure/total*100).toFixed(1)}%`);
+  db.close();
+});

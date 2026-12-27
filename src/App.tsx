@@ -103,6 +103,8 @@ export default function App(){
   const [health,setHealth]=useState<Health|null>(null),[healthError,setHealthError]=useState(''),[query,setQuery]=useState(''),[page,setPage]=useState(0),[refresh,setRefresh]=useState(0),[notice,setNotice]=useState('');
   const [dialog,setDialog]=useState<'auth'|'profile'|'submit'|'settings'|null>(null),[editTower,setEditTower]=useState<Tower|null>(null),[position,setPosition]=useState<[number,number]|null>(null),[locating,setLocating]=useState(false);
   const [createStationTower,setCreateStationTower]=useState<Tower|null|'blank'>(null);
+  // A new station started from measurements in the log analyser, not from the middle of the map.
+  const [stationDraft,setStationDraft]=useState<{lat:number;lng:number;operator:string|null;notes:string}|null>(null);
   const [terrainTower, setTerrainTower] = useState<Tower | null>(null);
   const [terrainTarget, setTerrainTarget] = useState<[number, number] | null>(null);
   const [isPickingTerrainTarget, setIsPickingTerrainTarget] = useState(false);
@@ -321,6 +323,7 @@ export default function App(){
   },[map,view]);
   const openSubmit=(tower:Tower)=>{setEditTower(tower);setDialog(user?'submit':'auth');};
   const openCreateStation=(tower:Tower|null)=>{
+    setStationDraft(null);
     setCreateStationTower(tower||'blank');
   };
   const handleAuth=async(mode:'login'|'register'|'google',data:unknown)=>{
@@ -605,7 +608,7 @@ export default function App(){
               }
             }
           }}/>}
-        </div>:<div className="page-workspace">{view==='database'?<><div className="database-filter-action"><button className="secondary-button" aria-expanded={panel==='filters'} onClick={()=>togglePanel('filters')}><SlidersHorizontal size={16}/>{t.filters}{filterTotal?` (${filterTotal})`:''}</button></div><DatabaseView result={result} loading={loading} error={error} query={query} onQuery={q=>{setQuery(q);setPage(0);}} page={page} onPage={setPage} onSelect={openOnMap} onRetry={()=>setRefresh(r=>r+1)} onOpenCreateStation={()=>openCreateStation(null)} source={filters.source}/>{panel==='filters'&&filterPanel}</>:view==='changelog'?<ChangelogView/>:view==='stats'?<StatsView health={health} error={healthError} onRetry={loadHealth} section={statsSection} onSectionChange={setStatsSection} country={statsCountry} onCountryChange={setStatsCountry} user={user} onUserChange={setUser} onSignIn={()=>setDialog('auth')}/>:view==='logs'?<LogsView user={user} theme={theme} onSignIn={()=>setDialog('auth')}/>:view==='kmz'?<KmzView/>:view==='guides'?<GuidesView/>:user?.role==='ADMIN'?<AdminView user={user} onUpdate={()=>setRefresh(r=>r+1)}/>:<div className="empty-state"><h2>{t.adminRequired}</h2><button className="primary-button" onClick={()=>changeView('map')}>{t.backToMap}</button></div>}</div>}
+        </div>:<div className="page-workspace">{view==='database'?<><div className="database-filter-action"><button className="secondary-button" aria-expanded={panel==='filters'} onClick={()=>togglePanel('filters')}><SlidersHorizontal size={16}/>{t.filters}{filterTotal?` (${filterTotal})`:''}</button></div><DatabaseView result={result} loading={loading} error={error} query={query} onQuery={q=>{setQuery(q);setPage(0);}} page={page} onPage={setPage} onSelect={openOnMap} onRetry={()=>setRefresh(r=>r+1)} onOpenCreateStation={()=>openCreateStation(null)} source={filters.source}/>{panel==='filters'&&filterPanel}</>:view==='changelog'?<ChangelogView/>:view==='stats'?<StatsView health={health} error={healthError} onRetry={loadHealth} section={statsSection} onSectionChange={setStatsSection} country={statsCountry} onCountryChange={setStatsCountry} user={user} onUserChange={setUser} onSignIn={()=>setDialog('auth')}/>:view==='logs'?<LogsView user={user} theme={theme} onSignIn={()=>setDialog('auth')} onAddStation={draft=>{setStationDraft(draft);setCreateStationTower('blank');}}/>:view==='kmz'?<KmzView/>:view==='guides'?<GuidesView/>:user?.role==='ADMIN'?<AdminView user={user} onUpdate={()=>setRefresh(r=>r+1)}/>:<div className="empty-state"><h2>{t.adminRequired}</h2><button className="primary-button" onClick={()=>changeView('map')}>{t.backToMap}</button></div>}</div>}
       </main>
     </section>
     {notice&&<div className="toast" role="status"><Info size={19}/><span>{notice}</span><button className="icon-button" aria-label={t.close} onClick={()=>setNotice('')}><X size={17}/></button></div>}
@@ -613,7 +616,7 @@ export default function App(){
     {dialog==='profile'&&user&&<ProfileDialog user={user} onClose={()=>setDialog(null)} onLogout={async()=>{await logout();setDialog(null);if(view==='admin')setView('map');}} onAdmin={()=>{setDialog(null);changeView('admin');}}/>}
     {dialog==='submit'&&user&&editTower&&<SubmitDialog tower={editTower} onClose={()=>setDialog(null)} onSuccess={()=>setRefresh(r=>r+1)}/>}
     {dialog==='settings'&&<SettingsDialog onClose={()=>setDialog(null)} settings={settings} onUpdate={setSettings} onReset={()=>setSettings(DEFAULT_SETTINGS)} theme={theme} onThemeChange={setTheme} lang={lang} onLangChange={setLang} onNotice={setNotice}/>}
-    {createStationTower!==null&&<StationSubmissionDialog sourceTower={createStationTower==='blank'?null:createStationTower} initialCenter={bounds?[(bounds.minLat+bounds.maxLat)/2,(bounds.minLng+bounds.maxLng)/2]:null} onClose={()=>setCreateStationTower(null)} onSuccess={()=>{setCreateStationTower(null);setRefresh(r=>r+1);setNotice(t.stationSubmissionSuccess);}}/>}
+    {createStationTower!==null&&<StationSubmissionDialog sourceTower={createStationTower==='blank'?null:createStationTower} initialOperator={createStationTower==='blank'?stationDraft?.operator:null} initialNotes={createStationTower==='blank'?stationDraft?.notes:undefined} initialCenter={createStationTower==='blank'&&stationDraft?[stationDraft.lat,stationDraft.lng]:bounds?[(bounds.minLat+bounds.maxLat)/2,(bounds.minLng+bounds.maxLng)/2]:null} onClose={()=>setCreateStationTower(null)} onSuccess={()=>{setCreateStationTower(null);setRefresh(r=>r+1);setNotice(t.stationSubmissionSuccess);}}/>}
     {terrainTower!==null&&terrainTarget!==null&&<TerrainProfileDialog tower={terrainTower} targetCoords={terrainTarget} onTargetChange={setTerrainTarget} onSectorAzimuthChange={setTerrainSectorAzimuth} onPickOnMap={()=>setIsPickingTerrainTarget(true)} onClose={closeTerrainProfile}/>}
     {evalTarget!==null&&<AreaEvaluationDialog targetCoords={evalTarget} radiusM={evalRadiusM} onRadiusChange={setEvalRadiusM} onPickOnMap={()=>setIsPickingEvalTarget(true)} onClose={closeAreaEvaluation} onOpenTerrainProfile={openTerrainProfile}/>}
   </div>

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { deflateSync } from 'node:zlib';
+import { SIGNAL_LEVELS, SIGNAL_OFFSET, TECH_LEVELS, type CoverageStyle } from '../shared/coverage.ts';
 import { COUNTRIES, countryByMcc, networksOf, operatorByMnc, type Country, type CountryCode } from '../shared/countries.ts';
 
 /**
@@ -34,20 +35,23 @@ export function ensureCoverageSchema(db: DatabaseSync) {
   ) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS coverage_grid ON coverage(operator, gy, gx);
   CREATE TABLE IF NOT EXISTS coverage_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+  // How many of the samples were taken with LTE bands aggregated (4G+); sent by the app since beta 23.
+  const columns = db.prepare('PRAGMA table_info(coverage)').all() as Array<{ name: string }>;
+  if (!columns.some(c => c.name === 'ca')) db.exec('ALTER TABLE coverage ADD COLUMN ca INTEGER NOT NULL DEFAULT 0');
 }
 
-export interface CoverageSample { lat: number; lng: number; mcc: string; mnc: string; tech: string; band: string; rsrp: number }
+export interface CoverageSample { lat: number; lng: number; mcc: string; mnc: string; tech: string; band: string; rsrp: number; /** LTE bands were aggregated. */ ca?: boolean }
 
 /** Validates and stores up to 500 measurements; returns how many were accepted. */
 export function addCoverage(db: DatabaseSync, body: unknown): number {
   const list = (body as { samples?: unknown })?.samples;
   if (!Array.isArray(list)) throw new Error('Brak pomiarów.');
   if (list.length > 500) throw new Error('Za dużo pomiarów w jednym zapytaniu (maks. 500).');
-  const upsert = db.prepare(`INSERT INTO coverage(operator,tech,band,gy,gx,samples,rsrp_sum,rsrp_best,updated)
-    VALUES(?,?,?,?,?,1,?,?,?)
+  const upsert = db.prepare(`INSERT INTO coverage(operator,tech,band,gy,gx,samples,rsrp_sum,rsrp_best,updated,ca)
+    VALUES(?,?,?,?,?,1,?,?,?,?)
     ON CONFLICT(operator,tech,band,gy,gx) DO UPDATE SET
       samples = samples + 1, rsrp_sum = rsrp_sum + excluded.rsrp_sum,
-      rsrp_best = MAX(rsrp_best, excluded.rsrp_best), updated = excluded.updated`);
+      rsrp_best = MAX(rsrp_best, excluded.rsrp_best), updated = excluded.updated, ca = ca + excluded.ca`);
   const now = new Date().toISOString();
   let accepted = 0;
   db.exec('BEGIN');
@@ -67,7 +71,7 @@ export function addCoverage(db: DatabaseSync, body: unknown): number {
       const tech = String(s.tech).toUpperCase() === 'NR' ? '5G' : String(s.tech).toUpperCase();
       const band = String(s.band);
       if (!operator || !TECHS.has(tech) || !BANDS.has(band)) continue;
-      upsert.run(operator, tech, band, Math.floor(lat / GRID_LAT), Math.floor(lng / GRID_LNG), rsrp, rsrp, now);
+      upsert.run(operator, tech, band, Math.floor(lat / GRID_LAT), Math.floor(lng / GRID_LNG), rsrp, rsrp, now, tech === 'LTE' && s.ca === true ? 1 : 0);
       accepted++;
     }
     db.prepare("INSERT INTO coverage_meta(key,value) VALUES('version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(Date.now()));
@@ -86,9 +90,9 @@ export function coverageVersion(db: DatabaseSync): string {
 
 /** Operators, technologies and bands that have data, for the filters. */
 export function coverageMeta(db: DatabaseSync) {
-  const rows = db.prepare('SELECT operator, tech, band, COUNT(*) AS cells FROM coverage GROUP BY operator, tech, band ORDER BY operator, tech, CAST(band AS INTEGER)').all() as Array<{ operator: string; tech: string; band: string; cells: number }>;
+  const rows = db.prepare('SELECT operator, tech, band, COUNT(*) AS cells, SUM(ca > 0) AS aggregated FROM coverage GROUP BY operator, tech, band ORDER BY operator, tech, CAST(band AS INTEGER)').all() as Array<{ operator: string; tech: string; band: string; cells: number; aggregated: number }>;
   const version = coverageVersion(db);
-  return { version, operators: COVERAGE_OPERATORS, networks: COVERAGE_NETWORKS, layers: rows };
+  return { version, operators: COVERAGE_OPERATORS, networks: COVERAGE_NETWORKS, layers: rows, legend: { signal: SIGNAL_LEVELS.map(({ id, label, color }) => ({ id, label, color })), tech: TECH_LEVELS } };
 }
 
 // ---- Statistics ----------------------------------------------------------------------------
@@ -239,12 +243,22 @@ function png(rgba: Uint8ClampedArray, w: number, h: number) {
 }
 const EMPTY_TILE = png(new Uint8ClampedArray(TILE * TILE * 4), TILE, TILE);
 
-export interface CoverageFilter { operator: string; tech?: string; band?: string }
+export interface CoverageFilter { operator: string; tech?: string; band?: string; style?: CoverageStyle }
+
+interface CoverageRow { gy: number; gx: number; tech: string; samples: number; rsrp_sum: number; ca: number }
+
+/** Step of SIGNAL_LEVELS or TECH_LEVELS a measurement belongs to; of several in a square the highest counts. */
+function levelOf(row: CoverageRow, style: CoverageStyle): number {
+  if (style === 'tech') return TECH_LEVELS.findIndex(l => l.id === (row.tech === 'LTE' && row.ca > 0 ? 'LTE+' : row.tech));
+  const dbm = row.rsrp_sum / row.samples + (SIGNAL_OFFSET[row.tech] ?? 0);
+  return SIGNAL_LEVELS.findLastIndex(l => dbm >= l.min);
+}
 
 /**
  * One 256 px coverage tile. Each covered grid cell becomes a disc slightly larger than the cell,
  * so neighbouring cells merge into soft blobs; the result is one flat colour per operator, like the
- * operators' own maps. Measurement counts are kept server-side only.
+ * operators' own maps. With a [style] the same blobs are divided into the colours of its steps.
+ * Measurement counts are kept server-side only.
  */
 export function coverageTile(db: DatabaseSync, z: number, x: number, y: number, f: CoverageFilter): Buffer {
   if (!COVERAGE_OPERATORS.includes(f.operator)) throw new Error('Nieznany operator.');
@@ -266,12 +280,24 @@ export function coverageTile(db: DatabaseSync, z: number, x: number, y: number, 
   let extra = '';
   if (f.tech) { extra += ' AND tech = ?'; params.push(f.tech === 'NR' ? '5G' : f.tech); }
   if (f.band) { extra += ' AND band = ?'; params.push(f.band); }
-  const cells = db.prepare(`SELECT DISTINCT gy, gx FROM coverage WHERE operator = ? AND gy BETWEEN ? AND ? AND gx BETWEEN ? AND ?${extra}`).all(...params) as Array<{ gy: number; gx: number }>;
-  if (!cells.length) return EMPTY_TILE;
+  const rows = db.prepare(`SELECT gy, gx, tech, samples, rsrp_sum, ca FROM coverage WHERE operator = ? AND gy BETWEEN ? AND ? AND gx BETWEEN ? AND ?${extra}`).all(...params) as unknown as CoverageRow[];
+  if (!rows.length) return EMPTY_TILE;
+  const style = f.style ?? 'network';
+  const cells = new Map<string, { gy: number; gx: number; level: number }>();
+  for (const row of rows) {
+    const level = style === 'network' ? 0 : levelOf(row, style);
+    const cell = cells.get(`${row.gy}:${row.gx}`);
+    if (!cell) cells.set(`${row.gy}:${row.gx}`, { gy: row.gy, gx: row.gx, level });
+    else if (level > cell.level) cell.level = level;
+  }
 
   const mask = new Float32Array(size * size);
+  // One more mask per step, telling which one has the most weight around a pixel.
+  const steps = new Map<number, Float32Array>();
+  if (style !== 'network') for (const c of cells.values()) if (!steps.has(c.level)) steps.set(c.level, new Float32Array(size * size));
   const ox = x * TILE - pad, oy = y * TILE - pad;
-  for (const c of cells) {
+  for (const c of cells.values()) {
+    const step = steps.size > 1 ? steps.get(c.level) : undefined;
     const lat0 = c.gy * GRID_LAT, lng0 = c.gx * GRID_LNG;
     const px0 = lngToX(lng0, z) - ox, px1 = lngToX(lng0 + GRID_LNG, z) - ox;
     const py0 = latToY(lat0 + GRID_LAT, z) - oy, py1 = latToY(lat0, z) - oy;
@@ -285,12 +311,18 @@ export function coverageTile(db: DatabaseSync, z: number, x: number, y: number, 
       const a = Math.min(1, Math.max(0, r - d + 0.5)); // anti-aliased edge
       const i = py * size + px;
       if (a > mask[i]) mask[i] = a;
+      // Nearer the middle of a square its own step outweighs the neighbour's.
+      if (step) step[i] += a * (1.05 - Math.min(1, d / r));
     }
   }
   // Soften into blobs: blur the mask and re-threshold it, so nearby cells merge and edges curve,
   // like the operators' coverage maps. Blur radius follows the cell size in pixels.
   boxBlur(mask, size, blurR); boxBlur(mask, size, blurR);
-  const [cr, cg, cb] = OPERATOR_COLORS[f.operator];
+  const levels = [...steps.keys()];
+  const colors = style === 'network' ? [OPERATOR_COLORS[f.operator]] : levels.map(l => hexRgb((style === 'tech' ? TECH_LEVELS : SIGNAL_LEVELS)[l].color));
+  const masks = [...steps.values()];
+  const stepBlur = Math.max(1, Math.round(blurR / 2));
+  if (masks.length > 1) for (const m of masks) { boxBlur(m, size, stepBlur); boxBlur(m, size, stepBlur); }
   const out = new Uint8ClampedArray(TILE * TILE * 4);
   for (let ty = 0; ty < TILE; ty++) for (let tx = 0; tx < TILE; tx++) {
     const v = mask[(ty + pad) * size + tx + pad];
@@ -298,7 +330,18 @@ export function coverageTile(db: DatabaseSync, z: number, x: number, y: number, 
     const a = v <= 0.18 ? 0 : v >= 0.32 ? 1 : (v - 0.18) / 0.14;
     if (!a) continue;
     const i = ty * TILE + tx;
-    out[i * 4] = cr; out[i * 4 + 1] = cg; out[i * 4 + 2] = cb; out[i * 4 + 3] = Math.round(a * 150);
+    let first = 0, second = -1;
+    if (masks.length > 1) {
+      const at = (ty + pad) * size + tx + pad;
+      for (let k = 1; k < masks.length; k++) {
+        if (masks[k][at] > masks[first][at]) { second = first; first = k; } else if (second < 0 || masks[k][at] > masks[second][at]) second = k;
+      }
+      const w1 = masks[first][at], w2 = masks[second][at];
+      // Only a thin line between two steps is mixed: a wide one would show a colour that is in no legend.
+      const share = w1 + w2 > 0 ? Math.max(0, 0.5 - ((w1 - w2) / (w1 + w2)) * 4) : 0;
+      for (let c = 0; c < 3; c++) out[i * 4 + c] = colors[first][c] * (1 - share) + colors[second][c] * share;
+    } else for (let c = 0; c < 3; c++) out[i * 4 + c] = colors[0][c];
+    out[i * 4 + 3] = Math.round(a * (style === 'network' ? 150 : 200));
   }
   return png(out, TILE, TILE);
 }

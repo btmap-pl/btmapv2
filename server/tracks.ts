@@ -10,8 +10,10 @@ import type { DatabaseSync } from 'node:sqlite';
 
 /** What one SIM measured: RAT, dBm, band, "RAT:cell id:PCI:channel", RSRQ, SNR, PLMN. */
 export type SimReading = [string | null, number | null, string | null, string | null, number | null, number | null, string | null];
-/** [time ms, lat, lng, reading of the data SIM…, readings of the other SIMs] */
-export type TrackPoint = [number, number, number, ...SimReading, SimReading[]?];
+/** Another SIM's reading, with its distance from the mast by timing advance (metres) when the phone knew it. */
+export type OtherReading = [...SimReading, (number | null)?];
+/** [time ms, lat, lng, reading of the data SIM…, readings of the other SIMs, distance of the data SIM from its mast] */
+export type TrackPoint = [number, number, number, ...SimReading, (OtherReading[] | null)?, (number | null)?];
 
 export const MAX_TRACK_POINTS = 20_000;
 export const MAX_TRACKS_PER_USER = 3_000;
@@ -49,11 +51,17 @@ function cleanPoint(raw: unknown, now: number): TrackPoint | null {
   const [t, lat, lng, ...rest] = raw;
   if (!(typeof t === 'number' && t > 1_577_836_800_000 && t < now + 86_400_000)) return null;
   if (!(typeof lat === 'number' && typeof lng === 'number' && Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return null;
-  const others = (Array.isArray(rest[7]) ? rest[7].slice(0, 3) : []).filter(Array.isArray).map(cleanReading).filter(r => r.some(v => v !== null));
+  const others = (Array.isArray(rest[7]) ? rest[7].slice(0, 3) : []).filter(Array.isArray)
+    .map((r): OtherReading => { const ta = distance(r[7]); return ta === null ? cleanReading(r) : [...cleanReading(r), ta]; }).filter(r => r.some(v => v !== null));
   const point: TrackPoint = [Math.round(t), Math.round(lat * 1e5) / 1e5, Math.round(lng * 1e5) / 1e5, ...cleanReading(rest)];
-  if (others.length) point.push(others);
+  const ta = distance(rest[8]);
+  if (others.length || ta !== null) point.push(others.length ? others : null);
+  if (ta !== null) point.push(ta);
   return point;
 }
+
+/** Metres from the mast; LTE measures up to 100 km. */
+const distance = (v: unknown) => intIn(v, 0, 100_000);
 
 function cleanReading([rat, dbm, band, cell, rsrq, snr, plmn]: unknown[]): SimReading {
   return [
@@ -62,12 +70,17 @@ function cleanReading([rat, dbm, band, cell, rsrq, snr, plmn]: unknown[]): SimRe
   ];
 }
 
+/** The point as another SIM of the phone saw it. */
+const seenBy = (p: TrackPoint, r: OtherReading): TrackPoint => [p[0], p[1], p[2], ...(r.slice(0, 7) as SimReading), ...(r[7] == null ? [] : [null, r[7]])] as TrackPoint;
+/** One point for each SIM. */
+export const eachSim = (p: TrackPoint): TrackPoint[] => [p, ...(p[10] ?? []).map(o => seenBy(p, o))];
+
 /** The route as the SIM of [plmn] saw it: on a phone with two SIMs each point holds both readings. */
 export function trackOfNetwork(track: TrackPoint[], plmn: string): TrackPoint[] {
   return track.map(p => {
     if (p[9] === plmn) return p;
     const other = p[10]?.find(o => o[6] === plmn);
-    return [p[0], p[1], p[2], ...(other ?? [null, null, null, null, null, null, plmn] as SimReading)] as TrackPoint;
+    return seenBy(p, other ?? [null, null, null, null, null, null, plmn]);
   });
 }
 

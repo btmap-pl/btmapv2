@@ -1,8 +1,9 @@
 import { COUNTRIES, countryByMcc, operatorByMnc } from '../../shared/countries';
 
 type SimReading = [rat: string | null, dbm: number | null, band: string | null, cell: string | null, rsrq: number | null, snr: number | null, plmn: string | null];
-/** A point of a route, as stored by the server (server/tracks.ts); the last item holds the phone's other SIMs. */
-export type TrackPoint = [time: number, lat: number, lng: number, ...reading: SimReading, others?: SimReading[]];
+type OtherReading = [...reading: SimReading, distance?: number | null];
+/** A point of a route, as stored by the server (server/tracks.ts); then the phone's other SIMs and the distance from the mast by timing advance. */
+export type TrackPoint = [time: number, lat: number, lng: number, ...reading: SimReading, others?: OtherReading[] | null, distance?: number | null];
 
 /** A cell's station: from the UKE registry in Poland, from BTMap elsewhere (server/trackStations.ts). */
 export interface CellStation { kind: 'exact' | 'likely'; id: string; stationId: string | null; address: string; lat: number; lng: number; source: 'UKE' | 'BTMAP'; /** The other N! operator, when the mast is registered as its station. */ host?: string }
@@ -11,7 +12,7 @@ export interface TrackStations { country: string | null; operators: string[]; op
 /** The route as the SIM of [plmn] saw it. */
 export function trackOfNetwork(track: TrackPoint[], plmn: string | null): TrackPoint[] {
   if (!plmn || track.every(p => p[9] === plmn)) return track;
-  return track.map(p => p[9] === plmn ? p : [p[0], p[1], p[2], ...(p[10]?.find(o => o[6] === plmn) ?? [null, null, null, null, null, null, plmn] as SimReading)] as TrackPoint);
+  return track.map(p => p[9] === plmn ? p : [p[0], p[1], p[2], ...(p[10]?.find(o => o[6] === plmn)?.slice(0, 7) ?? [null, null, null, null, null, null, plmn])] as TrackPoint);
 }
 export interface TrackSummary { id: string; startedAt: number; endedAt: number; points: number; meters: number; avgDbm: number | null; cells: number; rats: string[]; plmns: string[] }
 export interface TrackDetails extends TrackSummary { track: TrackPoint[] }
@@ -97,3 +98,6 @@ export function trackCsv(track: TrackPoint[], stations: Record<string, CellStati
 
 /** Map colour of an operator of any covered country. */
 export const operatorColour = (name: string | null) => Object.values(COUNTRIES).flatMap(c => c.operators).find(o => o.name === name)?.color ?? '#7c828c';
+
+/** Whether the cell's number names its station (4G and 5G), so its place can be estimated. */
+export const namesStation = (key: string) => /^(LTE|NR):[1-9]/.test(key);

@@ -58,7 +58,7 @@ test('the last admin cannot be demoted, points are validated', async () => {
 test('coverage of one operator can be removed and syncs started by hand', async () => {
   let ran = 0;
   const s = await setup({ uke: { syncNow: async () => { ran++; } } });
-  s.db.prepare("INSERT INTO coverage VALUES ('Plus','LTE','1800',1,1,3,-300,-90,'2026-12-01')").run();
+  s.db.prepare("INSERT INTO coverage(operator,tech,band,gy,gx,samples,rsrp_sum,rsrp_best,updated) VALUES ('Plus','LTE','1800',1,1,3,-300,-90,'2026-12-01')").run();
   const removed = await s.call('/api/admin/coverage/Plus', { cookie: s.admin, method: 'DELETE' });
   assert.equal(removed.json.removed, 1);
   assert.equal((await s.call('/api/admin/coverage/Nope', { cookie: s.admin, method: 'DELETE' })).status, 400);

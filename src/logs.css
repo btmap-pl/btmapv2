@@ -62,6 +62,12 @@
 .lg-station a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .lg-station em { flex-shrink: 0; font-style: normal; white-space: pre; }
 .lg-station em::before { content: ' · '; }
+/* A place worked out from measurements, for a cell whose station is not in the database. */
+.lg-table .lg-locate { display: block; margin-top: 2px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; cursor: pointer; }
+.lg-table .lg-locate:hover { color: var(--text); text-decoration-color: currentColor; }
+.lg-located header { flex-wrap: nowrap; align-items: flex-start; }
+.lg-located .gr-icon-btn { flex-shrink: 0; margin: -4px -4px 0 0; }
+.lg-located .st-btn { margin-top: 12px; }
 .lg-readout-station { flex-basis: 100%; }
 .lg-readout-station .lg-station { display: inline; color: var(--text); font-size: 13px; }
 

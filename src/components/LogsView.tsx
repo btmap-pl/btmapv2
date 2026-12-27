@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { MapContainer, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import { ArrowDownToLine, Lock, RefreshCw, Route, Trash2 } from 'lucide-react';
+import { ArrowDownToLine, Lock, MapPinPlus, RefreshCw, Route, Trash2, X } from 'lucide-react';
 import type { Theme, User } from '../types';
 import { api, del, formatNumber } from '../lib/api';
+import { estimateStation, type Estimate } from '../../shared/locate';
 import { say, useI18n } from '../lib/i18n';
 import {
-  analyse, isBreak, metres, operatorColour, operatorOf, QUALITY_COLOR, RAT_NAME, SIGNAL_STEPS, signalQuality, trackCsv, trackOfNetwork,
+  analyse, isBreak, metres, namesStation, operatorColour, operatorOf, QUALITY_COLOR, RAT_NAME, SIGNAL_STEPS, signalQuality, trackCsv, trackOfNetwork,
   type CellStation, type Quality, type TrackDetails, type TrackPoint, type TrackStations, type TrackSummary,
 } from '../lib/track';
 import BaseLayer from './BaseLayer';
@@ -27,7 +28,7 @@ const stationPin = (colour: string) => L.divIcon({
 });
 
 /** The route coloured by signal; everything outside the picked cell is dimmed. */
-function RouteLayer({ track, focus, hover, onHover, stations, colour }: { track: TrackPoint[]; focus: string | null; hover: number | null; onHover: (i: number | null) => void; stations: Record<string, CellStation>; colour: string }) {
+function RouteLayer({ track, focus, hover, onHover, stations, colour, estimate }: { estimate: Estimate | null; track: TrackPoint[]; focus: string | null; hover: number | null; onHover: (i: number | null) => void; stations: Record<string, CellStation>; colour: string }) {
   const map = useMap();
   const marker = useRef<L.CircleMarker | null>(null);
   useEffect(() => {
@@ -81,6 +82,20 @@ function RouteLayer({ track, focus, hover, onHover, stations, colour }: { track:
     }
     return () => { group.remove(); };
   }, [map, stations, focus, colour]);
+  // Where a station outside the database may stand: a circle, not a pin of a known place.
+  useEffect(() => {
+    if (!estimate) return;
+    const group = L.layerGroup().addTo(map);
+    const places = estimate.other ? [estimate, estimate.other] : [estimate];
+    const bounds = L.latLngBounds(track.filter(p => p[6] === focus).map(p => [p[1], p[2]] as [number, number]));
+    for (const p of places) {
+      const circle = L.circle([p.lat, p.lng], { radius: p.radiusM, color: colour, weight: 2, dashArray: '6 6', fillColor: colour, fillOpacity: 0.2, interactive: false }).addTo(group);
+      L.circleMarker([p.lat, p.lng], { radius: 5, color: '#0b0c0e', weight: 1.5, fillColor: colour, fillOpacity: 1, interactive: false }).addTo(group);
+      bounds.extend(circle.getBounds());
+    }
+    map.fitBounds(bounds, { padding: [28, 28], maxZoom: 16, animate: false });
+    return () => { group.remove(); };
+  }, [map, track, focus, estimate, colour]);
   // The point nearest to the pointer, within reach of a finger.
   useEffect(() => {
     const move = (e: L.LeafletMouseEvent) => {
@@ -172,6 +187,8 @@ function SignalChart({ track, distance, metric, hover, onHover }: { track: Track
 }
 
 const NO_STATIONS: Record<string, CellStation> = {};
+/** The station's own number, without the cell: "eNB 24102"; 5G numbers are split differently by each network. */
+const nodeName = (key: string) => { const [rat, cid] = key.split(':'); return rat === 'LTE' ? `eNB ${Math.floor(Number(cid) / 256)}` : `5G ${cid}`; };
 /** The operator last named by hand, for routes that do not know their network. */
 const rememberedOperator = () => { try { return localStorage.getItem('btmap.logs.operator'); } catch { return null; } };
 
@@ -183,7 +200,30 @@ function StationName({ station }: { station: CellStation }) {
   </span>;
 }
 
-function RouteDetails({ route, theme, operatorFilter, exporter }: { route: TrackDetails; theme: Theme; operatorFilter: string | null; exporter: MutableRefObject<(() => string) | null> }) {
+type StationDraft = { lat: number; lng: number; operator: string | null; notes: string };
+type Located = { key: string; state: 'loading' | 'failed' | 'none' } | { key: string; state: 'found'; estimate: Estimate };
+
+/** What the measurements say about where the station stands, and how sure that is. */
+function LocatedCard({ located, name, onAdd, onClose }: { located: Located; name: string; onAdd: (e: Estimate) => void; onClose: () => void }) {
+  const e = located.state === 'found' ? located.estimate : null;
+  return <section className="lg-card lg-located" aria-live="polite">
+    <header>
+      <div>
+        <h2>{e && e.radiusM > 1000 ? say(`${name} jest gdzieś w tym okręgu`, `${name} is somewhere in this circle`, `${name} десь у цьому колі`) : e ? say(`${name} stoi mniej więcej tutaj`, `${name} is roughly here`, `${name} стоїть приблизно тут`) : name}</h2>
+        <p>{located.state === 'loading' ? say('Liczę z Twoich pomiarów…', 'Working it out from your measurements…')
+          : located.state === 'failed' ? say('Nie udało się pobrać pomiarów. Spróbuj ponownie.', 'The measurements could not be loaded. Try again.')
+          : !e ? say('Za mało pomiarów, aby wskazać miejsce. Przejedź obok tej stacji jeszcze raz, najlepiej inną drogą.', 'Too few measurements to point to a place. Drive past this station again, best by another road.')
+          : `${say(`Szacunek z ${formatNumber(e.used)} miejsc na Twoich trasach. Stacja powinna być w promieniu ${away(e.radiusM)}.`, `An estimate from ${formatNumber(e.used)} places on your routes. The station should be within ${away(e.radiusM)}.`, `Оцінка за ${formatNumber(e.used)} місцями на ваших маршрутах. Станція має бути в радіусі ${away(e.radiusM)}.`)} ${
+            e.other ? say('Z jednej drogi obie jej strony wyglądają tak samo, dlatego są dwa miejsca.', 'From one road both of its sides look the same, so there are two places.')
+              : e.withDistance ? '' : say('Drugi przejazd inną drogą zmniejszy okrąg.', 'A second drive by another road will make the circle smaller.')}`}</p>
+      </div>
+      <button type="button" className="gr-icon-btn" onClick={onClose} aria-label={say('Zamknij', 'Close', 'Закрити')}><X size={16} /></button>
+    </header>
+    {e && <button type="button" className="st-btn" onClick={() => onAdd(e)}><MapPinPlus size={15} /><span>{say('Dodaj tę stację', 'Add this station')}</span></button>}
+  </section>;
+}
+
+function RouteDetails({ route, theme, operatorFilter, exporter, onAddStation }: { onAddStation: (draft: StationDraft) => void; route: TrackDetails; theme: Theme; operatorFilter: string | null; exporter: MutableRefObject<(() => string) | null> }) {
   const { lang } = useI18n();
   // A phone with two SIMs: one network at a time.
   const [plmn, setPlmn] = useState<string | null>(route.plmns.find(p => operatorOf(p) === operatorFilter) ?? route.plmns[0] ?? null);
@@ -218,6 +258,22 @@ function RouteDetails({ route, theme, operatorFilter, exporter }: { route: Track
   const [focus, setFocus] = useState<string | null>(null);
   const [metric, setMetric] = useState<Metric>('signal');
   const mapBox = useRef<HTMLDivElement>(null);
+  const [located, setLocated] = useState<Located | null>(null);
+  const asked = useRef('');
+  // The estimate belongs to the picked cell and leaves with it.
+  useEffect(() => { if (located && located.key !== focus) { setLocated(null); asked.current = ''; } }, [focus, located]);
+  const locate = (key: string) => {
+    asked.current = key;
+    setFocus(key);
+    setLocated({ key, state: 'loading' });
+    const answer = (l: Located) => { if (asked.current === key) setLocated(l); };
+    api<{ points: Array<[number, number, number, number, number | null]> }>(`/tracks/heard?${new URLSearchParams({ cell: key, ...(track.find(p => p[6] === key)?.[9] ? { plmn: track.find(p => p[6] === key)![9]! } : {}) })}`)
+      // A moment for the panel to show up before the browser gets busy.
+      .then(r => new Promise<typeof r>(done => setTimeout(() => done(r), 30)))
+      .then(r => { const estimate = estimateStation(r.points.map(([lat, lng, dbm, cell, taM]) => ({ lat, lng, dbm, cell: String(cell), taM }))); answer(estimate ? { key, state: 'found', estimate } : { key, state: 'none' }); })
+      .catch(() => answer({ key, state: 'failed' }));
+    mapBox.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
   // The table is below the map: bring the map back so the picked cell is seen on it.
   const pick = (key: string) => {
     setFocus(focus === key ? null : key);
@@ -250,12 +306,17 @@ function RouteDetails({ route, theme, operatorFilter, exporter }: { route: Track
       <div className="lg-map" ref={mapBox}>
         <MapContainer center={[track[0][1], track[0][2]]} zoom={13} zoomControl preferCanvas scrollWheelZoom>
           <BaseLayer basemap="osm" theme={theme} onError={() => {}} />
-          <RouteLayer track={track} focus={focus} hover={hover} onHover={setHover} stations={stations} colour={operatorColour(operator)} />
+          <RouteLayer track={track} focus={focus} hover={hover} onHover={setHover} stations={stations} colour={operatorColour(operator)} estimate={located?.state === 'found' ? located.estimate : null} />
         </MapContainer>
         <ul className="lg-legend">
           {rows.map(q => <li key={q}><i style={{ background: QUALITY_COLOR[q] }} />{qualityName(q)} <strong>{pct(stats.quality[q] / measured)}</strong></li>)}
         </ul>
       </div>
+
+      {located && <LocatedCard located={located} name={nodeName(located.key)} onClose={() => setFocus(null)} onAdd={e => onAddStation({
+        lat: e.lat, lng: e.lng, operator,
+        notes: `${nodeName(located.key)}. ${say(`Położenie oszacowane z pomiarów na trasie, w promieniu ${away(e.radiusM)}.`, `Place estimated from measurements along a route, within ${away(e.radiusM)}.`, `Розташування оцінено за вимірюваннями на маршруті, у радіусі ${away(e.radiusM)}.`)}`,
+      })} />}
 
       <dl className="lg-facts">
         <div><dt>{say('Dystans', 'Distance', 'Відстань')}</dt><dd>{km(route.meters)}</dd></div>
@@ -300,7 +361,8 @@ function RouteDetails({ route, theme, operatorFilter, exporter }: { route: Track
         <div className="lg-table-wrap"><table className="lg-table">
           <thead><tr><th>{say('Komórka', 'Cell', 'Сота')}</th><th>{say('Pasmo', 'Band', 'Діапазон')}</th><th className="is-num">PCI</th><th className="is-num">{say('Kanał', 'Channel', 'Канал')}</th><th className="is-num">{say('Średnio', 'Average', 'Середнє')}</th><th className="is-num">{say('Dystans', 'Distance', 'Відстань')}</th></tr></thead>
           <tbody>{stats.cells.slice(0, 200).map(c => <tr key={c.key} className={focus === c.key ? 'is-active' : ''} onClick={() => pick(c.key)}>
-            <td><button type="button" aria-pressed={focus === c.key}>{c.node || say('bez numeru', 'no number', 'без номера')}</button>{stations[c.key] && <StationName station={stations[c.key]} />}</td>
+            <td><button type="button" aria-pressed={focus === c.key}>{c.node || say('bez numeru', 'no number', 'без номера')}</button>{stations[c.key] ? <StationName station={stations[c.key]} />
+              : !matching && namesStation(c.key) && <button type="button" className="lg-locate" onClick={e => { e.stopPropagation(); locate(c.key); }}>{say('Oszacuj położenie', 'Estimate its place')}</button>}</td>
             <td>{RAT_NAME[c.rat] ?? c.rat} {c.band}</td><td className="is-num">{c.pci || '—'}</td><td className="is-num">{c.channel || '—'}</td>
             <td className="is-num"><i style={{ background: QUALITY_COLOR[signalQuality(c.rat, c.avgDbm)] }} />{c.avgDbm ?? '—'}</td>
             <td className="is-num">{km(c.meters)} <small>{pct(c.meters / cellMeters)}</small></td>
@@ -312,7 +374,7 @@ function RouteDetails({ route, theme, operatorFilter, exporter }: { route: Track
 }
 
 /** The user's own routes sent from the app: map, signal chart and cells. Nobody else can open them. */
-export function LogsView({ user, theme, onSignIn }: { user: User | null; theme: Theme; onSignIn: () => void }) {
+export function LogsView({ user, theme, onSignIn, onAddStation }: { onAddStation: (draft: StationDraft) => void; user: User | null; theme: Theme; onSignIn: () => void }) {
   const { lang } = useI18n();
   const [routes, setRoutes] = useState<TrackSummary[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -398,7 +460,7 @@ export function LogsView({ user, theme, onSignIn }: { user: User | null; theme: 
           </button></li>)}</ul>
           <button type="button" className="lg-delete-all" onClick={() => remove('/tracks', say(`Usunąć z konta wszystkie trasy (${routes.length})? Tego nie da się cofnąć.`, `Delete all routes (${routes.length}) from your account? This cannot be undone.`, `Видалити з облікового запису всі маршрути (${routes.length})? Цю дію не можна скасувати.`))}>{say('Usuń wszystkie trasy', 'Delete all routes', 'Видалити всі маршрути')}</button>
         </aside>
-        <div className="lg-main">{route ? <RouteDetails key={`${route.id}|${operator ?? ''}`} route={route} theme={theme} operatorFilter={operator} exporter={exporter} /> : <div className="gr-loading"><RefreshCw className="spin" size={20} /></div>}</div>
+        <div className="lg-main">{route ? <RouteDetails key={`${route.id}|${operator ?? ''}`} route={route} theme={theme} operatorFilter={operator} exporter={exporter} onAddStation={onAddStation} /> : <div className="gr-loading"><RefreshCw className="spin" size={20} /></div>}</div>
       </div>}
     </section>
   );
