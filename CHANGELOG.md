@@ -6,7 +6,9 @@
 - **Trzy sposoby kolorowania**: sieć (kolor operatora, jak dotąd), siła sygnału w dBm i technologia (2G, 3G, 4G, 4G+, 5G), z legendą. 4G+ pokazuje się tam, gdzie telefon łączył kilka pasm LTE; zapisuje to dopiero nowa wersja aplikacji, więc starsze pomiary są pokazane jako 4G.
 
 ### Analizator logów
-- **Szacowanie położenia stacji**: przy komórce bez stacji w bazie można wskazać na mapie okrąg, w którym stoi maszt, i od razu zacząć dodawanie stacji. Liczone tylko z własnych tras użytkownika, w jego przeglądarce. Z jednej prostej drogi wychodzą dwa miejsca, po jednym z każdej strony. Trasy z nowej wersji aplikacji zawierają odległość od masztu (Timing Advance), dzięki której okrąg będzie mniejszy.
+- **Szacowanie położenia stacji**: przy komórce bez stacji w bazie można wskazać na mapie okrąg, w którym stoi maszt, i od razu zacząć dodawanie stacji. Liczone tylko z własnych tras użytkownika, w jego przeglądarce. Pomiary ze wszystkich tras są łączone, a miejsca, w których telefon wybrał inną stację tej samej sieci, też się liczą. Trasy z nowej wersji aplikacji zawierają odległość od masztu (Timing Advance): wystarczą już trzy, cztery takie pomiary z różnych miejsc. Z jednej prostej drogi wychodzą dwa miejsca, po jednym z każdej strony.
+- **Kierunki sektorów**: gdy miejsce masztu jest znane do 300 m, mapa pokazuje, dokąd skierowane są jego anteny, razem z możliwym odchyleniem.
+- **Nie w Polsce**: tu położenia stacji są w rejestrze UKE, więc szacowanie się nie pojawia.
 
 ## v2.1.0 (2026-12-19)
 

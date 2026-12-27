@@ -68,6 +68,12 @@
 .lg-located header { flex-wrap: nowrap; align-items: flex-start; }
 .lg-located .gr-icon-btn { flex-shrink: 0; margin: -4px -4px 0 0; }
 .lg-located .st-btn { margin-top: 12px; }
+.lg-sectors h3 { margin: 14px 0 8px; color: var(--muted); font-size: 13px; font-weight: 500; }
+.lg-sectors ul { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.lg-sectors strong { font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+.lg-sectors span { margin-left: 7px; color: var(--muted); font-size: 13px; }
+.lg-sectors small { display: block; margin-top: 1px; color: var(--muted); font-size: 13px; }
+.lg-sectors-none { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .lg-readout-station { flex-basis: 100%; }
 .lg-readout-station .lg-station { display: inline; color: var(--text); font-size: 13px; }
 
@@ -110,6 +116,15 @@
 .lg-map .leaflet-bar a:hover { background: var(--surface-hover); }
 .lg-pin { background: none; border: 0; }
 .lg-pin svg { display: block; }
+.lg-mast { --ink: #15181c; --casing: #fff; background: none; border: 0; pointer-events: none; }
+[data-theme="dark"] .lg-mast { --ink: #f4f4f5; --casing: #0b0c0e; }
+.lg-mast svg { display: block; overflow: visible; }
+.lg-mast path { fill: none; stroke: var(--ink); stroke-width: 1.3; stroke-linecap: round; }
+.lg-mast .is-casing { stroke: var(--casing); stroke-opacity: .7; stroke-width: 3.4; }
+.lg-mast .is-bearing { stroke-opacity: .75; }
+.lg-mast rect, .lg-mast .is-mast { fill: var(--ink); stroke: var(--casing); stroke-width: 1.6; paint-order: stroke; }
+.lg-mast .is-ring { fill: var(--ink); fill-opacity: .06; stroke: var(--ink); stroke-opacity: .55; stroke-width: 1.2; }
+.lg-mast text { fill: var(--ink); stroke: var(--casing); stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; font: 700 12.5px var(--sans, 'Manrope', system-ui, sans-serif); font-variant-numeric: tabular-nums; text-anchor: middle; dominant-baseline: central; }
 @media (max-width: 640px) {
   .lg-station { max-width: 27ch; }
 }

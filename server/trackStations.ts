@@ -267,16 +267,31 @@ function stationNumber(cell: string | null, plmn: string | null): { node: string
   return { node: `${rat}:${Math.floor(n / size)}`, local: n % size };
 }
 
-/** Where all the cells of one station were heard on the user's routes: [lat, lng, dBm, cell, distance in metres or null]. */
-export type HeardAt = [number, number, number, number, number | null];
-export function heardAt(routes: Iterable<TrackPoint[]>, cell: string, plmn: string | null): HeardAt[] {
-  const wanted = stationNumber(cell, plmn)?.node;
-  const found: HeardAt[] = [];
-  if (!wanted) return found;
+/** Where a cell of the station was heard: [lat, lng, dBm, cell, distance in metres or null, PCI or null]. */
+export type HeardAt = [number, number, number, number, number | null, number | null];
+/** Where the phone used other stations of the same network instead, one per ~150 m: [lat, lng, dBm]. */
+export type ElsewhereAt = [number, number, number];
+const ELSEWHERE_NEAR = 0.06, ELSEWHERE_STEP = 0.0015;
+
+/** What the user's routes say about one station: all of its cells, and the places around where it was not the one in use. */
+export function heardAt(routes: Iterable<TrackPoint[]>, cell: string, plmn: string | null): { points: HeardAt[]; elsewhere: ElsewhereAt[] } {
+  const wanted = stationNumber(cell, plmn)?.node, rat = cell.split(':')[0];
+  const points: HeardAt[] = [];
+  if (!wanted) return { points, elsewhere: [] };
+  const other = new Map<string, { lat: number; lng: number; dbm: number; n: number }>();
   for (const route of routes) for (const point of route) for (const p of eachSim(point)) {
     if (p[4] === null || (p[9] ?? null) !== plmn) continue;
     const at = stationNumber(p[6], plmn);
-    if (at?.node === wanted) found.push([p[1], p[2], p[4], at.local, p[11] ?? null]);
+    if (!at) continue;
+    if (at.node === wanted) { const pci = p[6]!.split(':')[2]; points.push([p[1], p[2], p[4], at.local, p[11] ?? null, pci ? Number(pci) : null]); continue; }
+    if (!at.node.startsWith(`${rat}:`)) continue;
+    const key = `${Math.round(p[1] / ELSEWHERE_STEP)}|${Math.round(p[2] / ELSEWHERE_STEP)}`, s = other.get(key);
+    if (s) { s.lat += p[1]; s.lng += p[2]; s.dbm += p[4]; s.n++; } else other.set(key, { lat: p[1], lng: p[2], dbm: p[4], n: 1 });
   }
-  return found;
+  const range = (i: 0 | 1) => points.reduce(([low, high], p) => [Math.min(low, p[i]), Math.max(high, p[i])], [Infinity, -Infinity]);
+  const [south, north] = range(0), [west, east] = range(1);
+  const round = (v: number, digits: number) => Number(v.toFixed(digits));
+  const elsewhere = [...other.values()].map((s): ElsewhereAt => [round(s.lat / s.n, 5), round(s.lng / s.n, 5), Math.round(s.dbm / s.n)])
+    .filter(([lat, lng]) => lat > south - ELSEWHERE_NEAR && lat < north + ELSEWHERE_NEAR && lng > west - ELSEWHERE_NEAR && lng < east + ELSEWHERE_NEAR);
+  return { points, elsewhere };
 }

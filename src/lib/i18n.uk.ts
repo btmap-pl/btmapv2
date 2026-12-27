@@ -601,4 +601,8 @@ export const ukInline: Record<string, string> = {
   'A second drive by another road will make the circle smaller.': 'Друга поїздка іншою дорогою зменшить коло.',
   'Add this station': 'Додати цю станцію',
   'Estimate its place': 'Оцінити розташування',
+  'Sector directions': 'Напрямки секторів',
+  'Estimated sector directions': 'Оцінені напрямки секторів',
+  'Drive past this station by another street too: one place will remain and the sector directions can be worked out.': 'Проїдьте повз цю станцію ще й іншою вулицею: залишиться одне місце, і можна буде визначити напрямки секторів.',
+  'There are too few measurements yet for the sector directions.': 'Для напрямків секторів вимірювань поки замало.',
 };

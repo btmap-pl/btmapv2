@@ -121,7 +121,7 @@ test('measurements of one station are gathered from all routes, SIMs and cells o
     [3, 52.3, 21.3, 'LTE', -99, '800', `LTE:${eci(24103, 1)}:5:6200`, null, null, '26001'],
     [4, 52.4, 21.4, 'GSM', -70, '900', 'GSM:24102:5:20', null, null, '26001', [['LTE', -101, '800', `LTE:${eci(24102, 2)}:9:6200`, null, null, '26001']]],
   ]] as TrackPoint[][];
-  assert.deepEqual(heardAt(routes, `LTE:${eci(24102, 1)}:5:1300`, '26001'), [[52.1, 21.1, -90, 1, 624], [52.2, 21.2, -95, 21, null], [52.4, 21.4, -101, 2, null]]);
-  assert.deepEqual(heardAt(routes, `LTE:${eci(24102, 1)}:7:100`, '26002'), [[52.2, 21.2, -80, 1, 78]]);
-  assert.deepEqual(heardAt(routes, 'GSM:24102:5:20', '26001'), []);
+  assert.deepEqual(heardAt(routes, `LTE:${eci(24102, 1)}:5:1300`, '26001'), { points: [[52.1, 21.1, -90, 1, 624, 5], [52.2, 21.2, -95, 21, null, 5], [52.4, 21.4, -101, 2, null, 9]], elsewhere: [[52.3, 21.3, -99]] });
+  assert.deepEqual(heardAt(routes, `LTE:${eci(24102, 1)}:7:100`, '26002'), { points: [[52.2, 21.2, -80, 1, 78, 7]], elsewhere: [] });
+  assert.deepEqual(heardAt(routes, 'GSM:24102:5:20', '26001'), { points: [], elsewhere: [] });
 });

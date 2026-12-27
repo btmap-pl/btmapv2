@@ -4,7 +4,8 @@ import L from 'leaflet';
 import { ArrowDownToLine, Lock, MapPinPlus, RefreshCw, Route, Trash2, X } from 'lucide-react';
 import type { Theme, User } from '../types';
 import { api, del, formatNumber } from '../lib/api';
-import { estimateStation, type Estimate } from '../../shared/locate';
+import { COUNTRIES, countryByMcc, type CountryCode } from '../../shared/countries';
+import { estimateStation, type Estimate, type Sector } from '../../shared/locate';
 import { say, useI18n } from '../lib/i18n';
 import {
   analyse, isBreak, metres, namesStation, operatorColour, operatorOf, QUALITY_COLOR, RAT_NAME, SIGNAL_STEPS, signalQuality, trackCsv, trackOfNetwork,
@@ -26,6 +27,26 @@ const stationPin = (colour: string) => L.divIcon({
   className: 'lg-pin', iconSize: [15, 21], iconAnchor: [7.5, 21],
   html: `<svg width="15" height="21" viewBox="0 0 22 31"><path d="M11 1.2C5.6 1.2 1.5 5.3 1.5 10.6c0 6.1 7.1 16.1 8.8 19.1.35.6 1.05.6 1.4 0 1.7-3 8.8-13 8.8-19.1 0-5.3-4.1-9.4-9.5-9.4Z" fill="${colour}" stroke="#0b0c0e" stroke-width="1.6"/></svg>`,
 });
+
+/** An estimated mast as it is from above: its antennas, a line the way each points and an arc as wide as the
+ *  direction is uncertain. Without sectors a dot in its circle ([ring], pixels). Colours come from logs.css. */
+const mastIcon = (sectors: Sector[], ring: number) => {
+  const reach = Math.min(230, Math.max(72, ring + 36)), size = Math.round(Math.max(sectors.length ? reach + 36 : 0, ring + 4));
+  const at = (deg: number, r: number) => { const a = (deg * Math.PI) / 180; return `${(r * Math.sin(a)).toFixed(1)},${(-r * Math.cos(a)).toFixed(1)}`; };
+  // Every line has a wider one below it, so it reads on any background.
+  const line = (d: string, name = '') => `<path class="is-casing" d="${d}"/><path class="${name}" d="${d}"/>`;
+  const each = (draw: (s: Sector) => string) => sectors.map(draw).join('');
+  return L.divIcon({
+    className: 'lg-mast', iconSize: [size * 2, size * 2], iconAnchor: [size, size],
+    html: `<svg width="${size * 2}" height="${size * 2}" viewBox="${-size} ${-size} ${size * 2} ${size * 2}">
+      ${ring > (sectors.length ? 28 : 8) ? `<circle class="is-ring" r="${ring.toFixed(1)}"/>` : ''}
+      ${each(s => line(`M${at(s.azimuth, 25)} L${at(s.azimuth, reach)}`, 'is-bearing') + line(`M${at(s.azimuth - s.within, reach)} A${reach},${reach} 0 0 1 ${at(s.azimuth + s.within, reach)}`))}
+      ${each(s => line(`M0,0 L${at(s.azimuth, 13)}`))}
+      ${each(s => `<rect x="-9" y="-18.8" width="18" height="5.5" rx="1.6" transform="rotate(${s.azimuth})"/>`)}
+      <circle class="is-mast" r="${sectors.length ? 3.2 : 4.5}"/>
+      ${each(s => { const [x, y] = at(s.azimuth, reach + 17).split(','); return `<text x="${x}" y="${y}">${s.azimuth}°</text>`; })}</svg>`,
+  });
+};
 
 /** The route coloured by signal; everything outside the picked cell is dimmed. */
 function RouteLayer({ track, focus, hover, onHover, stations, colour, estimate }: { estimate: Estimate | null; track: TrackPoint[]; focus: string | null; hover: number | null; onHover: (i: number | null) => void; stations: Record<string, CellStation>; colour: string }) {
@@ -88,14 +109,21 @@ function RouteLayer({ track, focus, hover, onHover, stations, colour, estimate }
     const group = L.layerGroup().addTo(map);
     const places = estimate.other ? [estimate, estimate.other] : [estimate];
     const bounds = L.latLngBounds(track.filter(p => p[6] === focus).map(p => [p[1], p[2]] as [number, number]));
-    for (const p of places) {
-      const circle = L.circle([p.lat, p.lng], { radius: p.radiusM, color: colour, weight: 2, dashArray: '6 6', fillColor: colour, fillOpacity: 0.2, interactive: false }).addTo(group);
-      L.circleMarker([p.lat, p.lng], { radius: 5, color: '#0b0c0e', weight: 1.5, fillColor: colour, fillOpacity: 1, interactive: false }).addTo(group);
-      bounds.extend(circle.getBounds());
-    }
+    const masts = places.map((p, i) => {
+      const circle = L.latLng(p.lat, p.lng).toBounds(p.radiusM * 2);
+      bounds.extend(circle);
+      return { circle, sectors: i ? [] : estimate.sectors, marker: L.marker([p.lat, p.lng], { interactive: false, keyboard: false, zIndexOffset: 500 }) };
+    });
+    const draw = () => masts.forEach(m => {
+      const middle = map.latLngToLayerPoint(m.marker.getLatLng()), edge = map.latLngToLayerPoint([m.circle.getNorth(), m.marker.getLatLng().lng]);
+      m.marker.setIcon(mastIcon(m.sectors, middle.y - edge.y));
+    });
+    map.on('zoomend', draw);
     map.fitBounds(bounds, { padding: [28, 28], maxZoom: 16, animate: false });
-    return () => { group.remove(); };
-  }, [map, track, focus, estimate, colour]);
+    draw();
+    masts.forEach(m => m.marker.addTo(group));
+    return () => { map.off('zoomend', draw); group.remove(); };
+  }, [map, track, focus, estimate]);
   // The point nearest to the pointer, within reach of a finger.
   useEffect(() => {
     const move = (e: L.LeafletMouseEvent) => {
@@ -209,7 +237,7 @@ function LocatedCard({ located, name, onAdd, onClose }: { located: Located; name
   return <section className="lg-card lg-located" aria-live="polite">
     <header>
       <div>
-        <h2>{e && e.radiusM > 1000 ? say(`${name} jest gdzieś w tym okręgu`, `${name} is somewhere in this circle`, `${name} десь у цьому колі`) : e ? say(`${name} stoi mniej więcej tutaj`, `${name} is roughly here`, `${name} стоїть приблизно тут`) : name}</h2>
+        <h2>{e?.other ? say(`${name} stoi w jednym z tych miejsc`, `${name} is at one of these places`, `${name} стоїть в одному з цих місць`) : e && e.radiusM > 1000 ? say(`${name} jest gdzieś w tym okręgu`, `${name} is somewhere in this circle`, `${name} десь у цьому колі`) : e ? say(`${name} stoi mniej więcej tutaj`, `${name} is roughly here`, `${name} стоїть приблизно тут`) : name}</h2>
         <p>{located.state === 'loading' ? say('Liczę z Twoich pomiarów…', 'Working it out from your measurements…')
           : located.state === 'failed' ? say('Nie udało się pobrać pomiarów. Spróbuj ponownie.', 'The measurements could not be loaded. Try again.')
           : !e ? say('Za mało pomiarów, aby wskazać miejsce. Przejedź obok tej stacji jeszcze raz, najlepiej inną drogą.', 'Too few measurements to point to a place. Drive past this station again, best by another road.')
@@ -219,6 +247,16 @@ function LocatedCard({ located, name, onAdd, onClose }: { located: Located; name
       </div>
       <button type="button" className="gr-icon-btn" onClick={onClose} aria-label={say('Zamknij', 'Close', 'Закрити')}><X size={16} /></button>
     </header>
+    {e && e.sectors.length > 0 && <div className="lg-sectors">
+      <h3>{say('Kierunki sektorów', 'Sector directions')}</h3>
+      <ul>{e.sectors.map(s => <li key={s.azimuth}>
+        <strong>{s.azimuth}°</strong><span>± {s.within}°</span>
+        <small>{s.cells.length > 1 ? say('komórki', 'cells', 'соти') : say('komórka', 'cell', 'сота')} {[...s.cells].sort((a, b) => Number(a) - Number(b)).join(', ')}</small>
+      </li>)}</ul>
+    </div>}
+    {e && e.withDistance > 0 && e.sectors.length === 0 && <p className="lg-sectors-none">{e.other
+      ? say('Przejedź jeszcze inną ulicą obok tej stacji, a zostanie jedno miejsce i policzymy kierunki sektorów.', 'Drive past this station by another street too: one place will remain and the sector directions can be worked out.')
+      : say('Na kierunki sektorów pomiarów jest jeszcze za mało.', 'There are too few measurements yet for the sector directions.')}</p>}
     {e && <button type="button" className="st-btn" onClick={() => onAdd(e)}><MapPinPlus size={15} /><span>{say('Dodaj tę stację', 'Add this station')}</span></button>}
   </section>;
 }
@@ -262,15 +300,20 @@ function RouteDetails({ route, theme, operatorFilter, exporter, onAddStation }: 
   const asked = useRef('');
   // The estimate belongs to the picked cell and leaves with it.
   useEffect(() => { if (located && located.key !== focus) { setLocated(null); asked.current = ''; } }, [focus, located]);
+  // Where a registry lists the stations with their coordinates, as in Poland, there is nothing to estimate.
+  const listed = (key: string) => {
+    const network = track.find(p => p[6] === key)?.[9];
+    return !!(network ? countryByMcc(Number(network.slice(0, 3))) : COUNTRIES[matched?.country as CountryCode])?.registry;
+  };
   const locate = (key: string) => {
     asked.current = key;
     setFocus(key);
     setLocated({ key, state: 'loading' });
     const answer = (l: Located) => { if (asked.current === key) setLocated(l); };
-    api<{ points: Array<[number, number, number, number, number | null]> }>(`/tracks/heard?${new URLSearchParams({ cell: key, ...(track.find(p => p[6] === key)?.[9] ? { plmn: track.find(p => p[6] === key)![9]! } : {}) })}`)
+    api<{ points: Array<[number, number, number, number, number | null, number | null]>; elsewhere: Array<[number, number, number]> }>(`/tracks/heard?${new URLSearchParams({ cell: key, ...(track.find(p => p[6] === key)?.[9] ? { plmn: track.find(p => p[6] === key)![9]! } : {}) })}`)
       // A moment for the panel to show up before the browser gets busy.
       .then(r => new Promise<typeof r>(done => setTimeout(() => done(r), 30)))
-      .then(r => { const estimate = estimateStation(r.points.map(([lat, lng, dbm, cell, taM]) => ({ lat, lng, dbm, cell: String(cell), taM }))); answer(estimate ? { key, state: 'found', estimate } : { key, state: 'none' }); })
+      .then(r => { const estimate = estimateStation(r.points.map(([lat, lng, dbm, cell, taM, pci]) => ({ lat, lng, dbm, cell: String(cell), taM, pci })), r.elsewhere.map(([lat, lng, dbm]) => ({ lat, lng, dbm }))); answer(estimate ? { key, state: 'found', estimate } : { key, state: 'none' }); })
       .catch(() => answer({ key, state: 'failed' }));
     mapBox.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
@@ -315,7 +358,7 @@ function RouteDetails({ route, theme, operatorFilter, exporter, onAddStation }: 
 
       {located && <LocatedCard located={located} name={nodeName(located.key)} onClose={() => setFocus(null)} onAdd={e => onAddStation({
         lat: e.lat, lng: e.lng, operator,
-        notes: `${nodeName(located.key)}. ${say(`Położenie oszacowane z pomiarów na trasie, w promieniu ${away(e.radiusM)}.`, `Place estimated from measurements along a route, within ${away(e.radiusM)}.`, `Розташування оцінено за вимірюваннями на маршруті, у радіусі ${away(e.radiusM)}.`)}`,
+        notes: `${nodeName(located.key)}. ${say(`Położenie oszacowane z pomiarów na trasie, w promieniu ${away(e.radiusM)}.`, `Place estimated from measurements along a route, within ${away(e.radiusM)}.`, `Розташування оцінено за вимірюваннями на маршруті, у радіусі ${away(e.radiusM)}.`)}${e.sectors.length ? ` ${say('Oszacowane kierunki sektorów', 'Estimated sector directions')}: ${e.sectors.map(s => `${s.azimuth}° (±${s.within}°)`).join(', ')}.` : ''}`,
       })} />}
 
       <dl className="lg-facts">
@@ -362,7 +405,7 @@ function RouteDetails({ route, theme, operatorFilter, exporter, onAddStation }: 
           <thead><tr><th>{say('Komórka', 'Cell', 'Сота')}</th><th>{say('Pasmo', 'Band', 'Діапазон')}</th><th className="is-num">PCI</th><th className="is-num">{say('Kanał', 'Channel', 'Канал')}</th><th className="is-num">{say('Średnio', 'Average', 'Середнє')}</th><th className="is-num">{say('Dystans', 'Distance', 'Відстань')}</th></tr></thead>
           <tbody>{stats.cells.slice(0, 200).map(c => <tr key={c.key} className={focus === c.key ? 'is-active' : ''} onClick={() => pick(c.key)}>
             <td><button type="button" aria-pressed={focus === c.key}>{c.node || say('bez numeru', 'no number', 'без номера')}</button>{stations[c.key] ? <StationName station={stations[c.key]} />
-              : !matching && namesStation(c.key) && <button type="button" className="lg-locate" onClick={e => { e.stopPropagation(); locate(c.key); }}>{say('Oszacuj położenie', 'Estimate its place')}</button>}</td>
+              : !matching && namesStation(c.key) && !listed(c.key) && <button type="button" className="lg-locate" onClick={e => { e.stopPropagation(); locate(c.key); }}>{say('Oszacuj położenie', 'Estimate its place')}</button>}</td>
             <td>{RAT_NAME[c.rat] ?? c.rat} {c.band}</td><td className="is-num">{c.pci || '—'}</td><td className="is-num">{c.channel || '—'}</td>
             <td className="is-num"><i style={{ background: QUALITY_COLOR[signalQuality(c.rat, c.avgDbm)] }} />{c.avgDbm ?? '—'}</td>
             <td className="is-num">{km(c.meters)} <small>{pct(c.meters / cellMeters)}</small></td>

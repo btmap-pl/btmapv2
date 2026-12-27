@@ -186,7 +186,7 @@ export function createApp(
   app.delete('/api/tracks',requireUser,(_req,res)=>{res.json({removed:deleteAllTracks(db,String(res.locals.user.id))});});
   // Where the user heard the cells of one station, on all their routes: the browser estimates its place from it.
   app.get('/api/tracks/heard',requireUser,(req,res)=>{try{
-    res.json({points:heardAt(recentTracks(db,String(res.locals.user.id)),text(req.query.cell,40),text(req.query.plmn,6)||null)});
+    res.json(heardAt(recentTracks(db,String(res.locals.user.id)),text(req.query.cell,40),text(req.query.plmn,6)||null));
   }catch(e){serverError(res,e,'Błąd odczytu pomiarów stacji.');}});
   app.get('/api/tracks/:id',requireUser,(req,res)=>{const track=getTrack(db,String(res.locals.user.id),String(req.params.id));if(!track)return res.status(404).json({error:'Nie znaleziono trasy.'});res.json(track);});
   // The stations of the route's cells; ?plmn= picks a SIM's network, ?operator= names one the route does not know.
