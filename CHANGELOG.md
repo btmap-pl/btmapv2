@@ -6,9 +6,21 @@
 - **Trzy sposoby kolorowania**: sieć (kolor operatora, jak dotąd), siła sygnału w dBm i technologia (2G, 3G, 4G, 4G+, 5G), z legendą. 4G+ pokazuje się tam, gdzie telefon łączył kilka pasm LTE; zapisuje to dopiero nowa wersja aplikacji, więc starsze pomiary są pokazane jako 4G.
 
 ### Analizator logów
+- **Pliki z innych aplikacji**: zamiast trasy można otworzyć plik .ntm (NetMonster, BTMap Mobile), .clf w wersji 3 lub 4 albo .csv (Netmonitor, CellMapper, BTMap). Plik zostaje w przeglądarce; do porównania z bazą trafiają numery komórek i ich położenie, nic nie jest zapisywane.
+- **Porównanie z bazą**: każda komórka z trasy albo pliku ma stan: nowa na znanej stacji (zgadza się eNB lub gNB), nie ma w bazie, inne PCI, inny kanał lub TAC, w bazie. Listę można filtrować według stanu i sortować po każdej kolumnie, a różnice widać jako „w bazie → w logu”.
+- **Zgłoszenia zaznaczonych komórek**: przycisk „Zrób zgłoszenie” wysyła do administracji osobne zgłoszenie dla każdej zaznaczonej komórki. Komórki już zgłoszone nie wysyłają się drugi raz.
 - **Szacowanie położenia stacji**: przy komórce bez stacji w bazie można wskazać na mapie okrąg, w którym stoi maszt, i od razu zacząć dodawanie stacji. Liczone tylko z własnych tras użytkownika, w jego przeglądarce. Pomiary ze wszystkich tras są łączone, a miejsca, w których telefon wybrał inną stację tej samej sieci, też się liczą. Trasy z nowej wersji aplikacji zawierają odległość od masztu (Timing Advance): wystarczą już trzy, cztery takie pomiary z różnych miejsc. Z jednej prostej drogi wychodzą dwa miejsca, po jednym z każdej strony.
 - **Kierunki sektorów**: gdy miejsce masztu jest znane do 300 m, mapa pokazuje, dokąd skierowane są jego anteny, razem z możliwym odchyleniem.
 - **Nie w Polsce**: tu położenia stacji są w rejestrze UKE, więc szacowanie się nie pojawia.
+
+### Panel administratora
+- **Komórki z logów w moderacji**: karta z porównaniem wartości z bazy i z logu. Zatwierdzenie zmienia tylko tę jedną komórkę. Gdy żadna stacja nie ma tego numeru, administrator wskazuje ją na liście najbliższych albo dodaje nową.
+- Zgłoszenia można przeglądać według rodzaju, a rozpatrzenie zgłoszenia nie zatrzymuje już serwera na kilka sekund.
+
+### Poprawki
+- Pasma stacji z UKE nie oznaczają się jako zmienione, gdy w stacji zmieniono tylko jedną komórkę.
+- Liczba pasm w karcie stacji liczy pasma, a nie komórki.
+- Formularz stacji: przełącznik „Nowa stacja / Aktualizacja” mieści się w wąskim oknie.
 
 ## v2.1.0 (2026-12-19)
 

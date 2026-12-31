@@ -4,6 +4,7 @@ import type {User} from '../types';
 import {api,del,formatDate,formatNumber,post} from '../lib/api';
 import {useI18n} from '../lib/i18n';
 import {ModerationQueue} from './Views';
+import type {StationDraft} from './RouteDetails';
 
 /** Admin panel: overview, moderation, users, comments, coverage data, activity log and maintenance. */
 
@@ -24,6 +25,11 @@ interface AdminComment { id:string; towerId:string; userNick:string; text:string
 interface LogEntry { id:string; userNick:string; action:string; target:string; createdAt:string }
 interface HistoryItem { id:string; type:string; status:string; userNick?:string; createdAt:string; data?:any }
 
+/** Kinds of submissions, as the administrators call them. */
+const typeName=(type:string,L:Lx)=>({
+  CELL:L('Komórka z logu','Cell from a log'),NEW_STATION:L('Stacja','Station'),NODE_LINK:L('Przypisanie eNB/gNB','eNB/gNB link'),REPORT:L('Uwaga','Report'),COMMENT:L('Komentarz','Comment'),COMMENT_DELETE:L('Usunięcie komentarza','Comment deletion'),
+  PHOTO:L('Zdjęcie','Photo'),PHOTO_EDIT:L('Opis zdjęcia','Photo caption'),PHOTO_MAIN:L('Zdjęcie główne','Main photo'),PHOTO_DELETE:L('Usunięcie zdjęcia','Photo deletion'),
+} as Record<string,string>)[type]??type;
 const dateTime=(v?:string|number|null)=>{
   if(v==null||v==='')return '—';
   const d=new Date(typeof v==='number'?v:Number.isFinite(Number(v))&&String(v).length>=12?Number(v):v);
@@ -31,7 +37,7 @@ const dateTime=(v?:string|number|null)=>{
 };
 const uptime=(s:number)=>s>=86400?`${Math.floor(s/86400)} d ${Math.floor(s%86400/3600)} h`:s>=3600?`${Math.floor(s/3600)} h ${Math.floor(s%3600/60)} min`:`${Math.floor(s/60)} min`;
 
-export function AdminView({user,onUpdate}:{user:User;onUpdate:()=>void}){
+export function AdminView({user,onUpdate,onAddStation,stamp}:{user:User;onUpdate:()=>void;onAddStation?:(draft:StationDraft)=>void;stamp?:number}){
   const {lang}=useI18n();
   const L=(pl:string,en:string)=>lang==='pl'?pl:en;
   const [tab,setTab]=useState<Tab>(()=>{try{return (sessionStorage.getItem('btmap-admin-tab') as Tab)||'overview';}catch{return 'overview';}});
@@ -79,7 +85,7 @@ export function AdminView({user,onUpdate}:{user:User;onUpdate:()=>void}){
     {error&&<p className="form-error">{error}</p>}
     {notice&&<p className="admin-notice"><Check size={14}/>{notice}</p>}
     {tab==='overview'&&<OverviewTab overview={overview} L={L} onOpen={open}/>}
-    {tab==='queue'&&<ModerationQueue onUpdate={()=>{onUpdate();loadOverview();}}/>}
+    {tab==='queue'&&<ModerationQueue stamp={stamp} onAddStation={onAddStation} onUpdate={()=>{onUpdate();loadOverview();}}/>}
     {tab==='history'&&<HistoryTab L={L}/>}
     {tab==='users'&&<UsersTab me={user} L={L} act={act}/>}
     {tab==='comments'&&<CommentsTab L={L} act={act}/>}
@@ -103,7 +109,7 @@ function OverviewTab({overview,L,onOpen}:{overview:Overview|null;L:Lx;onOpen:(t:
   const coverage=overview.coverage.reduce((s,c)=>s+c.cells,0);
   return <>
     <div className="admin-grid">
-      <button className="admin-card-link" onClick={()=>onOpen('queue')}><Card label={L('Czeka na moderację','Awaiting review')} value={formatNumber(pending)} tone={pending?'warn':'good'} sub={pending?overview.queue.pending.map(q=>`${q.type}: ${q.n}`).join(' · '):L('Wszystko sprawdzone','All reviewed')}/></button>
+      <button className="admin-card-link" onClick={()=>onOpen('queue')}><Card label={L('Czeka na moderację','Awaiting review')} value={formatNumber(pending)} tone={pending?'warn':'good'} sub={pending?overview.queue.pending.map(q=>`${typeName(q.type,L)}: ${q.n}`).join(' · '):L('Wszystko sprawdzone','All reviewed')}/></button>
       <button className="admin-card-link" onClick={()=>onOpen('users')}><Card label={L('Użytkownicy','Users')} value={formatNumber(overview.users.total)} sub={L(`+${overview.users.new7d} w 7 dni · ${overview.users.online} zalogowanych`,`+${overview.users.new7d} in 7 days · ${overview.users.online} signed in`)}/></button>
       <Card label={L('Stacje','Stations')} value={formatNumber(towers)} sub={overview.towers.map(t=>`${t.source}: ${formatNumber(t.n)}`).join(' · ')}/>
       <button className="admin-card-link" onClick={()=>onOpen('coverage')}><Card label={L('Kwadraty zasięgu','Coverage squares')} value={formatNumber(coverage)} sub={L(`${overview.coverage.length} operatorów`,`${overview.coverage.length} operators`)}/></button>
@@ -143,7 +149,7 @@ function HistoryTab({L}:{L:Lx}){
     <div className="segmented admin-filter">{(['ALL','APPROVED','REJECTED'] as const).map(s=><button key={s} className={status===s?'selected':''} onClick={()=>setStatus(s)}>{s==='ALL'?L('Wszystkie','All'):s==='APPROVED'?L('Zatwierdzone','Approved'):L('Odrzucone','Rejected')}</button>)}</div>
     {!items?<p className="muted">{L('Wczytywanie…','Loading…')}</p>:!items.length?<p className="muted">{L('Brak rozpatrzonych zgłoszeń.','No reviewed submissions.')}</p>:
     <div className="table-scroll"><table className="data-table"><thead><tr><th>{L('Data','Date')}</th><th>{L('Rodzaj','Type')}</th><th>{L('Stacja','Station')}</th><th>{L('Autor','Author')}</th><th>{L('Decyzja','Decision')}</th></tr></thead>
-      <tbody>{items.map(i=><tr key={i.id}><td>{formatDate(i.createdAt)}</td><td>{i.type}</td><td>{i.data?.address||i.data?.stationId||'—'}</td><td>{i.userNick||'—'}</td><td><span className={`status-tag${i.status==='APPROVED'?' approved':''}`}>{i.status==='APPROVED'?L('zatwierdzone','approved'):L('odrzucone','rejected')}</span></td></tr>)}</tbody></table></div>}
+      <tbody>{items.map(i=><tr key={i.id}><td>{formatDate(i.createdAt)}</td><td>{typeName(i.type,L)}</td><td>{i.data?.address||i.data?.stationId||(i.type==='CELL'&&i.data?.cell?[i.data.cell.tech,i.data.cell.nodeId,i.data.cell.cellId].filter(v=>v!=null).join(' '):'—')}</td><td>{i.userNick||'—'}</td><td><span className={`status-tag${i.status==='APPROVED'?' approved':''}`}>{i.status==='APPROVED'?L('zatwierdzone','approved'):L('odrzucone','rejected')}</span></td></tr>)}</tbody></table></div>}
   </>;
 }
 

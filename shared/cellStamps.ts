@@ -11,6 +11,12 @@ const COMPARED = ['band', 'pci', 'earfcn', 'azimuth', 'mode', 'tac', 'lac', 'rnc
 
 const tech = (c: StampableCell) => (String(c.tech ?? '').toUpperCase() === 'NR' ? '5G' : String(c.tech ?? '').toUpperCase());
 const text = (v: unknown) => (v == null ? '' : String(v).trim());
+/** Values as compared: no flag and false are the same, a cell without a type is a macro cell. */
+const norm = (key: string, v: unknown) => {
+  if (key === 'isIot') return v === true || v === 'true' || v === 1 ? 'tak' : '';
+  if (key === 'cellType') return text(v) || 'macro';
+  return text(v);
+};
 const mhz = (band: unknown) => String(band ?? '').match(/\d{3,5}/)?.[0] ?? '';
 
 /** A cell is the same cell when its identity matches: node + cell id, otherwise channel + PCI. */
@@ -36,7 +42,7 @@ export function stampCells<T extends StampableCell>(next: T[], previous: Stampab
       if (previous && registryBands.has(`${tech(cell)}|${mhz(cell.band)}`)) return rest as Stamped<T>;
       return { ...rest, addedAt: now } as Stamped<T>;
     }
-    const changed = COMPARED.some(key => text(before[key]) !== text(cell[key]));
+    const changed = COMPARED.some(key => norm(key, before[key]) !== norm(key, cell[key]));
     return {
       ...rest,
       ...(before.addedAt ? { addedAt: before.addedAt } : {}),
@@ -52,14 +58,6 @@ export interface CellChange {
   cell: string;
   fields?: Array<{ field: string; old: string; new: string }>;
 }
-
-const DIFFED = ['band', 'pci', 'earfcn', 'azimuth', 'mode', 'tac', 'lac', 'rnc', 'bsic', 'bandwidth', 'cellType', 'isIot'];
-/** Values as compared: no flag and false are the same, a cell without a type is a macro cell. */
-const norm = (key: string, v: unknown) => {
-  if (key === 'isIot') return v === true || v === 'true' || v === 1 ? 'tak' : '';
-  if (key === 'cellType') return text(v) || 'macro';
-  return text(v);
-};
 
 export function describeCell(c: StampableCell): string {
   const parts = [`${tech(c)} ${text(c.band)}`.trim()];
@@ -77,7 +75,7 @@ export function diffCells(previous: StampableCell[], next: StampableCell[]): Cel
   for (const [key, cell] of after) {
     const old = before.get(key);
     if (!old) { changes.push({ kind: 'added', cell: describeCell(cell) }); continue; }
-    const fields = DIFFED.filter(f => norm(f, old[f]) !== norm(f, cell[f])).map(f => ({ field: f, old: norm(f, old[f]), new: norm(f, cell[f]) }));
+    const fields = COMPARED.filter(f => norm(f, old[f]) !== norm(f, cell[f])).map(f => ({ field: f, old: norm(f, old[f]), new: norm(f, cell[f]) }));
     if (fields.length) changes.push({ kind: 'changed', cell: describeCell(cell), fields });
   }
   for (const [key, cell] of before) if (!after.has(key)) changes.push({ kind: 'removed', cell: describeCell(cell) });

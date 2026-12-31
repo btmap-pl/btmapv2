@@ -1,4 +1,4 @@
-import { COUNTRIES, countryByMcc, operatorByMnc } from '../../shared/countries';
+import { COUNTRIES, countryByMcc, operatorByMnc } from '../../shared/countries.ts';
 
 type SimReading = [rat: string | null, dbm: number | null, band: string | null, cell: string | null, rsrq: number | null, snr: number | null, plmn: string | null];
 type OtherReading = [...reading: SimReading, distance?: number | null];
@@ -7,7 +7,16 @@ export type TrackPoint = [time: number, lat: number, lng: number, ...reading: Si
 
 /** A cell's station: from the UKE registry in Poland, from BTMap elsewhere (server/trackStations.ts). */
 export interface CellStation { kind: 'exact' | 'likely'; id: string; stationId: string | null; address: string; lat: number; lng: number; source: 'UKE' | 'BTMAP'; /** The other N! operator, when the mast is registered as its station. */ host?: string }
-export interface TrackStations { country: string | null; operators: string[]; operator: string | null; networkUnknown: boolean; stations: Record<string, CellStation> }
+export interface TrackStations { country: string | null; operators: string[]; operator: string | null; networkUnknown: boolean; stations: Record<string, CellStation>; /** Each cell compared with the database. */ cells?: Record<string, AskedCell & { check: CellCheck }> }
+
+/** A cell compared with the BTMap database (server/cellCheck.ts). */
+export type CellStatus = 'new' | 'missing' | 'pci' | 'changed' | 'known' | 'none';
+export interface CellDiff { field: 'cellId' | 'pci' | 'earfcn' | 'band' | 'tac'; old: string; new: string }
+export interface CellCheck { status: CellStatus; station?: CellStation; diffs?: CellDiff[]; waiting?: true; doubt?: true }
+/** What the server is asked about: the cell and where it was heard best. */
+export interface AskedCell { key: string; plmn: string | null; operator?: string | null; tac: number | null; band: string | null; lat: number | null; lng: number | null; dbm: number | null; n: number; azimuth?: number | null }
+/** A cell without its number cannot be sent, nor one already there, already sent, or misread once. */
+export const canSend = (check: CellCheck | undefined, cell: AskedCell) => !!check && ['new', 'missing', 'pci', 'changed'].includes(check.status) && !check.waiting && !check.doubt && !(check.status === 'missing' && cell.lat === null);
 
 /** The route as the SIM of [plmn] saw it. */
 export function trackOfNetwork(track: TrackPoint[], plmn: string | null): TrackPoint[] {
@@ -48,7 +57,7 @@ export function operatorOf(plmn: string | null | undefined): string | null {
 export interface TrackCell { key: string; rat: string; band: string | null; node: string; pci: string; channel: string; meters: number; avgDbm: number | null }
 
 /** "LTE:6165249:12:1300" as the network names it: eNB:CID, PCI and channel. */
-function describe(key: string) {
+export function describe(key: string) {
   const [rat, cid, pci, channel] = key.split(':');
   const id = Number(cid);
   let node = '';

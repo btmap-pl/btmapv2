@@ -266,6 +266,8 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
       </div>
       {sortedTechs.map(tech => {
         const rawBands = grouped.get(tech) || [];
+        // Several cells of a station can share one band.
+        const bandCount = new Set(rawBands.map(b => String(b.band ?? '').match(/\d{3,5}/)?.[0]).filter(Boolean)).size;
         const techBands = rawBands.slice().sort((a, b) => {
           const fa = extractFreq(a.band);
           const fb = extractFreq(b.band);
@@ -290,7 +292,7 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
                   <strong>{gen.label}</strong>
                 </span>
                 <span className="cell-tech-count">
-                  ({techBands.length} {techBands.length === 1 ? (say('pasmo', 'band')) : techBands.length < 5 ? (say('pasma', 'bands')) : (say('pasm', 'bands'))})
+                  ({bandCount} {bandCount === 1 ? (say('pasmo', 'band')) : bandCount > 1 && bandCount < 5 ? (say('pasma', 'bands')) : (say('pasm', 'bands'))})
                 </span>
                 {gen.gen === '5G' && recordedModes(techBands).length > 0 && (
                   <span className="cell-tag cell-tag-5g-mode" title={say('Tryb 5G wpisany przy komórkach tej stacji', '5G mode recorded for the cells of this station')}>

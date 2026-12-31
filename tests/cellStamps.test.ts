@@ -38,3 +38,10 @@ test('converting a registry station does not mark its known bands as new', () =>
   assert.equal(known.addedAt, undefined);
   assert.equal(extra.addedAt, now);
 });
+
+test('a registry band copied unchanged is not marked as changed', () => {
+  // publishStation writes the defaults the registry leaves out.
+  const [copy] = stampCells([{ tech: 'LTE', band: '900', isIot: false, cellType: 'macro' }], [{ tech: 'LTE', band: '900' }], now);
+  assert.equal(copy.modifiedAt, undefined);
+  assert.equal(copy.addedAt, undefined);
+});

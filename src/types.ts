@@ -16,7 +16,7 @@ export interface Comment { id:string; towerId:string; userNick:string; text:stri
 export interface Photo { id:string; towerId:string; userNick:string; url:string; caption?:string|null; createdAt:string; takenAt?:string|null; isMain?:boolean; status?:string; note?:string; }
 export interface Count { name:string; count:number; }
 export interface Health { status:string; version:string; stats:{ towers:number; btmapTowers?:number; ukeTowers?:number; operators:Count[]; technologies:Count[]; provinces:Count[]; radiolines?:{ total:number; new:number } }; metadata:Record<string,string>; newEntries?:{ referenceDate:string; since:string; year:string }; }
-export interface Submission { id:string; type:string; status:string; createdAt:string; userNick?:string; data?:any; }
+export interface Submission { id:string; type:string; status:string; createdAt:string; userNick?:string; data?:any; /** What a sent cell is called. */ title?:string; }
 export interface RadiolineChannel {
   dir: string;
   freqGHz: number;

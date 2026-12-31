@@ -202,8 +202,9 @@ function sameCells(track: TrackPoint[], others: Iterable<TrackPoint[]>): TrackPo
 /**
  * Matches the cells of a route (of one network) to stations. [chosen] is the user's operator, if
  * any; [others] are the same user's other routes, to know better where each cell is strongest.
+ * [byNumberOnly] leaves out the stations that only fit by place, which takes most of the time.
  */
-export function matchTrackStations(db: DatabaseSync, track: TrackPoint[], chosen?: string, others: Iterable<TrackPoint[]> = []): TrackStations {
+export function matchTrackStations(db: DatabaseSync, track: TrackPoint[], chosen?: string, others: Iterable<TrackPoint[]> = [], byNumberOnly = false): TrackStations {
   const middle = track[Math.floor(track.length / 2)];
   const recorded = trackOperators(track);
   const plmn = track.find(p => p[9])?.[9];
@@ -240,6 +241,7 @@ export function matchTrackStations(db: DatabaseSync, track: TrackPoint[], chosen
     const sure = match.exact(n);
     if (sure) { put(n, { ...sure, kind: 'exact' }); if (n.ids.length) owner.add(place(sure.r)); } else waiting.push(n);
   }
+  if (byNumberOnly) return result;
   const numbered = waiting.filter(n => n.tech === 'LTE' && n.ids.length);
   for (const n of waiting) if (!numbered.includes(n)) { const found = match.byPlace(n, () => false); if (found?.clear) put(n, { ...found, kind: 'likely' }); }
   const best = new Map(numbered.map(n => [n, match.byPlace(n, r => owner.has(place(r)))]));
@@ -255,6 +257,8 @@ export function matchTrackStations(db: DatabaseSync, track: TrackPoint[], chosen
 }
 
 const PLAY = '26006';
+/** How many cells one station number covers in the number [n] of a 4G or 5G cell. */
+export const cellPart = (rat: string, n: number, plmn: string | null) => (rat === 'NR' && n >= 2 ** 24 && plmn !== PLAY ? 4096 : 256);
 /**
  * The number of the station a cell belongs to, and of the cell in it; null for 2G and 3G, whose
  * numbers do not name the mast. 5G: cell parts of 8 bits up to 2^24 and always at Play, else 12.
@@ -263,7 +267,7 @@ function stationNumber(cell: string | null, plmn: string | null): { node: string
   const [rat, cid] = (cell ?? '').split(':');
   const n = Number(cid);
   if (!n || (rat !== 'LTE' && rat !== 'NR')) return null;
-  const size = rat === 'NR' && n >= 2 ** 24 && plmn !== PLAY ? 4096 : 256;
+  const size = cellPart(rat, n, plmn);
   return { node: `${rat}:${Math.floor(n / size)}`, local: n % size };
 }
 

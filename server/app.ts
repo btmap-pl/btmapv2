@@ -14,7 +14,7 @@ import {createPemPlansService} from './pemPlans.ts';
 import {createPemPdfService} from './pemCatalog.ts';
 import type {createSi2pemSync} from './si2pemSync.ts';
 import type {Tower} from '../src/types.ts';
-import {validateStationSubmission} from '../shared/cellValidation.ts';
+import {validateCell, validateStationSubmission} from '../shared/cellValidation.ts';
 import { MAP_RADIOLINE_LIMIT } from '../shared/mapLimits.ts';
 import { MAX_JSON_BODY_BYTES, MAX_PHOTO_BODY_BYTES, MAX_PHOTO_BYTES, MAX_TRACK_BODY_BYTES } from '../shared/uploadLimits.ts';
 import {calculateTerrainProfile, TerrainDataUnavailableError} from './terrainProfile.ts';
@@ -24,11 +24,12 @@ import {getTowerHistory, recordTowerChange} from './towerHistory.ts';
 import {getKmzCatalog, generateKmzArchive} from './kmzExport.ts';
 import type {CoverageStyle} from '../shared/coverage.ts';
 import {addCoverage,coverageMeta,coverageVersion,coverageTile,createTileCache,ensureCoverageSchema,coverageStats} from './coverage.ts';
+import {askedOfTrack, btmapId, cellSubmission, checkCells, cleanAsked, storedCell, withCell, type AskedCell, type CellSubmission} from './cellCheck.ts';
 import {cleanNodeLinkRequest, resolveNodeLink, saveNodeLink, withNodeLinks, getNearestTowers} from './nodeLinks.ts';
 import { countryAt } from '../shared/countries.ts';
 import { addTracks, contributors, countCoverage, deleteAllTracks, deleteTrack, ensureTrackSchema, getTrack, listTracks, recentTracks, trackOfNetwork } from './tracks.ts';
 import { matchTrackStations, heardAt } from './trackStations.ts';
-import { diffCells, stampCells } from '../shared/cellStamps.ts';
+import { describeCell, diffCells, stampCells } from '../shared/cellStamps.ts';
 import { ensureGoogleSchema, googleAccount, googleKeys as defaultGoogleKeys, verifyGoogleIdToken, type GoogleKeyProvider } from './googleAuth.ts';
 import { contentModeration, ensureContentSchema, isContentType } from './content.ts';
 import { registerAdminRoutes, type SyncJobs } from './admin.ts';
@@ -157,6 +158,10 @@ export function createApp(
   });
   app.post('/api/auth/logout',(req,res)=>{ db.prepare('DELETE FROM sessions WHERE token=?').run(digest(sessionToken(req))); res.clearCookie('btmap_session',{path:'/'}); res.json({ok:true}); });
   let cachedStats: { at:number; data:unknown } | null=null;
+  // Counting operators and technologies goes through every station and holds the server for seconds,
+  // so it is repeated when stations are added, and otherwise every 10 minutes.
+  let cachedCounts: { at:number; operators:unknown[]; technologies:unknown[] } | null=null;
+  const stationsChanged=()=>{cachedStats=null;cachedCounts=null;invalidateStatsCache();};
   // Crowdsourced coverage map: anonymous measurements in, PNG tiles out.
   ensureCoverageSchema(db);
   const coverageTiles=createTileCache();
@@ -192,9 +197,20 @@ export function createApp(
   // The stations of the route's cells; ?plmn= picks a SIM's network, ?operator= names one the route does not know.
   app.get('/api/tracks/:id/stations',requireUser,(req,res)=>{try{
     const track=getTrack(db,String(res.locals.user.id),String(req.params.id));if(!track)return res.status(404).json({error:'Nie znaleziono trasy.'});
-    const plmn=text(req.query.plmn,6);
-    res.json(matchTrackStations(db,track.plmns.includes(plmn)?trackOfNetwork(track.track,plmn):track.track,text(req.query.operator,40)||undefined,recentTracks(db,String(res.locals.user.id))));
+    const plmn=text(req.query.plmn,6), points=track.plmns.includes(plmn)?trackOfNetwork(track.track,plmn):track.track;
+    const matched=matchTrackStations(db,points,text(req.query.operator,40)||undefined,recentTracks(db,String(res.locals.user.id)));
+    const cells=askedOfTrack(points,matched.operator), checks=checkCells(db,cells,matched.stations);
+    res.json({...matched,cells:Object.fromEntries(cells.map((c,i)=>[c.key,{...c,check:checks[i]}]))});
   }catch(e){serverError(res,e,'Błąd dopasowania stacji.');}});
+  // Cells of a file the user opened in the log analyser, compared with the database. Nothing is kept.
+  const MAX_CHECKED=1000, MAX_SENT=200, MAX_WAITING_CELLS=1000;
+  app.post('/api/cells/check',requireUser,limiter(600,3600000,byAccount),(req,res)=>{try{
+    const list=Array.isArray(req.body?.cells)?req.body.cells:[];
+    if(!list.length||list.length>MAX_CHECKED)return res.status(400).json({error:`Podaj od 1 do ${MAX_CHECKED} komórek.`});
+    const cells=list.map(cleanAsked) as Array<AskedCell|null>, checks=checkCells(db,cells.filter((c):c is AskedCell=>!!c));
+    let next=0;
+    res.json({items:cells.map(c=>c?checks[next++]:{status:'none'})});
+  }catch(e){serverError(res,e,'Błąd porównania komórek z bazą.');}});
   app.delete('/api/tracks/:id',requireUser,(req,res)=>{if(!deleteTrack(db,String(res.locals.user.id),String(req.params.id)))return res.status(404).json({error:'Nie znaleziono trasy.'});res.json({ok:true});});
   // Ranking of contributors: who is listed decides for themselves.
   app.get('/api/contributors',(req,res)=>{try{res.json(contributors(db,req.query.period==='all'?'all':'month'));}catch(e){serverError(res,e,'Błąd rankingu.');}});
@@ -221,8 +237,10 @@ export function createApp(
   app.get('/api/health',(_req,res)=>{
     if(cachedStats && Date.now()-cachedStats.at<30000) return res.json(cachedStats.data);
     const count=(sql:string)=>Number(db.prepare(sql).get()!.count);
-    const operators=db.prepare("SELECT json_extract(op.value,'$.name') AS name,COUNT(*) AS count FROM towers t,json_each(CASE WHEN json_valid(t.operators) THEN t.operators ELSE '[]' END) op WHERE t.status='APPROVED'  GROUP BY name ORDER BY count DESC").all();
-    const technologies=db.prepare("SELECT CASE json_extract(b.value,'$.tech') WHEN 'NR' THEN '5G' ELSE json_extract(b.value,'$.tech') END AS name,COUNT(DISTINCT t.id) AS count FROM towers t,json_each(CASE WHEN json_valid(t.operators) THEN t.operators ELSE '[]' END) op,json_each(op.value,'$.bands') b WHERE t.status='APPROVED'  GROUP BY name ORDER BY count DESC").all();
+    if(!cachedCounts||Date.now()-cachedCounts.at>600000)cachedCounts={at:Date.now(),
+      operators:db.prepare("SELECT json_extract(op.value,'$.name') AS name,COUNT(*) AS count FROM towers t,json_each(CASE WHEN json_valid(t.operators) THEN t.operators ELSE '[]' END) op WHERE t.status='APPROVED'  GROUP BY name ORDER BY count DESC").all(),
+      technologies:db.prepare("SELECT CASE json_extract(b.value,'$.tech') WHEN 'NR' THEN '5G' ELSE json_extract(b.value,'$.tech') END AS name,COUNT(DISTINCT t.id) AS count FROM towers t,json_each(CASE WHEN json_valid(t.operators) THEN t.operators ELSE '[]' END) op,json_each(op.value,'$.bands') b WHERE t.status='APPROVED'  GROUP BY name ORDER BY count DESC").all()};
+    const {operators,technologies}=cachedCounts;
     const provinces=db.prepare("SELECT province AS name,COUNT(*) AS count FROM towers WHERE status='APPROVED'  AND province IS NOT NULL AND province!='' GROUP BY province ORDER BY count DESC").all();
     const metadata=Object.fromEntries(db.prepare('SELECT * FROM metadata').all().map(r=>[r.key,r.value]));
     const btmapTowers=count("SELECT COUNT(*) AS count FROM towers WHERE status='APPROVED' AND source='BTMAP'");
@@ -816,7 +834,7 @@ export function createApp(
         attachSubmissionPhotos(newId, clean.photos, res.locals.user.nick);
         db.prepare('INSERT INTO queue(id,type,data,userNick,createdAt,userId,status) VALUES(?,?,?,?,?,?,?)').run(id,'NEW_STATION',JSON.stringify(clean),res.locals.user.nick,new Date().toISOString(),res.locals.user.id,'APPROVED');
         log(res.locals.user.nick,'NOWA_STACJA_AUTO_APPROVE',id);
-        cachedStats=null; invalidateStatsCache();
+        stationsChanged();
         return res.status(201).json({id,status:'APPROVED',towerId:newId});
       }
       db.prepare('INSERT INTO queue(id,type,data,userNick,createdAt,userId) VALUES(?,?,?,?,?,?)').run(id,'NEW_STATION',JSON.stringify(clean),res.locals.user.nick,new Date().toISOString(),res.locals.user.id);
@@ -847,9 +865,73 @@ export function createApp(
     const id=randomUUID(); db.prepare('INSERT INTO queue(id,type,data,userNick,createdAt,userId) VALUES(?,?,?,?,?,?)').run(id,type,JSON.stringify(clean),res.locals.user.nick,new Date().toISOString(),res.locals.user.id);
     log(res.locals.user.nick,'ZGŁOSZENIE',id);res.status(201).json({id,status:'PENDING'});
   });
-  app.get('/api/my/submissions',requireUser,(_req,res)=>res.json(db.prepare('SELECT id,type,status,createdAt FROM queue WHERE userId=? ORDER BY createdAt DESC').all(res.locals.user.id)));
+  // Cells picked in the log analyser: each becomes a submission of its own, compared here once more.
+  app.post('/api/submit/cells',requireUser,limiter(60,3600000,byAccount),(req,res)=>{try{
+    const list=Array.isArray(req.body?.cells)?req.body.cells as Array<Record<string,unknown>>:[];
+    if(!list.length||list.length>MAX_SENT)return res.status(400).json({error:`Zaznacz od 1 do ${MAX_SENT} komórek.`});
+    const user=res.locals.user, source={kind:req.body.source?.kind==='file'?'file' as const:'route' as const,name:text(req.body.source?.name,120)};
+    let room=MAX_WAITING_CELLS-Number((db.prepare("SELECT COUNT(*) AS n FROM queue WHERE type='CELL' AND status='PENDING' AND userId=?").get(user.id) as {n:number}).n);
+    const asked=list.map(cleanAsked), checks=checkCells(db,asked.filter((c):c is AskedCell=>!!c));
+    const insert=db.prepare('INSERT INTO queue(id,type,data,userNick,createdAt,userId) VALUES(?,?,?,?,?,?)'), taken=new Set<string>();
+    let next=0;
+    db.exec('BEGIN');
+    try{
+      const items=asked.map((c,i)=>{
+        const check=c&&checks[next++];
+        if(!c||!check||check.status==='none')return 'invalid';
+        if(check.status==='known')return 'known';
+        if(check.waiting)return 'waiting';
+        // Without a station the moderator needs at least the place.
+        if(check.doubt||(!check.station&&c.lat===null))return 'invalid';
+        const azimuth=Number(list[i].azimuth), data=cellSubmission(db,c,check,source,typeof list[i].azimuth==='number'&&azimuth>=0&&azimuth<360?azimuth:null);
+        const errors=validateCell(data.cell as never,data.operator,countryAt(Number(data.lat),Number(data.lng))).errors;
+        if(errors.pci||errors.cellId||errors.nodeId)return 'invalid';
+        if(taken.has(data.identity))return 'waiting';
+        if(room--<=0)return 'full';
+        taken.add(data.identity);
+        insert.run(randomUUID(),'CELL',JSON.stringify(data),user.nick,new Date().toISOString(),user.id);
+        return 'sent';
+      });
+      db.exec('COMMIT');
+      const sent=items.filter(i=>i==='sent').length;
+      if(sent)log(user.nick,'KOMORKI_Z_LOGU',String(sent));
+      res.status(201).json({sent,items});
+    }catch(e){db.exec('ROLLBACK');throw e;}
+  }catch(e){serverError(res,e,'Nie udało się wysłać zgłoszeń.');}});
+  /** Puts one reviewed cell on its station: the one its number names, or the one the moderator picked. Returns the station. */
+  const publishCell=(data:CellSubmission,picked:string,userNick:string)=>{
+    const asked=cleanAsked(data.asked);
+    if(!asked)throw new Error('Zgłoszenie nie zawiera poprawnej komórki.');
+    const [now]=checkCells(db,[asked]);
+    const named=now.station?.kind==='exact'?now.station.id:data.towerId;
+    const target=picked||named;
+    if(!target)throw new Error('Wybierz stację, do której należy ta komórka.');
+    if(now.status==='known'&&named&&btmapId(target)===btmapId(named))return named;
+    const tower=db.prepare("SELECT * FROM towers WHERE id IN (?,?) AND status='APPROVED' ORDER BY id=? DESC LIMIT 1").get(btmapId(target),target,btmapId(target)) as Record<string,unknown>|undefined;
+    if(!tower)throw new Error('Nie znaleziono stacji w bazie.');
+    const operators=JSON.parse(String(tower.operators||'[]')) as Array<{name?:string;bands?:Array<Record<string,unknown>>}>;
+    const op=operators.find(o=>o.name===data.operator)??operators.find(o=>o.name===data.heardIn);
+    if(!op)throw new Error(`Na tej stacji nie ma operatora ${data.operator}.`);
+    if(tower.source!=='UKE'&&operators.length>1)throw new Error('Ta stacja ma kilku operatorów. Dodaj komórkę w formularzu stacji.');
+    const cell={...storedCell(asked,db,{id:String(tower.id)}),...(data.cell.azimuth!==undefined?{azimuth:data.cell.azimuth}:{})};
+    const cells=withCell(op.bands??[],cell);
+    const title=`Komórka z logu: ${describeCell(cells.find(c=>c.tech===cell.tech&&Number(c.cellId)===cell.cellId&&Number(c.nodeId)===cell.nodeId)??cell)}`;
+    return publishStation({
+      operator:String(op.name),stationId:String(tower.stationId??''),address:String(tower.address??''),province:String(tower.province??''),lat:Number(tower.lat),lng:Number(tower.lng),
+      mastType:String(tower.mastType??''),owner:String(tower.owner??''),height:Number(tower.height)||null,notes:String(tower.notes??''),
+      cells,sourceTowerId:String(tower.id),
+    },userNick,{updated:title,created:title});
+  };
+  app.get('/api/my/submissions',requireUser,(_req,res)=>res.json(db.prepare("SELECT id,type,status,createdAt,CASE WHEN type='CELL' THEN data END AS data FROM queue WHERE userId=? ORDER BY createdAt DESC").all(res.locals.user.id)
+    .map(({data,...r})=>data?{...r,title:describeCell(JSON.parse(String(data)).cell)}:r)));
   app.use('/api/admin',requireAdmin);
-  app.get('/api/admin/queue',(_req,res)=>res.json(db.prepare("SELECT * FROM queue WHERE status='PENDING' ORDER BY createdAt").all().map(r=>({...r,data:JSON.parse(String(r.data))}))));
+  app.get('/api/admin/queue',(_req,res)=>{
+    const items=db.prepare("SELECT * FROM queue WHERE status='PENDING' ORDER BY createdAt,rowid").all().map(r=>({...r,data:JSON.parse(String(r.data))})) as Array<Record<string,any>>;
+    // Cells as they compare today: an earlier decision may have put their station in the database.
+    const cells=items.filter(i=>i.type==='CELL'), checks=checkCells(db,cells.map(i=>i.data.asked as AskedCell));
+    cells.forEach((i,n)=>{i.data.now=checks[n];const {errors}=validateCell(i.data.cell,i.data.operator,countryAt(Number(i.data.lat),Number(i.data.lng)));i.data.warnings=Object.values(i.data.cell.band?errors:{...errors,band:'Źródło nie podaje pasma tej komórki.'});});
+    res.json(items);
+  });
   app.get('/api/admin/logs',(_req,res)=>res.json(db.prepare('SELECT * FROM logs ORDER BY createdAt DESC LIMIT 100').all()));
   app.post('/api/admin/moderate',(req,res)=>{
     const item=db.prepare("SELECT * FROM queue WHERE id=? AND status='PENDING'").get(text(req.body.id,200));
@@ -872,6 +954,10 @@ export function createApp(
           const link=resolveNodeLink(db,request);
           if('error' in link) throw new Error(link.error);
           saveNodeLink(db,link,String(item.userNick||'Moderator'));
+          if(item.userId) db.prepare('UPDATE users SET points=points+2 WHERE id=?').run(item.userId);
+        }
+        if(item.type==='CELL'){
+          towerId=publishCell(JSON.parse(String(item.data)) as CellSubmission,text(req.body.towerId,200),String(item.userNick||'Moderator'));
           if(item.userId) db.prepare('UPDATE users SET points=points+2 WHERE id=?').run(item.userId);
         }
         if(item.type==='NEW_STATION'){
@@ -905,10 +991,13 @@ export function createApp(
         try{ for(const p of (JSON.parse(String(item.data)).photos||[])) content.unlinkUpload(p?.url); }catch{ /* no photos */ }
       }
       db.prepare('UPDATE queue SET status=? WHERE id=?').run(req.body.action==='APPROVE'?'APPROVED':'REJECTED',item.id);
-      log(res.locals.user.nick,req.body.action,String(item.id));db.exec('COMMIT');cachedStats=null;invalidateStatsCache();res.json(towerId?{ok:true,towerId}:{ok:true});
+      log(res.locals.user.nick,req.body.action,String(item.id));db.exec('COMMIT');
+      // One more cell on a station, a comment or a refusal does not change the counts enough to count again.
+      if(req.body.action==='APPROVE'&&item.type==='NEW_STATION')stationsChanged();
+      res.json(towerId?{ok:true,towerId}:{ok:true});
     } catch(e){db.exec('ROLLBACK');res.status(400).json({error:(e as Error).message});}
   });
-  registerAdminRoutes(app, db, { version: APP_VERSION, syncs: { ...(si2pem ? { si2pem } : {}), ...syncs }, onDataChanged: () => { cachedStats=null; invalidateStatsCache(); }, log });
+  registerAdminRoutes(app, db, { version: APP_VERSION, syncs: { ...(si2pem ? { si2pem } : {}), ...syncs }, onDataChanged: stationsChanged, log });
   app.use('/api',(_req,res)=>res.status(404).json({error:'Nie znaleziono tej funkcji API.'}));
   app.use((error:Error&{type?:string},_req:Request,res:Response,_next:NextFunction)=>{
     if(error.type==='entity.too.large')return res.status(413).json({error:'Przesyłane dane są za duże. Zdjęcie może mieć maksymalnie 15 MB.'});

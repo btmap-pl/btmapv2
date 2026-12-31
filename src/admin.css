@@ -4,7 +4,7 @@
 .admin-tabs button { display:flex; align-items:center; gap:7px; padding:9px 13px; border-radius:9px; font-size:12px; font-weight:700; color:var(--muted); white-space:nowrap; }
 .admin-tabs button:hover { color:var(--text); }
 .admin-tabs button.selected { background:var(--surface); color:var(--text); box-shadow:0 2px 6px #00000014; }
-.admin-tabs button b { min-width:18px; padding:1px 6px; border-radius:9px; background:var(--accent); color:#fff; font-size:10px; text-align:center; }
+.admin-tabs button b { min-width:18px; padding:1px 6px; border-radius:9px; background:var(--accent); color:var(--on-accent); font-size:10px; text-align:center; }
 .admin-notice { display:flex; align-items:center; gap:8px; padding:11px 13px; border-radius:9px; background:var(--accent-soft); color:var(--accent-text); font-size:12px; margin-bottom:14px; }
 .admin-panel .form-error { margin-bottom:14px; }
 .admin-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:12px; }

@@ -1857,7 +1857,7 @@
 .ss-backdrop .ss-card,
 .ss-backdrop .ss-card-operator { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: none; overflow: visible; flex-shrink: 0; }
 /* Cards keep overflow visible so their dropdown menus are not clipped; the head carries the top corners. */
-.ss-backdrop .ss-card-head { padding: 12px 16px; border-bottom: 1px solid var(--line); border-radius: 13px 13px 0 0; }
+.ss-backdrop .ss-card-head { flex-wrap: wrap; row-gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); border-radius: 13px 13px 0 0; }
 .ss-backdrop .ss-card-head.ss-clickable:hover { background: var(--surface-alt); }
 .ss-backdrop .ss-card-title { color: var(--text); font-size: 14px; font-weight: 800; gap: 9px; }
 .ss-backdrop .ss-card-title svg { color: var(--muted); }
@@ -1989,7 +1989,6 @@
 
 .ss-backdrop .ss-seg button { white-space: nowrap; }
 @media (max-width: 480px) {
-  .ss-backdrop .ss-card-head { flex-wrap: wrap; }
   .ss-backdrop .ss-left-scroll { padding: 12px; }
 }
 
