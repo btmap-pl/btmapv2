@@ -86,6 +86,7 @@ export function LogsView({ user, theme, onSignIn, onAddStation }: { onAddStation
         <Route size={30} aria-hidden="true" />
         <h2>{say('Zaloguj się, aby zobaczyć swoje trasy', 'Sign in to see your routes', 'Увійдіть, щоб побачити свої маршрути')}</h2>
         {steps}
+        <p>{say('Po zalogowaniu możesz też otworzyć plik .ntm, .clf albo .csv z innej aplikacji i porównać komórki z bazą.', 'Once signed in, you can also open a .ntm, .clf or .csv file from another app and compare its cells with the database.', 'Після входу можна також відкрити файл .ntm, .clf або .csv з іншого застосунку й порівняти соти з базою.')}</p>
         <button type="button" className="primary-button" onClick={onSignIn}>{say('Zaloguj się', 'Sign in', 'Увійти')}</button>
       </div> : mode === 'file' ? <LogFileView theme={theme} file={file} onFile={setFile} /> : !routes ? !error && <div className="gr-loading"><RefreshCw className="spin" size={20} /></div> : !routes.length ? <div className="lg-empty">
         <Route size={30} aria-hidden="true" />
