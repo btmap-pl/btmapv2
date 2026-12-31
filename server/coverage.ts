@@ -43,6 +43,9 @@ export function ensureCoverageSchema(db: DatabaseSync) {
 export interface CoverageSample { lat: number; lng: number; mcc: string; mnc: string; tech: string; band: string; rsrp: number; /** LTE bands were aggregated. */ ca?: boolean }
 
 /** Validates and stores up to 500 measurements; returns how many were accepted. */
+/** Why a measurement was not taken: no covered network, a place outside its country (jammed GPS), a bad value. */
+export type CoverageRefusal = 'network' | 'place' | 'signal' | 'band';
+
 export function addCoverage(db: DatabaseSync, body: unknown): number {
   const list = (body as { samples?: unknown })?.samples;
   if (!Array.isArray(list)) throw new Error('Brak pomiarów.');
@@ -54,6 +57,8 @@ export function addCoverage(db: DatabaseSync, body: unknown): number {
       rsrp_best = MAX(rsrp_best, excluded.rsrp_best), updated = excluded.updated, ca = ca + excluded.ca`);
   const now = new Date().toISOString();
   let accepted = 0;
+  const refused = new Map<CoverageRefusal, number>();
+  const refuse = (why: CoverageRefusal) => refused.set(why, (refused.get(why) ?? 0) + 1);
   db.exec('BEGIN');
   try {
     for (const raw of list) {
@@ -62,19 +67,23 @@ export function addCoverage(db: DatabaseSync, body: unknown): number {
       // A covered country's network, measured in or near that country (roaming phones report the
       // visited network); RSRP / RSCP / RSSI in a physically possible range.
       const country = countryByMcc(Number(s.mcc));
-      if (!country || !COVERAGE_COUNTRIES.includes(country)) continue;
+      if (!country || !COVERAGE_COUNTRIES.includes(country)) { refuse('network'); continue; }
       const b = country.bounds;
-      if (!(lat >= b.south - 0.5 && lat <= b.north + 0.5 && lng >= b.west - 0.5 && lng <= b.east + 0.5)) continue;
-      if (!(rsrp >= -150 && rsrp <= -30)) continue;
+      if (!(lat >= b.south - 0.5 && lat <= b.north + 0.5 && lng >= b.west - 0.5 && lng <= b.east + 0.5)) { refuse('place'); continue; }
+      if (!(rsrp >= -150 && rsrp <= -30)) { refuse('signal'); continue; }
       const operator = operatorByMnc(country, Number(s.mnc));
-      if (!COVERAGE_OPERATORS.includes(operator)) continue;
+      if (!COVERAGE_OPERATORS.includes(operator)) { refuse('network'); continue; }
       const tech = String(s.tech).toUpperCase() === 'NR' ? '5G' : String(s.tech).toUpperCase();
       const band = String(s.band);
-      if (!operator || !TECHS.has(tech) || !BANDS.has(band)) continue;
+      if (!operator || !TECHS.has(tech) || !BANDS.has(band)) { refuse('band'); continue; }
       upsert.run(operator, tech, band, Math.floor(lat / GRID_LAT), Math.floor(lng / GRID_LNG), rsrp, rsrp, now, tech === 'LTE' && s.ca === true ? 1 : 0);
       accepted++;
     }
-    db.prepare("INSERT INTO coverage_meta(key,value) VALUES('version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(Date.now()));
+    // Only new measurements make the tiles worth drawing again.
+    if (accepted) db.prepare("INSERT INTO coverage_meta(key,value) VALUES('version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(Date.now()));
+    // A count per day and reason, nothing about who or where: shows when phones send something the map cannot take.
+    const count = db.prepare("INSERT INTO coverage_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=CAST(CAST(value AS INTEGER)+CAST(excluded.value AS INTEGER) AS TEXT)");
+    for (const [why, n] of refused) count.run(`refused:${now.slice(0, 10)}:${why}`, String(n));
     db.exec('COMMIT');
   } catch (e) {
     db.exec('ROLLBACK');

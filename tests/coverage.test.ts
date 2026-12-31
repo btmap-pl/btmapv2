@@ -126,3 +126,16 @@ test('squares next to each other keep their own technology and join across tiles
   assert.ok(pure/total>0.95,`mixed colours: ${(100-pure/total*100).toFixed(1)}%`);
   db.close();
 });
+
+test('odrzucone pomiary są liczone według powodu, bez miejsca i sieci, a kafelki się od nich nie odświeżają',()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);
+  const kyiv={lat:50.45,lng:30.52,mcc:'255',mnc:'06',tech:'LTE',band:'1800',rsrp:-90,ca:true};
+  // Zakłócany GPS: telefon w sieci lifecell, a pozycja w Limie.
+  assert.equal(addCoverage(db,{samples:[{...kyiv,lat:-12.05,lng:-77.04},{...kyiv,lat:-12.05,lng:-77.04},{...kyiv,rsrp:5},{...kyiv,band:'x'},{...kyiv,mcc:'716'}]}),0);
+  addCoverage(db,{samples:[{...kyiv,lat:-12.05,lng:-77.04}]});
+  const rows=db.prepare("SELECT substr(key,20) AS why,value FROM coverage_meta WHERE key LIKE 'refused:%' ORDER BY why").all() as Array<{why:string;value:string}>;
+  assert.deepEqual(rows.map(r=>[r.why,r.value]),[['band','1'],['network','1'],['place','3'],['signal','1']]);
+  assert.equal(coverageMeta(db).version,'0');
+  assert.equal(addCoverage(db,{samples:[kyiv]}),1);
+  assert.notEqual(coverageMeta(db).version,'0');
+});
