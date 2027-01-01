@@ -37,6 +37,7 @@ import { calculateEci } from '../../shared/cellValidation';
 import PemReportList from './PemReportList';
 import StationPhotos from './StationPhotos';
 import StationComments from './StationComments';
+import StationPeople from './StationPeople';
 import { AzimuthsTab, OperatorTile, SameLocation } from './StationSheetParts';
 import NodeLinksSection from './NodeLinksSection';
 import StationHistoryDialog from './StationHistoryDialog';
@@ -221,11 +222,10 @@ function FieldCellTable({ tech, bands, isPl }: { tech: string; bands: Band[]; is
   );
 }
 
-function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: string) => void }) {
+function CellDetailsBlock({ op }: { op: Operator }) {
   const { t, lang } = useI18n();
   const isPl = lang === 'pl';
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const bands = op.bands || [];
   if (!bands.length) return null;
@@ -244,16 +244,6 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
     const ib = techOrder.indexOf(b);
     return (ia >= 0 ? ia : 99) - (ib >= 0 ? ib : 99);
   });
-
-  const copyId = async (id: string) => {
-    try {
-      await navigator.clipboard.writeText(id);
-      setCopiedId(id);
-      setTimeout(() => setCopiedId(null), 2000);
-    } catch {
-      onNotice(`Skopiowano ID: ${id}`);
-    }
-  };
 
   return (
     <div className="cell-operator-group">
@@ -300,29 +290,17 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
                     <strong>{recordedModes(techBands).join(' / ')}</strong>
                   </span>
                 )}
-                {(() => {
-                  const areas = [...new Set(techBands.map(b => (tech === 'UMTS' || tech === 'GSM' ? b.lac : b.tac)).filter(v => v != null))];
-                  return areas.length === 1 ? (
-                    <span className="cell-tag">
-                      <span>{tech === 'UMTS' || tech === 'GSM' ? 'LAC' : 'TAC'}</span>
-                      <strong>{areas[0]}</strong>
+                {/* The area code of the cells; permits of the registry have none. */}
+                {!techBands.some(b => b.permit) && (() => {
+                  const old = tech === 'UMTS' || tech === 'GSM';
+                  const areas = [...new Set(techBands.map(b => (old ? b.lac : b.tac)).filter(v => v != null))];
+                  return (
+                    <span className="cell-tag" title={areas.length ? undefined : say('Nikt jeszcze nie podał', 'Nobody has given it yet', 'Ще ніхто не вказав')}>
+                      <span>{old ? 'LAC' : 'TAC'}</span>
+                      <strong>{areas.join(', ') || '—'}</strong>
                     </span>
-                  ) : null;
+                  );
                 })()}
-                {op.stationIds?.[0] && (
-                  <span
-                    className="cell-tag"
-                    onClick={e => {
-                      e.stopPropagation();
-                      void copyId(op.stationIds![0]);
-                    }}
-                    title={say("Kopiuj ID stacji", "Copy station ID")}
-                  >
-                    <span>ID</span>
-                    <strong>{op.stationIds[0]}</strong>
-                    {copiedId === op.stationIds[0] ? <Check size={12} /> : <Copy size={12} />}
-                  </span>
-                )}
               </div>
               <ChevronDown size={17} className={`cell-chevron ${isCollapsed ? 'rotated' : ''}`} />
             </button>
@@ -592,7 +570,9 @@ export default function DetailsPanel({
           {onOpenAreaEvaluation && towerCountry?.features.areaEvaluation !== false && (
             <button type="button" onClick={() => onOpenAreaEvaluation([tower.lat, tower.lng])}><Radar size={16} />{t.detailsAudit}</button>
           )}
-          {tower.createdAt && <span className="sh3-date">{tower.source === 'BTMAP' ? (say('Dodano', 'Added')) : (say('W bazie od', 'Listed'))} {formatRelativeTime(tower.createdAt, isPl)}</span>}
+          <StationPeople key={tower.id} tower={tower} fallback={tower.createdAt
+            ? <span className="sh3-date">{tower.source === 'BTMAP' ? (say('Dodano', 'Added')) : (say('W bazie od', 'Listed'))} {formatRelativeTime(tower.createdAt, isPl)}</span>
+            : null} />
         </div>
         <SameLocation tower={tower} onSelect={onSelectTower} isPl={isPl} />
         <span className="sr-only" role="status">
@@ -744,7 +724,7 @@ export default function DetailsPanel({
               <span>{t.detailsBandsAndCells}</span>
             </div>
             {tower.operators.map(op => (
-              <CellDetailsBlock key={op.name} op={op} onNotice={onNotice} />
+              <CellDetailsBlock key={op.name} op={op} />
             ))}
           </section>
         )}

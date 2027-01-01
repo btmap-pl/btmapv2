@@ -124,6 +124,7 @@ export function ProfileEditor({ user, onUserChange, onBack }: { user: User; onUs
   const [nick, setNick] = useState(user.nick);
   const [country, setCountry] = useState(user.country ?? '');
   const [links, setLinks] = useState<Record<string, string>>(() => Object.fromEntries(SOCIAL_NETWORKS.map(n => [n.id, user.links?.[n.id] ? socialName(user.links[n.id]) : ''])));
+  const [showHelp, setShowHelp] = useState(Boolean(user.showHelp));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [checked, setChecked] = useState(false);
@@ -155,7 +156,7 @@ export function ProfileEditor({ user, onUserChange, onBack }: { user: User; onUs
     if (SOCIAL_NETWORKS.some(n => wrongLink(n.id))) return;
     setBusy(true);
     try {
-      onUserChange(await post<User>('/my/profile', { nick, country, links: Object.fromEntries(SOCIAL_NETWORKS.map(n => [n.id, typedLink(n.id)])) }));
+      onUserChange(await post<User>('/my/profile', { nick, country, showHelp, links: Object.fromEntries(SOCIAL_NETWORKS.map(n => [n.id, typedLink(n.id)])) }));
       onBack();
     } catch (e) {
       const message = (e as Error).message;
@@ -204,6 +205,11 @@ export function ProfileEditor({ user, onUserChange, onBack }: { user: User; onUs
           </div>;
         })}
       </fieldset>
+      <label className="up-check">
+        <input type="checkbox" checked={showHelp} onChange={e => setShowHelp(e.target.checked)} />
+        <span>{say('Pokazuj mój nick przy stacjach, które zmierzył mój telefon', 'Show my nick at the stations my phone measured', 'Показувати мій нік біля станцій, які виміряв мій телефон')}
+          <small>{say('Każdy zobaczy wtedy, że Twoja trasa prowadziła w pobliżu tej stacji.', 'Everyone will then see that your route led near that station.', 'Тоді кожен побачить, що ваш маршрут проходив поблизу цієї станції.')}</small></span>
+      </label>
       <p className="muted up-hint">{say('Nick, zdjęcie, kraj i linki widzi każdy. Adresu e-mail nie pokazujemy.', 'Your nick, photo, country and links are visible to everyone. Your e-mail address is not shown.', 'Нік, фото, країну й посилання бачать усі. Адресу e-mail ми не показуємо.')}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="up-actions up-save">

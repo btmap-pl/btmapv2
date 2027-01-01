@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { deflateSync, inflateSync } from 'node:zlib';
 import type { DatabaseSync } from 'node:sqlite';
+import { stationNumber } from './cellNumbers.ts';
 
 /**
  * Routes a user chose to send from the app: where the phone was and the signal of its serving cell.
@@ -30,10 +31,38 @@ export function ensureTrackSchema(db: DatabaseSync) {
   );
   CREATE TABLE IF NOT EXISTS coverage_contributions (
     userId TEXT NOT NULL, month TEXT NOT NULL, samples INTEGER NOT NULL, PRIMARY KEY (userId, month)
-  ) WITHOUT ROWID;`);
-  // Being listed in the ranking is the user's own choice, off until they turn it on.
+  ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS track_nodes (
+    trackId TEXT NOT NULL, userId TEXT NOT NULL, plmn TEXT NOT NULL, node TEXT NOT NULL, points INTEGER NOT NULL, PRIMARY KEY (trackId, plmn, node)
+  ) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS track_nodes_node ON track_nodes(node);
+  CREATE TRIGGER IF NOT EXISTS tracks_deleted AFTER DELETE ON tracks BEGIN DELETE FROM track_nodes WHERE trackId=old.id; END;`);
+  if (!(db.prepare('PRAGMA table_info(tracks)').all() as Array<{ name: string }>).some(c => c.name === 'indexed')) db.exec('ALTER TABLE tracks ADD COLUMN indexed INTEGER NOT NULL DEFAULT 0');
+  indexTracks(db);
+  // Being listed in the ranking is the user's own choice, off until they turn it on, and so is being
+  // named at the stations their phone measured: that says where they were.
   const columns = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
   if (!columns.some(c => c.name === 'inRanking')) db.exec('ALTER TABLE users ADD COLUMN inRanking INTEGER NOT NULL DEFAULT 0');
+  if (!columns.some(c => c.name === 'showHelp')) db.exec('ALTER TABLE users ADD COLUMN showHelp INTEGER NOT NULL DEFAULT 0');
+}
+
+/** Notes which stations (by number) each new route used, so a station's routes are found without reading them all. */
+function indexTracks(db: DatabaseSync) {
+  const insert = db.prepare('INSERT OR REPLACE INTO track_nodes(trackId,userId,plmn,node,points) VALUES(?,?,?,?,?)');
+  const clear = db.prepare('DELETE FROM track_nodes WHERE trackId=?'), done = db.prepare('UPDATE tracks SET indexed=1 WHERE id=?');
+  for (const { id } of db.prepare('SELECT id FROM tracks WHERE indexed=0').all() as Array<{ id: string }>) {
+    const row = db.prepare('SELECT userId,data FROM tracks WHERE id=?').get(id) as { userId: string; data: Uint8Array };
+    const nodes = new Map<string, { plmn: string; node: string; n: number }>();
+    for (const point of JSON.parse(inflateSync(row.data).toString('utf8')) as TrackPoint[]) for (const p of eachSim(point)) {
+      const at = p[9] ? stationNumber(p[6], p[9]) : null;
+      if (!at) continue;
+      const key = `${p[9]}|${at.node}`, seen = nodes.get(key);
+      if (seen) seen.n++; else nodes.set(key, { plmn: p[9]!, node: at.node, n: 1 });
+    }
+    clear.run(id);
+    for (const { plmn, node, n } of nodes.values()) insert.run(id, row.userId, plmn, node, n);
+    done.run(id);
+  }
 }
 
 function metres(a: TrackPoint, b: TrackPoint) {
@@ -93,7 +122,7 @@ export function addTracks(db: DatabaseSync, userId: string, body: unknown): { st
   const stored: number[] = [];
   const insert = db.prepare(`INSERT INTO tracks(id,userId,startedAt,endedAt,points,meters,avgDbm,cells,rats,plmns,data,createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(userId,startedAt) DO UPDATE SET endedAt=excluded.endedAt, points=excluded.points, meters=excluded.meters, avgDbm=excluded.avgDbm,
-      cells=excluded.cells, rats=excluded.rats, plmns=excluded.plmns, data=excluded.data`);
+      cells=excluded.cells, rats=excluded.rats, plmns=excluded.plmns, data=excluded.data, indexed=0`);
   let count = Number((db.prepare('SELECT COUNT(*) AS n FROM tracks WHERE userId=?').get(userId) as { n: number }).n);
   const exists = db.prepare('SELECT 1 FROM tracks WHERE userId=? AND startedAt=?');
   db.exec('BEGIN');
@@ -121,6 +150,7 @@ export function addTracks(db: DatabaseSync, userId: string, body: unknown): { st
       );
       stored.push(startedAt);
     }
+    indexTracks(db);
     db.exec('COMMIT');
   } catch (e) {
     db.exec('ROLLBACK');

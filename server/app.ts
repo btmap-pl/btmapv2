@@ -34,10 +34,11 @@ import { ensureGoogleSchema, googleAccount, googleKeys as defaultGoogleKeys, ver
 import { contentModeration, ensureContentSchema, isContentType } from './content.ts';
 import { AUTHOR_PHOTO, ensureProfileSchema, registerProfileRoutes, shownProfile } from './profile.ts';
 import { cleanNick } from '../shared/profile.ts';
+import { stationPeople } from './people.ts';
 import { registerAdminRoutes, type SyncJobs } from './admin.ts';
 
 type User = { id: string; email: string; nick: string; role: string; points: number; level: number };
-const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level, inRanking:Boolean(user.inRanking), ...shownProfile(user), avatarPending:user.avatarPending??null });
+const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level, inRanking:Boolean(user.inRanking), showHelp:Boolean(user.showHelp), ...shownProfile(user), avatarPending:user.avatarPending??null });
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 const text = (value: unknown, max = 500) => typeof value === 'string' ? value.trim().slice(0,max) : '';
 /** The released version, read from package.json so it is stated in one place. */
@@ -369,6 +370,9 @@ export function createApp(
     const rows=db.prepare("SELECT * FROM towers WHERE siteId=? AND id<>? AND source='BTMAP' AND status='APPROVED' ORDER BY id LIMIT 20").all(row.siteId,String(req.params.id));
     res.json({items:rows.map(r=>normalizeTower(r,getNewEntryWindow(db)))});
   });
+  app.get('/api/towers/:id/people',(req,res)=>{try{
+    res.json({items:stationPeople(db,String(req.params.id))});
+  }catch(e){serverError(res,e,'Błąd odczytu osób, które pomogły przy stacji.');}});
   app.get('/api/towers/:id',(req,res)=>{const row=db.prepare("SELECT * FROM towers WHERE id=? AND status='APPROVED' ").get(String(req.params.id)); if(!row)return res.status(404).json({error:'Nie znaleziono stacji.'});res.json(withNodeLinks(db,withAzimuths(db,withPemCounts(db,[normalizeTower(row,getNewEntryWindow(db))])))[0]);});
   app.get('/api/towers/:id/node-links',(req,res)=>{const row=db.prepare("SELECT id,stationId,operators FROM towers WHERE id=? AND status='APPROVED'").get(String(req.params.id)); if(!row)return res.status(404).json({error:'Nie znaleziono stacji.'}); res.json((withNodeLinks(db,[row])[0] as {nodeLinks?:unknown[]}).nodeLinks??[]);});
   app.get('/api/towers/:id/pem-reports',async(req,res)=>{

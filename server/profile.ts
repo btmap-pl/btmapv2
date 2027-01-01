@@ -56,7 +56,7 @@ export function registerProfileRoutes(app: Express, db: DatabaseSync, { requireU
 
   app.post('/api/my/profile', requireUser, limit, (req, res) => {
     const id = String(res.locals.user.id), before = String(res.locals.user.nick), body = req.body ?? {};
-    const changes: Record<string, string | null> = {};
+    const changes: Record<string, string | number | null> = {};
     if (body.nick !== undefined && body.nick !== before) {
       const nick = cleanNick(body.nick);
       if (!nick) return res.status(400).json({ error: 'Nick może mieć od 2 do 40 znaków: litery, cyfry, spacje, kropki, myślniki i podkreślenia.', field: 'nick' });
@@ -78,13 +78,15 @@ export function registerProfileRoutes(app: Express, db: DatabaseSync, { requireU
       }
       changes.links = Object.keys(links).length ? JSON.stringify(links) : null;
     }
+    // Being named at the stations their phone measured tells where they were: only when they turn it on.
+    if (typeof body.showHelp === 'boolean') changes.showHelp = body.showHelp ? 1 : 0;
     db.exec('BEGIN');
     try {
       for (const [column, value] of Object.entries(changes)) db.prepare(`UPDATE users SET ${column}=? WHERE id=?`).run(value, id);
       if (changes.nick) {
         // Everything the user has sent goes with them: otherwise whoever took the old nick next would own it.
         for (const [table, column] of AUTHORED) db.prepare(`UPDATE ${table} SET ${column}=? WHERE ${column}=?`).run(changes.nick, before);
-        log(changes.nick, 'ZMIANA_NICKU', `${before} → ${changes.nick}`);
+        log(String(changes.nick), 'ZMIANA_NICKU', `${before} → ${changes.nick}`);
       }
       db.exec('COMMIT');
     } catch (e) {
