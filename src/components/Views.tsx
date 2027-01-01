@@ -140,12 +140,12 @@ export function GuidesView(){
         </div>
       </div>
       <div className="civic-actions">
-        <a href="https://github.com/JUreK646/btmapv2" target="_blank" rel="noopener noreferrer" className="civic-button civic-button-primary">
+        <a href="https://github.com/btmap-pl/btmapv2" target="_blank" rel="noopener noreferrer" className="civic-button civic-button-primary">
           <Github size={16}/>
           <span>{t.guidesGithubBtn}</span>
           <ExternalLink size={13}/>
         </a>
-        <a href="https://github.com/JUreK646/btmapv2/issues" target="_blank" rel="noopener noreferrer" className="civic-button civic-button-secondary">
+        <a href="https://github.com/btmap-pl/btmapv2/issues" target="_blank" rel="noopener noreferrer" className="civic-button civic-button-secondary">
           <span>{t.guidesIssuesBtn}</span>
           <ExternalLink size={13}/>
         </a>
