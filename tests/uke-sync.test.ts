@@ -274,7 +274,7 @@ test('old KML copies of registry stations are merged into them; KML stations the
 
 /** A minimal .xlsx (stored ZIP entries) with the given sheets, rows written as inline strings and numbers. */
 function buildXlsx(path: string, sheets: Record<string, unknown[][]>) {
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const col = (i: number) => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + (i % 26));
   const names = Object.keys(sheets);
   const files: Record<string, string> = {
