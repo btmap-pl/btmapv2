@@ -4,18 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0b0f19" />
-    <title>BTMap v2 — Otwarta Mapa Stacji Bazowych (BTS, 5G SA n78, Radiolinie) i Pomiary PEM SI2PEM</title>
-    <meta name="description" content="BTMap v2 — Otwarta mapa infrastruktury telekomunikacyjnej: stacje bazowe BTS (Play, Plus, Orange, T-Mobile), 5G Standalone i pasmo C n78 (3500 MHz), radiolinie mikrofalowe UKE oraz laboratoryjne pomiary promieniowania elektromagnetycznego (PEM) z bazy SI2PEM." />
-    <meta name="keywords" content="BTMap, BTS, stacje bazowe, 5G, 5G SA, n78, C-Band, radiolinie, UKE, SI2PEM, PEM, promieniowanie elektromagnetyczne, Orange, Play, Plus, T-Mobile, Emitel, telekomunikacja, mapa stacji bazowych, open source RF" />
+    <!-- The build writes the title, description and address of each page here (shared/pages.ts). -->
+    <!-- page:head --><!-- /page:head -->
     <meta name="author" content="BTMap Community" />
     <meta name="robots" content="index, follow" />
 
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://btmap.pl" />
-    <meta property="og:site_name" content="BTMap v2" />
-    <meta property="og:title" content="BTMap v2 — Otwarta Mapa Stacji Bazowych (BTS, 5G SA n78, Radiolinie) i Pomiary PEM SI2PEM" />
-    <meta property="og:description" content="Polska otwarta platforma RF: ogólnokrajowa mapa stacji bazowych telefonii komórkowej, 5G Standalone (n78 3.5 GHz), radiolinie UKE oraz akredytowane sprawozdania z pomiarów PEM SI2PEM." />
+    <meta property="og:site_name" content="BTMap" />
     <meta property="og:image" content="https://btmap.pl/og.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
@@ -25,12 +21,10 @@
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:url" content="https://btmap.pl" />
-    <meta name="twitter:title" content="BTMap v2 — Otwarta Mapa Stacji Bazowych (BTS, 5G SA n78, Radiolinie) i Pomiary PEM SI2PEM" />
-    <meta name="twitter:description" content="Polska otwarta platforma RF: ogólnokrajowa mapa stacji bazowych telefonii komórkowej, 5G Standalone (n78 3.5 GHz), radiolinie UKE oraz akredytowane sprawozdania z pomiarów PEM SI2PEM." />
     <meta name="twitter:image" content="https://btmap.pl/og.jpg" />
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
 
     <!-- Installable app (PWA): home screen on iPhone (Safari → Share → Add to Home Screen) and Android -->
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -42,6 +36,7 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript><!-- page:text --><!-- /page:text --></noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
