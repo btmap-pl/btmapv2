@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {openDatabase} from '../server/database.ts';
 import {createApp} from '../server/app.ts';
-import {addCoverage,coverageMeta,coverageQuality,coverageStats,coverageTile,ensureCoverageSchema} from '../server/coverage.ts';
+import {addCoverage,coverageMeta,coverageQuality,coverageStats,coverageTile,ensureCoverageSchema,LINE_ALPHA} from '../server/coverage.ts';
 
 test('coverage keeps only grid counts and rejects implausible samples',()=>{
   const db=openDatabase(':memory:');ensureCoverageSchema(db);
@@ -120,7 +120,7 @@ test('squares next to each other keep their own technology and join across tiles
   const seen=new Map<string,number>();
   for(let x=Math.floor((21+180)/360*n);x<=Math.floor((21.048+180)/360*n);x++){
     const raw=await sharp(coverageTile(db,z,x,y,{operator:'Play',style:'tech'})).raw().toBuffer();
-    for(let i=0;i<raw.length;i+=4)if(raw[i+3]===200){const c='#'+[0,1,2].map(k=>raw[i+k].toString(16).padStart(2,'0')).join('');seen.set(c,(seen.get(c)??0)+1);}
+    for(let i=0;i<raw.length;i+=4)if(raw[i+3]===LINE_ALPHA){const c='#'+[0,1,2].map(k=>raw[i+k].toString(16).padStart(2,'0')).join('');seen.set(c,(seen.get(c)??0)+1);}
   }
   const total=[...seen.values()].reduce((a,b)=>a+b,0),pure=(seen.get('#4aa8ff')??0)+(seen.get('#c026d3')??0);
   assert.ok(pure/total>0.95,`mixed colours: ${(100-pure/total*100).toFixed(1)}%`);
@@ -138,4 +138,33 @@ test('odrzucone pomiary są liczone według powodu, bez miejsca i sieci, a kafel
   assert.equal(coverageMeta(db).version,'0');
   assert.equal(addCoverage(db,{samples:[kyiv]}),1);
   assert.notEqual(coverageMeta(db).version,'0');
+});
+
+test('a drive is drawn as a line about as wide as a street, close to where it went and whole across tiles',async()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);
+  // About 6 km along a slanting road, a measurement every ~30 m.
+  const road=(k:number)=>({lat:52.2+k*0.03,lng:21+k*0.08});
+  const samples=Array.from({length:201},(_,i)=>({...road(i/200),mcc:'260',mnc:'06',tech:'LTE',band:'800',rsrp:-90}));
+  addCoverage(db,{samples});
+  const {default:sharp}=await import('sharp');
+  const project=(lat:number,lng:number,z:number)=>{const r=lat*Math.PI/180,n=2**z*256;return [(lng+180)/360*n,(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n];};
+  for(const z of [13,15,17]){
+    const tiles=new Map<string,Buffer>();
+    const alpha=async(px:number,py:number)=>{
+      const x=Math.floor(px/256),y=Math.floor(py/256),key=`${x}/${y}`;
+      if(!tiles.has(key))tiles.set(key,await sharp(coverageTile(db,z,x,y,{operator:'Play'})).raw().toBuffer());
+      return tiles.get(key)![((Math.floor(py)-y*256)*256+Math.floor(px)-x*256)*4+3];
+    };
+    const metre=2**z*256/(40075016.7*Math.cos(52.2*Math.PI/180));
+    const [ax,ay]=project(52.2,21,z),[bx,by]=project(52.23,21.08,z),len=Math.hypot(bx-ax,by-ay),nx=-(by-ay)/len,ny=(bx-ax)/len;
+    for(let k=0.05;k<=0.95;k+=0.01){
+      const {lat,lng}=road(k),[x,y]=project(lat,lng,z);
+      // Walks across the road: one line, never missing, also where a tile ends.
+      let width=0,sum=0;
+      for(let d=-150*metre;d<=150*metre;d+=0.5){const a=await alpha(x+d*nx,y+d*ny)/LINE_ALPHA;width+=a/2;sum+=a/2*d;}
+      assert.ok(width>=3&&width<=14,`z${z}: ${width.toFixed(1)} px wide at ${k.toFixed(2)}`);
+      assert.ok(Math.abs(sum/width)<=35*metre+1,`z${z}: ${(sum/width/metre).toFixed(0)} m off the road at ${k.toFixed(2)}`);
+    }
+  }
+  db.close();
 });

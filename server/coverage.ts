@@ -6,8 +6,7 @@ import { COUNTRIES, countryByMcc, networksOf, operatorByMnc, type Country, type 
 /**
  * Crowdsourced coverage: the mobile app sends anonymous measurements (position, network, band,
  * RSRP), stored only as counts in a ~100 m grid — never individual points or devices. Coverage is
- * served as PNG map tiles shaped like the operators' own coverage maps (soft blobs in the
- * operator's colour), used by both btmap.pl and the app.
+ * served as PNG map tiles with lines about as wide as a street, used by both btmap.pl and the app.
  */
 
 /** Grid step in degrees: ~111 m north–south, ~108 m east–west at 52°N. */
@@ -263,10 +262,50 @@ function levelOf(row: CoverageRow, style: CoverageStyle): number {
   return SIGNAL_LEVELS.findLastIndex(l => dbm >= l.min);
 }
 
+/** Width of the line in pixels per zoom level, about that of a street on the map; what is further out or in gets the nearest one. */
+const LINE_WIDTH: Record<number, number> = { 11: 3, 12: 3.4, 13: 4, 14: 4.6, 15: 5.5, 16: 7, 17: 10, 18: 14 };
+const lineWidth = (z: number) => LINE_WIDTH[Math.max(11, Math.min(18, z))];
+/** Nearly solid: the colours have to read on roads that the map draws yellow and orange. */
+export const LINE_ALPHA = 235;
+
+interface Square { gy: number; gx: number; level: number; /** Where the line goes through it, in grid steps; then in pixels. */ x: number; y: number }
+
 /**
- * One 256 px coverage tile. Each covered grid cell becomes a disc slightly larger than the cell,
- * so neighbouring cells merge into soft blobs; the result is one flat colour per operator, like the
- * operators' own maps. With a [style] the same blobs are divided into the colours of its steps.
+ * The squares as a line that can be drawn: where it goes through each of them and which ones it joins.
+ * A drive along a street leaves steps, or two rows when GPS wavers, so the line goes through the middle
+ * of a square and its covered neighbours. That runs along the street far better than the squares do.
+ */
+function squareLines(squares: Map<string, Square>) {
+  const at = (gy: number, gx: number) => squares.get(`${gy}:${gx}`);
+  const all = [...squares.values()];
+  const around = all.map(s => {
+    const near: Square[] = [];
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const n = (a || b) && at(s.gy + a, s.gx + b); if (n) near.push(n); }
+    return near;
+  });
+  const linked = new Map(all.map((s, i) => [s, around[i].filter(n =>
+    // Squares that touch at a corner are joined only when there is no way around through a third one.
+    n.gy === s.gy || n.gx === s.gx || (!at(s.gy, n.gx) && !at(n.gy, s.gx)))]));
+  const mean = (of: Square[], k: 'x' | 'y') => of.reduce((sum, s) => sum + s[k], 0) / of.length;
+  const smooth = (groups: Square[][]) => {
+    const next = groups.map(g => [mean(g, 'x'), mean(g, 'y')]);
+    all.forEach((s, i) => { [s.x, s.y] = next[i]; });
+  };
+  smooth(all.map((s, i) => [s, ...around[i]]));
+  smooth(all.map(s => [s, s, ...linked.get(s)!]));
+  // An area measured all over (not just along streets) is filled: every block of four squares in it.
+  const blocks: Square[][] = [];
+  const full = new Set(all.filter((_, i) => around[i].length === 8));
+  for (const s of all) {
+    const block = [s, at(s.gy, s.gx + 1), at(s.gy + 1, s.gx + 1), at(s.gy + 1, s.gx)];
+    if (block.every(Boolean) && block.some(b => full.has(b!))) blocks.push(block as Square[]);
+  }
+  return { linked, blocks };
+}
+
+/**
+ * One 256 px coverage tile: the measured squares drawn as lines about as wide as a street, in one flat
+ * colour per operator. With a [style] each square gives its part of the line the colour of its step.
  * Measurement counts are kept server-side only.
  */
 export function coverageTile(db: DatabaseSync, z: number, x: number, y: number, f: CoverageFilter): Buffer {
@@ -274,15 +313,11 @@ export function coverageTile(db: DatabaseSync, z: number, x: number, y: number, 
   if (z < 5 || z > 18) return EMPTY_TILE;
   const north = yToLat(y * TILE, z), south = yToLat((y + 1) * TILE, z);
   const west = xToLng(x * TILE, z), east = xToLng((x + 1) * TILE, z);
-  // Blobs are drawn on a canvas larger than the tile and then cropped, so a blob crossing the
-  // edge is blurred with its neighbours on both tiles and neighbouring tiles join seamlessly.
-  const cellPx = Math.max(1, lngToX(GRID_LNG, z) - lngToX(0, z));
-  const cellPxLat = Math.max(1, latToY(north - GRID_LAT, z) - latToY(north, z));
-  const blurR = Math.max(2, Math.min(10, Math.round(cellPx * 0.8)));
-  const pad = Math.min(512, Math.ceil(Math.hypot(cellPx, cellPxLat) * 0.75 + 2 * blurR + 2));
-  const size = TILE + 2 * pad;
-  const marginCells = Math.ceil(pad / Math.min(cellPx, cellPxLat)) + 1;
-  const mLat = GRID_LAT * marginCells, mLng = GRID_LNG * marginCells;
+  const r = lineWidth(z) / 2;
+  // Squares around the tile as well: they bend the line inside it, and must do it the same way on both sides of an edge.
+  const cellPx = Math.min(lngToX(GRID_LNG, z) - lngToX(0, z), latToY(north - GRID_LAT, z) - latToY(north, z));
+  const margin = Math.ceil((r + 1) / cellPx) + 5;
+  const mLat = GRID_LAT * margin, mLng = GRID_LNG * margin;
   const params: Array<string | number> = [f.operator,
     Math.floor((south - mLat) / GRID_LAT), Math.floor((north + mLat) / GRID_LAT),
     Math.floor((west - mLng) / GRID_LNG), Math.floor((east + mLng) / GRID_LNG)];
@@ -292,90 +327,73 @@ export function coverageTile(db: DatabaseSync, z: number, x: number, y: number, 
   const rows = db.prepare(`SELECT gy, gx, tech, samples, rsrp_sum, ca FROM coverage WHERE operator = ? AND gy BETWEEN ? AND ? AND gx BETWEEN ? AND ?${extra}`).all(...params) as unknown as CoverageRow[];
   if (!rows.length) return EMPTY_TILE;
   const style = f.style ?? 'network';
-  const cells = new Map<string, { gy: number; gx: number; level: number }>();
+  const squares = new Map<string, Square>();
   for (const row of rows) {
     const level = style === 'network' ? 0 : levelOf(row, style);
-    const cell = cells.get(`${row.gy}:${row.gx}`);
-    if (!cell) cells.set(`${row.gy}:${row.gx}`, { gy: row.gy, gx: row.gx, level });
-    else if (level > cell.level) cell.level = level;
+    const key = `${row.gy}:${row.gx}`, square = squares.get(key);
+    if (!square) squares.set(key, { gy: row.gy, gx: row.gx, level, x: row.gx + 0.5, y: row.gy + 0.5 });
+    else if (level > square.level) square.level = level;
+  }
+  const { linked, blocks } = squareLines(squares);
+  for (const s of squares.values()) {
+    s.x = lngToX(s.x * GRID_LNG, z) - x * TILE;
+    s.y = latToY(s.y * GRID_LAT, z) - y * TILE;
   }
 
-  const mask = new Float32Array(size * size);
-  // One more mask per step, telling which one has the most weight around a pixel.
-  const steps = new Map<number, Float32Array>();
-  if (style !== 'network') for (const c of cells.values()) if (!steps.has(c.level)) steps.set(c.level, new Float32Array(size * size));
-  const ox = x * TILE - pad, oy = y * TILE - pad;
-  for (const c of cells.values()) {
-    const step = steps.size > 1 ? steps.get(c.level) : undefined;
-    const lat0 = c.gy * GRID_LAT, lng0 = c.gx * GRID_LNG;
-    const px0 = lngToX(lng0, z) - ox, px1 = lngToX(lng0 + GRID_LNG, z) - ox;
-    const py0 = latToY(lat0 + GRID_LAT, z) - oy, py1 = latToY(lat0, z) - oy;
-    const cx = (px0 + px1) / 2, cy = (py0 + py1) / 2;
-    // Disc radius: a bit more than half the cell diagonal, at least ~1.5 px when zoomed out.
-    const r = Math.max(1.5, Math.hypot(px1 - px0, py1 - py0) * 0.75);
-    const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(size - 1, Math.ceil(cx + r));
-    const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(size - 1, Math.ceil(cy + r));
-    for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) {
-      const d = Math.hypot(px + 0.5 - cx, py + 0.5 - cy);
-      const a = Math.min(1, Math.max(0, r - d + 0.5)); // anti-aliased edge
-      const i = py * size + px;
-      if (a > mask[i]) mask[i] = a;
-      // Nearer the middle of a square its own step outweighs the neighbour's.
-      if (step) step[i] += a * (1.05 - Math.min(1, d / r));
+  // How much of each pixel is covered, and by which step: the one whose line passes nearest.
+  const cover = new Float32Array(TILE * TILE), nearest = new Float32Array(TILE * TILE).fill(Infinity), step = new Uint8Array(TILE * TILE);
+  const line = (x0: number, y0: number, x1: number, y1: number, level: number, half: number) => {
+    const dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy;
+    const left = Math.max(0, Math.floor(Math.min(x0, x1) - half - 1)), right = Math.min(TILE - 1, Math.ceil(Math.max(x0, x1) + half + 1));
+    const top = Math.max(0, Math.floor(Math.min(y0, y1) - half - 1)), bottom = Math.min(TILE - 1, Math.ceil(Math.max(y0, y1) + half + 1));
+    for (let py = top; py <= bottom; py++) for (let px = left; px <= right; px++) {
+      const ax = px + 0.5 - x0, ay = py + 0.5 - y0;
+      const k = len2 ? Math.max(0, Math.min(1, (ax * dx + ay * dy) / len2)) : 0;
+      const d = Math.hypot(ax - k * dx, ay - k * dy), a = Math.min(1, half - d + 0.5);
+      if (a <= 0) continue;
+      const i = py * TILE + px;
+      if (a > cover[i]) cover[i] = a;
+      if (d < nearest[i]) { nearest[i] = d; step[i] = level; }
+    }
+  };
+  for (const s of squares.values()) {
+    // Each square draws its own part, up to half way to the next ones.
+    const ends = linked.get(s)!.map(n => [(s.x + n.x) / 2, (s.y + n.y) / 2]);
+    if (!ends.length) line(s.x, s.y, s.x, s.y, s.level, r * 1.4);
+    else if (ends.length === 2) {
+      // Through a square with a way in and a way out the line bends instead of breaking.
+      const [[ax, ay], [bx, by]] = ends;
+      const parts = Math.max(1, Math.min(16, Math.ceil(Math.hypot(bx - ax, by - ay) / 6)));
+      let px = ax, py = ay;
+      for (let i = 1; i <= parts; i++) {
+        const k = i / parts, u = 1 - k;
+        const qx = u * u * ax + 2 * u * k * s.x + k * k * bx, qy = u * u * ay + 2 * u * k * s.y + k * k * by;
+        line(px, py, qx, qy, s.level, r);
+        px = qx; py = qy;
+      }
+    } else for (const [ex, ey] of ends) line(s.x, s.y, ex, ey, s.level, r);
+  }
+  for (const b of blocks) {
+    const xs = b.map(s => s.x), ys = b.map(s => s.y);
+    for (let py = Math.max(0, Math.floor(Math.min(...ys))); py <= Math.min(TILE - 1, Math.ceil(Math.max(...ys))); py++) {
+      for (let px = Math.max(0, Math.floor(Math.min(...xs))); px <= Math.min(TILE - 1, Math.ceil(Math.max(...xs))); px++) {
+        const cx = px + 0.5, cy = py + 0.5;
+        const sides = b.map((s, i) => { const n = b[(i + 1) % 4]; return (n.x - s.x) * (cy - s.y) - (n.y - s.y) * (cx - s.x); });
+        if (!(sides.every(v => v >= 0) || sides.every(v => v <= 0))) continue;
+        const i = py * TILE + px;
+        cover[i] = 1; nearest[i] = -1;
+        step[i] = b.reduce((best, s) => Math.hypot(s.x - cx, s.y - cy) < Math.hypot(best.x - cx, best.y - cy) ? s : best).level;
+      }
     }
   }
-  // Soften into blobs: blur the mask and re-threshold it, so nearby cells merge and edges curve,
-  // like the operators' coverage maps. Blur radius follows the cell size in pixels.
-  boxBlur(mask, size, blurR); boxBlur(mask, size, blurR);
-  const levels = [...steps.keys()];
-  const colors = style === 'network' ? [OPERATOR_COLORS[f.operator]] : levels.map(l => hexRgb((style === 'tech' ? TECH_LEVELS : SIGNAL_LEVELS)[l].color));
-  const masks = [...steps.values()];
-  const stepBlur = Math.max(1, Math.round(blurR / 2));
-  if (masks.length > 1) for (const m of masks) { boxBlur(m, size, stepBlur); boxBlur(m, size, stepBlur); }
+  const colors = style === 'network' ? [OPERATOR_COLORS[f.operator]] : (style === 'tech' ? TECH_LEVELS : SIGNAL_LEVELS).map(l => hexRgb(l.color));
   const out = new Uint8ClampedArray(TILE * TILE * 4);
-  for (let ty = 0; ty < TILE; ty++) for (let tx = 0; tx < TILE; tx++) {
-    const v = mask[(ty + pad) * size + tx + pad];
-    // Smooth step around 0.18–0.32: blob edge, anti-aliased.
-    const a = v <= 0.18 ? 0 : v >= 0.32 ? 1 : (v - 0.18) / 0.14;
-    if (!a) continue;
-    const i = ty * TILE + tx;
-    let first = 0, second = -1;
-    if (masks.length > 1) {
-      const at = (ty + pad) * size + tx + pad;
-      for (let k = 1; k < masks.length; k++) {
-        if (masks[k][at] > masks[first][at]) { second = first; first = k; } else if (second < 0 || masks[k][at] > masks[second][at]) second = k;
-      }
-      const w1 = masks[first][at], w2 = masks[second][at];
-      // Only a thin line between two steps is mixed: a wide one would show a colour that is in no legend.
-      const share = w1 + w2 > 0 ? Math.max(0, 0.5 - ((w1 - w2) / (w1 + w2)) * 4) : 0;
-      for (let c = 0; c < 3; c++) out[i * 4 + c] = colors[first][c] * (1 - share) + colors[second][c] * share;
-    } else for (let c = 0; c < 3; c++) out[i * 4 + c] = colors[0][c];
-    out[i * 4 + 3] = Math.round(a * (style === 'network' ? 150 : 200));
+  for (let i = 0; i < cover.length; i++) {
+    if (!cover[i]) continue;
+    out.set(colors[step[i]], i * 4);
+    out[i * 4 + 3] = Math.round(cover[i] * LINE_ALPHA);
   }
   return png(out, TILE, TILE);
-}
-
-/** Separable box blur in place (horizontal then vertical) of a square [n]×[n] mask. */
-function boxBlur(m: Float32Array, n: number, r: number) {
-  const tmp = new Float32Array(m.length);
-  const w = r * 2 + 1;
-  const clamp = (v: number) => Math.min(n - 1, Math.max(0, v));
-  for (let y = 0; y < n; y++) {
-    let acc = 0;
-    for (let x = -r; x <= r; x++) acc += m[y * n + clamp(x)];
-    for (let x = 0; x < n; x++) {
-      tmp[y * n + x] = acc / w;
-      acc += m[y * n + clamp(x + r + 1)] - m[y * n + clamp(x - r)];
-    }
-  }
-  for (let x = 0; x < n; x++) {
-    let acc = 0;
-    for (let y = -r; y <= r; y++) acc += tmp[clamp(y) * n + x];
-    for (let y = 0; y < n; y++) {
-      m[y * n + x] = acc / w;
-      acc += tmp[clamp(y + r + 1) * n + x] - tmp[clamp(y - r) * n + x];
-    }
-  }
 }
 
 /** Small in-memory tile cache, cleared whenever new measurements arrive. */
