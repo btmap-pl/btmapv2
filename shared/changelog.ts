@@ -31,6 +31,7 @@ export const releases: ChangelogRelease[] = [
           'Strona gotowa dla wyszukiwarek: każda zakładka ma własny adres, tytuł i opis.',
           'Pozycje menu można otworzyć w nowej karcie, a „wstecz” działa między mapą stacji i mapą zasięgu.',
           'Cieńsze linie na mapie zasięgu: mniej więcej szerokości ulicy, na stronie i w aplikacji.',
+          'Zdjęcia z iPhone’a (HEIC) można dodawać w każdej przeglądarce: w zgłoszeniu stacji, w galerii i w komentarzach.',
           'Link do btmap.pl udostępniony w mediach społecznościowych pokazuje obrazek mapy.',
           'Przyciski kodu źródłowego i zgłaszania błędów prowadzą pod aktualny adres repozytorium.',
         ],

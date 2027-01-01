@@ -352,3 +352,5 @@ If you use BTMap or its data pipelines in research, please cite it using [`CITAT
 
 ## 📄 License
 This project is open source under the [MIT License](LICENSE).
+
+Photos in the HEIC format are converted in the browser by [heic-to](https://github.com/hoppergee/heic-to) with [libheif](https://github.com/strukturag/libheif), both under LGPL-3.0. They are loaded as a separate file, only when such a photo is chosen.

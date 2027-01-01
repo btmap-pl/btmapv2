@@ -45,6 +45,7 @@
     "@fontsource/manrope": "^5.2.8",
     "bcryptjs": "^3.0.3",
     "express": "^5.3.0",
+    "heic-to": "1.6.7",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.468.0",
     "pdfjs-dist": "^6.4.299",

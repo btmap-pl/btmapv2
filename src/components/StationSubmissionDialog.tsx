@@ -29,11 +29,13 @@ import {
   Compass,
   RefreshCw,
   HelpCircle,
+  Loader2,
 } from 'lucide-react';
 import type { Photo, Tower, TowerResult } from '../types';
 import { post, api } from '../lib/api';
 import { setFormLang, tf, tr, tp, tmsg } from '../lib/formI18n';
 import { useI18n } from '../lib/i18n';
+import { PHOTO_ACCEPT, looksLikePhoto, openablePhoto, photoDataUrl } from '../lib/photo';
 import { cachedPemReports, loadPemReports, loadPemPdf } from '../lib/pemCache';
 import type { PemAntenna } from '../../shared/pem';
 import { OPERATORS, operatorColor, operatorName } from '../../shared/operators';
@@ -118,18 +120,6 @@ const MAX_PHOTOS = 10;
 /** A cell row nothing was typed into: left out, so a station can be sent without cells. */
 const isBlankCell = (c: CellInput) =>
   !String(c.band ?? '').trim() && !String(c.pci ?? '').trim() && !String(c.earfcn ?? '').trim() && !String(c.nodeId ?? '').trim() && !String(c.cellId ?? '').trim();
-
-/** A photo as a JPEG data URL at most 1920 px on its longer side. */
-async function photoDataUrl(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return canvas.toDataURL('image/jpeg', 0.86);
-}
 
 const RAT_ORDER: RatTech[] = ['5G', 'LTE', 'UMTS', 'GSM'];
 const RAT_META: Record<RatTech, { gen: string; short: string }> = {
@@ -799,6 +789,9 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
   // Photos
   const [photosOpen, setPhotosOpen] = useState(true);
   const [photos, setPhotos] = useState<{ url: string; name: string; file: File }[]>([]);
+  /** Photos still being read or converted, and why the last ones were refused. */
+  const [photosWaiting, setPhotosWaiting] = useState(0);
+  const [photoErrors, setPhotoErrors] = useState<string[]>([]);
   // Photos the station already has (editing a BTMap station): shown, kept; new ones are added to them.
   const [stationPhotos, setStationPhotos] = useState<Photo[]>([]);
   useEffect(() => {
@@ -1354,10 +1347,24 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
   };
 
   // Photos
-  const handlePhotos = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []).filter(f => f.type.startsWith('image/') && f.size <= 20 * 1024 * 1024);
-    setPhotos(prev => [...prev, ...files.map(f => ({ url: URL.createObjectURL(f), name: f.name, file: f }))].slice(0, MAX_PHOTOS));
+  const handlePhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []).slice(0, MAX_PHOTOS - photos.length - photosWaiting);
     e.target.value = '';
+    setPhotoErrors([]);
+    setPhotosWaiting(n => n + files.length);
+    // One at a time: a converted phone photo takes up to 200 MB of memory for a moment.
+    for (const file of files) {
+      try {
+        if (!looksLikePhoto(file)) throw new Error(tr(`„${file.name}” to nie jest zdjęcie.`, `“${file.name}” is not a photo.`, `«${file.name}» — це не фото.`));
+        if (file.size > 20 * 1024 * 1024) throw new Error(tr(`Zdjęcie „${file.name}” przekracza 20 MB.`, `The photo “${file.name}” is over 20 MB.`, `Фото «${file.name}» більше за 20 МБ.`));
+        const photo = await openablePhoto(file);
+        setPhotos(prev => [...prev, { url: URL.createObjectURL(photo), name: photo.name, file: photo }].slice(0, MAX_PHOTOS));
+      } catch (err) {
+        setPhotoErrors(prev => [...prev, (err as Error).message]);
+      } finally {
+        setPhotosWaiting(n => n - 1);
+      }
+    }
   };
 
   // RAT toggle – a technology with cells cannot be switched off
@@ -2287,7 +2294,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                 </div>
                 {photosOpen && (
                   <div className="ss-card-body">
-                    <input ref={fileInputRef} type="file" accept="image/*" multiple hidden onChange={handlePhotos} />
+                    <input ref={fileInputRef} type="file" accept={PHOTO_ACCEPT} multiple hidden onChange={handlePhotos} />
                     <div className="ss-photos">
                       {stationPhotos.length > 0 && (
                         <>
@@ -2307,7 +2314,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                       <div className="ss-photos-head">
                         {stationPhotos.length ? tf('Nowe zdjęcia') : tf('Załączniki')} <span className="ss-dim">{photos.length}/{MAX_PHOTOS}</span>
                       </div>
-                      {photos.length === 0 ? (
+                      {photos.length === 0 && photosWaiting === 0 ? (
                         <div className="ss-photos-empty">
                           <ImageIcon size={26} />
                           <p>{tf('Brak załączonych zdjęć wieży lub anten')}</p>
@@ -2325,13 +2332,23 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                               </button>
                             </figure>
                           ))}
-                          {photos.length < MAX_PHOTOS && (
+                          {Array.from({ length: photosWaiting }, (_, i) => (
+                            <figure key={`waiting-${i}`} className="ss-photo-waiting" role="status" aria-label={tr('Przygotowuję zdjęcie', 'Preparing the photo', 'Готую фото')}>
+                              <Loader2 size={18} className="spin" />
+                            </figure>
+                          ))}
+                          {photos.length + photosWaiting < MAX_PHOTOS && (
                             <button type="button" className="ss-photo-add" onClick={() => fileInputRef.current?.click()}>
                               <Plus size={16} /> {tf('Dodaj')}
                             </button>
                           )}
                         </div>
                       )}
+                      {photoErrors.map((message, i) => (
+                        <p key={i} className="ss-field-error" role="alert">
+                          <AlertCircle size={12} /> {message}
+                        </p>
+                      ))}
                       <div className="ss-photos-foot">{tr(`Do ${MAX_PHOTOS} zdjęć.`, `Up to ${MAX_PHOTOS} photos.`, `До ${MAX_PHOTOS} фото.`)} {tf('Trafią na stację razem ze zgłoszeniem, po akceptacji administratora.')}</div>
                     </div>
                   </div>
@@ -2381,7 +2398,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                 onChange={e => setEditorNote(e.target.value)}
                 placeholder={tf('Źródło danych (np. odczyt z NetMonster, obserwacja w terenie)...')}
               />
-              <button type="button" className="ss-submit" onClick={handleSubmit} disabled={busy}>
+              <button type="button" className="ss-submit" onClick={handleSubmit} disabled={busy || photosWaiting > 0}>
                 {busy ? tf('Przesyłanie zgłoszenia…') : tf('Prześlij do moderacji')} <Send size={14} />
               </button>
             </footer>

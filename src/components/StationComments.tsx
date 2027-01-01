@@ -17,6 +17,7 @@ import {
 import type { Tower, Comment, User } from '../types';
 import { api, post, del, formatDate } from '../lib/api';
 import { useI18n, say } from '../lib/i18n';
+import { PHOTO_ACCEPT, looksLikePhoto, readablePhoto } from '../lib/photo';
 import { MAX_PHOTO_BYTES } from '../../shared/uploadLimits';
 
 interface Props {
@@ -46,6 +47,7 @@ export default function StationComments({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [activePhoto, setActivePhoto] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Fetch comments when tower changes
@@ -81,13 +83,25 @@ export default function StationComments({
     };
   }, [previewUrl]);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const original = e.target.files?.[0];
+    if (!original) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!looksLikePhoto(original)) {
       onNotice(say('Wybierz prawidłowy plik graficzny (JPEG, PNG, WEBP).', 'Select a valid image file (JPEG, PNG, WEBP).'));
       return;
+    }
+
+    setPreparing(true);
+    let file: File;
+    try {
+      file = await readablePhoto(original);
+    } catch (err) {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      onNotice((err as Error).message);
+      return;
+    } finally {
+      setPreparing(false);
     }
 
     if (file.size > MAX_PHOTO_BYTES) {
@@ -263,7 +277,7 @@ export default function StationComments({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp,image/heic"
+              accept={PHOTO_ACCEPT}
               style={{ display: 'none' }}
               onChange={handleFileChange}
               disabled={submitting}
@@ -272,21 +286,21 @@ export default function StationComments({
               type="button"
               className={`comment-attach-btn ${selectedFile ? 'has-file' : ''}`}
               onClick={() => fileInputRef.current?.click()}
-              disabled={submitting}
+              disabled={submitting || preparing}
               title={say('Dołącz zdjęcie masztu (konwersja do WebP)', 'Attach tower photo (WebP)')}
             >
-              <Camera size={15} />
-              <span>{selectedFile ? (say('Zmień zdjęcie', 'Change photo')) : (say('Dodaj zdjęcie', 'Add photo'))}</span>
+              {preparing ? <Loader2 size={15} className="spin" /> : <Camera size={15} />}
+              <span>{preparing ? say('Przygotowuję zdjęcie…', 'Preparing the photo…', 'Готую фото…') : selectedFile ? (say('Zmień zdjęcie', 'Change photo')) : (say('Dodaj zdjęcie', 'Add photo'))}</span>
             </button>
 
             <button
               type="submit"
               className="primary-button comment-submit-btn"
-              disabled={submitting || (!text.trim() && !selectedFile)}
+              disabled={submitting || preparing || (!text.trim() && !selectedFile)}
             >
               {submitting ? (
                 <>
-                  <Loader2 size={15} className="spin-icon" />
+                  <Loader2 size={15} className="spin" />
                   <span>{say('Optymalizacja WebP…', 'Processing WebP…')}</span>
                 </>
               ) : (
@@ -311,7 +325,7 @@ export default function StationComments({
       {/* Loading state */}
       {loading && (
         <div className="comments-loading-state">
-          <Loader2 size={20} className="spin-icon" />
+          <Loader2 size={20} className="spin" />
           <span>{say('Wczytywanie komentarzy…', 'Loading comments…')}</span>
         </div>
       )}
