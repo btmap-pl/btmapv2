@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { releases } from '../../shared/changelog';
-import { useI18n } from '../lib/i18n';
+import { releaseIn, releases } from '../../shared/changelog';
+import { say, useI18n } from '../lib/i18n';
 
 export default function ChangelogView() {
   const { t, lang } = useI18n();
   const [selectedVer, setSelectedVer] = useState<string>(releases[0].version);
-  const activeRelease = releases.find((r) => r.version === selectedVer) || releases[0];
-  const isPl = lang === 'pl';
+  const activeRelease = releaseIn(releases.find((r) => r.version === selectedVer) || releases[0], lang);
   const locale = lang === 'pl' ? 'pl-PL' : lang === 'uk' ? 'uk-UA' : 'en-US';
 
   // The start of the range leaves out the month and year it shares with the end.
@@ -22,7 +21,7 @@ export default function ChangelogView() {
     <article className="content-view changelog-view" aria-labelledby="changelog-title">
       <div className="changelog-content">
         <div className="changelog-top-bar">
-          <div className="changelog-version-switcher" role="tablist" aria-label={isPl ? 'Wybór wersji' : 'Version selector'}>
+          <div className="changelog-version-switcher" role="tablist" aria-label={say('Wybór wersji', 'Version selector', 'Вибір версії')}>
             {releases.map((rel) => (
               <button
                 key={rel.version}
@@ -33,7 +32,7 @@ export default function ChangelogView() {
                 onClick={() => setSelectedVer(rel.version)}
               >
                 <span className="changelog-ver-tag">v{rel.version}</span>
-                {rel.isLatest && <span className="changelog-latest-badge">{isPl ? 'Najnowsza' : 'Latest'}</span>}
+                {rel.isLatest && <span className="changelog-latest-badge">{say('Najnowsza', 'Latest', 'Найновіша')}</span>}
               </button>
             ))}
           </div>
@@ -53,7 +52,7 @@ export default function ChangelogView() {
             </span>
             {activeRelease.isLatest && (
               <span className="changelog-status-pill">
-                {isPl ? 'Aktualna wersja produkcyjna' : 'Current production version'}
+                {say('Aktualna wersja produkcyjna', 'Current production version', 'Поточна версія сайту')}
               </span>
             )}
           </div>
