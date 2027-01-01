@@ -1,7 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {openDatabase} from '../server/database.ts';
+import {openDatabase as open} from '../server/database.ts';
+import {ensureContentSchema} from '../server/content.ts';
 import {getTowerHistory, UNKNOWN_DATE} from '../server/towerHistory.ts';
+
+/** The database as the server has it: the app adds the approval state of comments when it starts. */
+const openDatabase = (path: string) => { const db = open(path); ensureContentSchema(db); return db; };
 
 test('the timeline lists only changes made in the BTMap database, with unknown dates said so', () => {
   const db = openDatabase(':memory:');
