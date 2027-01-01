@@ -141,7 +141,8 @@ export function createApp(
   });
   app.post('/api/auth/login',rateLimit,async(req,res)=>{
     const ident=text(req.body.email,254);
-    const user=db.prepare('SELECT * FROM users WHERE (email=? OR nick=?) COLLATE NOCASE').get(ident,ident) as Record<string,unknown> | undefined;
+    // Phones start a word with a capital letter, so the case of an e-mail or nick does not matter.
+    const user=db.prepare('SELECT * FROM users WHERE email=? COLLATE NOCASE OR nick=? COLLATE NOCASE ORDER BY nick=? DESC').get(ident,ident,ident) as Record<string,unknown> | undefined;
     if(!user?.password || !await bcrypt.compare(text(req.body.password,128),String(user.password))) return res.status(401).json({error:'Nieprawidłowy login, e-mail lub hasło.'});
     if(user.role==='BLOCKED') return res.status(403).json({error:BLOCKED});
     setSession(res,String(user.id)); res.json(publicUser(user));
