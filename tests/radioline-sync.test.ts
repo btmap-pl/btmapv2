@@ -92,3 +92,15 @@ test('a radioline registry is imported without a shell, and unknown values stay 
     assert.deepEqual(db.prepare('SELECT operator, capacityText FROM radiolines').all().map(r => [r.operator, r.capacityText]), [['T-Mobile', '191 Mbps']]);
   } finally { db.close(); rmSync(dir, {recursive: true, force: true}); }
 });
+
+test('text of the registry is decoded once, so an escaped ampersand does not create new characters', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'btmap-rl-xml-'));
+  mkdirSync('data', {recursive: true});
+  const db = openDatabase(':memory:');
+  try {
+    const registry = join(dir, 'linie_radiowe_-_stan_na_2027-03-01.xlsx');
+    writeFileSync(registry, makeXlsx([HEADER, link(1, 'P4 Sp. z o.o.', 'RL/1&lt;A & B>/27', RADOM, WARSAW, '18.7', 'H', '56', '1024QAM', '')]));
+    await syncRadiolinesFromUke(db, {localZipPath: registry});
+    assert.deepEqual(db.prepare('SELECT permitId FROM radiolines').all().map(r => r.permitId), ['RL/1&lt;A & B>/27']);
+  } finally { db.close(); rmSync(dir, {recursive: true, force: true}); }
+});
