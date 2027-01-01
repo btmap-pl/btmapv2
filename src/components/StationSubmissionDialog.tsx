@@ -1693,11 +1693,11 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
     return (
       <React.Fragment key={cell.id}>
         <tr className={`ss-row ${errEntries.length ? 'has-error' : ''}`}>
-          <td data-label="Pasmo" className="ss-cell-band">{renderBandCell(cell, err.band)}</td>
-          <td data-label="Azymut">{renderAzimuthCell(cell)}</td>
+          <td data-label={tf('Pasmo')} className="ss-cell-band">{renderBandCell(cell, err.band)}</td>
+          <td data-label={tf('Azymut')}>{renderAzimuthCell(cell)}</td>
           {t === '5G' && (
             <>
-              <td data-label="Tryb">
+              <td data-label={tf('Tryb')}>
                 <SelectBox value={cell.mode || 'NSA'} onChange={v => updateCell(cell.id!, { mode: v as 'NSA' | 'SA' })} className="ss-tbl-mode">
                   <option value="NSA">NSA</option>
                   <option value="SA">SA</option>
@@ -1734,8 +1734,8 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
               <td data-label="ARFCN">{numInput(cell, 'earfcn', err.earfcn, 'md')}</td>
             </>
           )}
-          <td data-label="Rodzaj">{typeCell(cell)}</td>
-          <td data-label="Uwagi" className="ss-grow ss-cell-notes">{notesCell(cell)}</td>
+          <td data-label={tf('Rodzaj')}>{typeCell(cell)}</td>
+          <td data-label={tf('Uwagi')} className="ss-grow ss-cell-notes">{notesCell(cell)}</td>
           <td className="ss-cell-actions">{actionsCell(cell)}</td>
         </tr>
         {errEntries.length > 0 && (
@@ -2362,7 +2362,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
                       {stationPhotos.length > 0 && (
                         <>
                           <div className="ss-photos-head">
-                            {tf('Zdjęcia stacji')} <span className="ss-dim">{stationPhotos.length} · zostają bez zmian</span>
+                            {tf('Zdjęcia stacji')} <span className="ss-dim">{stationPhotos.length} · {tf('zostają bez zmian')}</span>
                           </div>
                           <div className="ss-photos-grid ss-photos-existing">
                             {stationPhotos.map(p => (
