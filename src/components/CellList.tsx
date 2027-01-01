@@ -48,7 +48,7 @@ function StatusCell({ check, sent }: { check?: CellCheck; sent: boolean }) {
 
 export function StationName({ station }: { station: CellStation }) {
   return <span className="lg-station">
-    <a href={`/btmap?station=${encodeURIComponent(station.id)}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} title={say('Pokaż stację na mapie', 'Show the station on the map', 'Показати станцію на мапі')}>{[station.stationId, station.address].filter(Boolean).join(' · ')}</a>
+    <a href={`/?station=${encodeURIComponent(station.id)}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} title={say('Pokaż stację na mapie', 'Show the station on the map', 'Показати станцію на мапі')}>{[station.stationId, station.address].filter(Boolean).join(' · ')}</a>
     {station.host && <em>{say(`maszt ${station.host}`, `${station.host} mast`, `вежа ${station.host}`)}</em>}
     {station.kind !== 'exact' && <em>{say('prawdopodobnie', 'probably', 'імовірно')}</em>}
   </span>;

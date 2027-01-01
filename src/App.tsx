@@ -32,15 +32,20 @@ import type {Bounds,Filters,Health,NodeLinkSuggestion,Theme,Tower,View} from './
 import {I18nProvider, LANGS, detectLang, setSayLang, translations, type Lang, say } from './lib/i18n';
 import {AppSettings, DEFAULT_SETTINGS, formatCoordinates, readSettings, saveSettings} from './lib/settings';
 import {COUNTRIES,countryAt} from '../shared/countries';
+import {pageAt,pageById} from '../shared/pages';
 
+// "Mapa zasięgu" is the map with the crowdsourced coverage layer switched on.
+const readCoverage=()=>pageAt(window.location.pathname)?.id==='coverage';
 const readView=():View=>{
-  const path=window.location.pathname.replace(/\/+$/,'');
-  if(path==='/btmap/changelog')return 'changelog';
-  // The app links here from its settings.
-  if(path==='/btmap/logs')return 'logs';
-  const saved=window.history.state?.btmapView;
-  return ['map','database','stats','kmz','guides','admin'].includes(saved)?saved:'map';
+  const page=pageAt(window.location.pathname)?.id;
+  if(page)return page==='coverage'?'map':page;
+  // The admin panel has no address of its own.
+  return window.history.state?.btmapView==='admin'?'admin':'map';
 };
+/** Address of a view; without a page of its own it is /btmap. */
+const viewPath=(view:View)=>pageById(view)?.path??'/btmap';
+/** For links inside the app: a plain click changes the view, any other (new tab, new window) is left to the browser. */
+const onPlainClick=(action:()=>void)=>(e:React.MouseEvent)=>{if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();action();}};
 
 export default function App(){
   const [theme,setTheme]=useState<Theme>(()=>{const stored=readStored<unknown>('btmap.theme',null);return stored==='light'?'light':'dark';});
@@ -93,7 +98,7 @@ export default function App(){
   const [showPem,setShowPem]=useState(false);
   const [showAzimuths,setShowAzimuths]=useState(false);
   const [showRadiolines,setShowRadiolines]=useState(false);
-  const [showCoverage,setShowCoverage]=useState(false);
+  const [showCoverage,setShowCoverage]=useState(readCoverage);
   const [coverage,setCoverage]=useState<CoverageSelection>({operator:'Play'});
   const [coverageVersion,setCoverageVersion]=useState('0');
   const [onlyNewRadiolines,setOnlyNewRadiolines]=useState(false);
@@ -230,10 +235,18 @@ export default function App(){
   };
   useEffect(()=>{if(view!=='map')return;const abort=new AbortController(),id=new URLSearchParams(window.location.search).get('station');if(id)api<Tower>(`/towers/${encodeURIComponent(id)}`,{signal:abort.signal}).then(selectTower).catch(e=>{if(e.name!=='AbortError')setNotice(e.message);});return()=>abort.abort();},[selectTower,view]);
   useEffect(()=>{
-    const restore=()=>{const next=readView();setView(next);setPanel(null);setMobileNav(false);setSelected(null);if(next!=='map')setMap(null);};
+    const restore=()=>{const next=readView();setView(next);setShowCoverage(readCoverage());setPanel(null);setMobileNav(false);setSelected(null);if(next!=='map')setMap(null);};
     window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);
   },[]);
-  useEffect(()=>{document.title=view==='changelog'?'Changelog — BTMap v2':'BTMap v2 — Odkrywaj sieć';if(view==='changelog')document.getElementById('main-content')?.focus();},[view]);
+  useEffect(()=>{if(view==='changelog')document.getElementById('main-content')?.focus();},[view]);
+  const pageId=view==='map'&&showCoverage?'coverage':view;
+  useEffect(()=>{document.title=(lang==='pl'&&pageById(pageId)?.title)||`${viewNames[pageId]} — BTMap`;},[pageId,lang,viewNames]);
+  // The coverage layer can also be switched on and off on the map itself; the address follows it.
+  useEffect(()=>{
+    if(view!=='map')return;
+    const url=new URL(window.location.href),path=viewPath(showCoverage?'coverage':'map');
+    if(url.pathname!==path){url.pathname=path;window.history.replaceState(window.history.state,'',url);}
+  },[view,showCoverage]);
   useEffect(()=>{
     if(map&&selected&&view==='map'){
       if(settings.smoothFlyTo&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -284,8 +297,13 @@ export default function App(){
   },[country]);
   const changeView=(next:View)=>{
     if(next!=='map'){setSelected(null);setMap(null);}
-    if(next!==view){const url=new URL(window.location.href);url.pathname=next==='changelog'?'/btmap/changelog':next==='logs'?'/btmap/logs':'/btmap';url.hash='';if(next!=='map')url.searchParams.delete('station');window.history.pushState({...window.history.state,btmapView:next},'',url);}
+    if(next!==view){const url=new URL(window.location.href);url.pathname=viewPath(next);url.hash='';if(next!=='map')url.searchParams.delete('station');window.history.pushState({...window.history.state,btmapView:next},'',url);}
     setView(next);setPanel(null);setMobileNav(false);
+  };
+  /** The map with or without the coverage layer. Each has its own address, so "back" leads from one to the other. */
+  const openMap=(withCoverage:boolean)=>{
+    if(view==='map'&&showCoverage!==withCoverage)window.history.pushState(window.history.state,'',window.location.href);
+    changeView('map');setShowCoverage(withCoverage);
   };
   const openOnMap=(tower:Tower)=>{pendingPlace.current=[tower.lat,tower.lng];changeView('map');selectTower(tower);};
   const togglePanel=(next:'filters'|'stations')=>{closeTower();setPanel(panel===next?null:next);};
@@ -349,15 +367,14 @@ export default function App(){
     {mobileNav&&<button className="nav-scrim" aria-label={t.closeNav} onClick={()=>setMobileNav(false)}/>}
     <aside className="app-sidebar" aria-label={t.appMenu}>
       <button className="sidebar-brand" onClick={()=>changeView('map')} aria-label={t.brandAria}><span className="sidebar-brand-symbol"><Radio size={25}/></span><span className="sidebar-wordmark">btmap<span>.</span></span><span className="sidebar-version">v2</span></button>
-      <nav className="side-nav" aria-label={t.mainNav}>{navItems.map(item=>item.id==='stats'?<div key={item.id} className={`side-nav-group ${statsExpanded?'is-expanded':''}`}><button type="button" className={view===item.id?'active':''} aria-current={view===item.id?'page':undefined} aria-expanded={statsExpanded} title={item.label} onClick={()=>{if(view!=='stats'){changeView('stats');setStatsExpanded(true);}else{setStatsExpanded(prev=>!prev);}}}><item.icon size={19}/><span>{item.label}</span></button>{statsExpanded&&<div className="side-subnav" role="group" aria-label={item.label}>{statsSubItems.map(sub=>{const isSubActive=view==='stats'&&statsSection===sub.id;return <button key={sub.id} type="button" className={`side-subnav-item ${isSubActive?'active':''}`} onClick={()=>{setStatsSection(sub.id);if(view!=='stats')changeView('stats');else setMobileNav(false);}}><span>{sub.label}</span></button>;})}</div>}</div>:(()=>{
-        // "Mapa zasięgu" is the map with the crowdsourced coverage layer switched on.
+      <nav className="side-nav" aria-label={t.mainNav}>{navItems.map(item=>item.id==='stats'?<div key={item.id} className={`side-nav-group ${statsExpanded?'is-expanded':''}`}><a href={viewPath('stats')} className={view===item.id?'active':''} aria-current={view===item.id?'page':undefined} aria-expanded={statsExpanded} title={item.label} onClick={onPlainClick(()=>{if(view!=='stats'){changeView('stats');setStatsExpanded(true);}else{setStatsExpanded(prev=>!prev);}})}><item.icon size={19}/><span>{item.label}</span></a>{statsExpanded&&<div className="side-subnav" role="group" aria-label={item.label}>{statsSubItems.map(sub=>{const isSubActive=view==='stats'&&statsSection===sub.id;return <button key={sub.id} type="button" className={`side-subnav-item ${isSubActive?'active':''}`} onClick={()=>{setStatsSection(sub.id);if(view!=='stats')changeView('stats');else setMobileNav(false);}}><span>{sub.label}</span></button>;})}</div>}</div>:(()=>{
         const active=item.id==='coverage'?view==='map'&&showCoverage:item.id==='map'?view==='map'&&!showCoverage:view===item.id;
-        return <button key={item.id} className={active?'active':''} aria-current={active?'page':undefined} title={item.label} onClick={()=>{if(item.id==='coverage'){changeView('map');setShowCoverage(true);}else{if(item.id==='map')setShowCoverage(false);changeView(item.id);}}}><item.icon size={19}/><span>{item.label}</span>{active&&<span className="nav-active-dot"/>}</button>;
+        return <a key={item.id} href={viewPath(item.id)} className={active?'active':''} aria-current={active?'page':undefined} title={item.label} onClick={onPlainClick(()=>item.id==='map'||item.id==='coverage'?openMap(item.id==='coverage'):changeView(item.id))}><item.icon size={19}/><span>{item.label}</span>{active&&<span className="nav-active-dot"/>}</a>;
       })())}</nav>
-      <div className="sidebar-bottom"><a className="sidebar-about" href="/btmap/changelog" title="Changelog" aria-current={view==='changelog'?'page':undefined} onClick={e=>{if(e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();changeView('changelog');}}}><History size={18}/><span>Changelog</span></a><button className="sidebar-about" title={t.guides} onClick={()=>changeView('guides')}><Info size={18}/><span>{t.guides}</span></button><button className="sidebar-about" title={t.settings} onClick={()=>setDialog('settings')}><SettingsIcon size={18}/><span>{t.settings}</span></button><div className="sidebar-lang-wrap"><button type="button" className="sidebar-about sidebar-lang-compact-btn" onClick={()=>setLang(LANGS[(LANGS.indexOf(lang)+1)%LANGS.length])} title={t.switchLanguage} aria-label={t.switchLanguage}><Languages size={18}/><span className="sidebar-lang-compact-badge">{lang.toUpperCase()}</span></button><div className="sidebar-lang-toggle" title={t.switchLanguage}><Languages size={17} className="sidebar-lang-icon"/><span className="sidebar-lang-text">{t.language}</span><div className="lang-toggle-pills" role="group" aria-label={t.language}><button type="button" className={`lang-pill ${lang==='pl'?'is-active':''}`} onClick={()=>setLang('pl')} aria-pressed={lang==='pl'} title="Polski (PL)">PL</button><button type="button" className={`lang-pill ${lang==='en'?'is-active':''}`} onClick={()=>setLang('en')} aria-pressed={lang==='en'} title="English (ENG)">ENG</button><button type="button" className={`lang-pill ${lang==='uk'?'is-active':''}`} onClick={()=>setLang('uk')} aria-pressed={lang==='uk'} title="Українська (UKR)">UKR</button></div></div></div><div className="sidebar-account"><button onClick={()=>setDialog(user?'profile':'auth')} title={user?t.account:t.signIn}><span className="sidebar-avatar">{user?user.nick.slice(0,1).toUpperCase():<UserRound size={19}/>}</span><span><strong>{user?user.nick:t.signIn}</strong><small>{user?t.account:t.accountDesc}</small></span><ArrowUpRight size={16}/></button></div></div>
+      <div className="sidebar-bottom"><a className="sidebar-about" href="/btmap/changelog" title="Changelog" aria-current={view==='changelog'?'page':undefined} onClick={onPlainClick(()=>changeView('changelog'))}><History size={18}/><span>Changelog</span></a><a className="sidebar-about" href={viewPath('guides')} title={t.guides} aria-current={view==='guides'?'page':undefined} onClick={onPlainClick(()=>changeView('guides'))}><Info size={18}/><span>{t.guides}</span></a><button className="sidebar-about" title={t.settings} onClick={()=>setDialog('settings')}><SettingsIcon size={18}/><span>{t.settings}</span></button><div className="sidebar-lang-wrap"><button type="button" className="sidebar-about sidebar-lang-compact-btn" onClick={()=>setLang(LANGS[(LANGS.indexOf(lang)+1)%LANGS.length])} title={t.switchLanguage} aria-label={t.switchLanguage}><Languages size={18}/><span className="sidebar-lang-compact-badge">{lang.toUpperCase()}</span></button><div className="sidebar-lang-toggle" title={t.switchLanguage}><Languages size={17} className="sidebar-lang-icon"/><span className="sidebar-lang-text">{t.language}</span><div className="lang-toggle-pills" role="group" aria-label={t.language}><button type="button" className={`lang-pill ${lang==='pl'?'is-active':''}`} onClick={()=>setLang('pl')} aria-pressed={lang==='pl'} title="Polski (PL)">PL</button><button type="button" className={`lang-pill ${lang==='en'?'is-active':''}`} onClick={()=>setLang('en')} aria-pressed={lang==='en'} title="English (ENG)">ENG</button><button type="button" className={`lang-pill ${lang==='uk'?'is-active':''}`} onClick={()=>setLang('uk')} aria-pressed={lang==='uk'} title="Українська (UKR)">UKR</button></div></div></div><div className="sidebar-account"><button onClick={()=>setDialog(user?'profile':'auth')} title={user?t.account:t.signIn}><span className="sidebar-avatar">{user?user.nick.slice(0,1).toUpperCase():<UserRound size={19}/>}</span><span><strong>{user?user.nick:t.signIn}</strong><small>{user?t.account:t.accountDesc}</small></span><ArrowUpRight size={16}/></button></div></div>
     </aside>
     <section className="app-main">
-      <header className="workspace-header"><div className="workspace-heading"><button className="icon-button desktop-nav-toggle" aria-label={navCollapsed?t.expandNav:t.collapseNav} onClick={()=>setNavCollapsed(!navCollapsed)}>{navCollapsed?<PanelLeftOpen size={18}/>:<PanelLeftClose size={18}/>}</button><button className="icon-button mobile-nav-toggle" aria-label={t.openNav} onClick={()=>setMobileNav(!mobileNav)}><Menu size={21}/></button><span className="breadcrumb-parent">{view==='changelog'?'BTMap':t.breadcrumbParent}</span><ChevronRight className="breadcrumb-chevron" size={14}/><h1>{viewNames[view]}</h1></div><div className="workspace-actions"><button className="icon-button" onClick={()=>setDialog('settings')} aria-label={t.settings} title={t.settings}><SettingsIcon size={19}/></button><button className="icon-button theme-toggle" onClick={()=>setTheme(theme==='dark'?'light':'dark')} aria-label={theme==='dark'?t.themeLight:t.themeDark}>{theme==='dark'?<Sun size={19}/>:<Moon size={19}/>}</button></div></header>
+      <header className="workspace-header"><div className="workspace-heading"><button className="icon-button desktop-nav-toggle" aria-label={navCollapsed?t.expandNav:t.collapseNav} onClick={()=>setNavCollapsed(!navCollapsed)}>{navCollapsed?<PanelLeftOpen size={18}/>:<PanelLeftClose size={18}/>}</button><button className="icon-button mobile-nav-toggle" aria-label={t.openNav} onClick={()=>setMobileNav(!mobileNav)}><Menu size={21}/></button><span className="breadcrumb-parent">{view==='changelog'?'BTMap':t.breadcrumbParent}</span><ChevronRight className="breadcrumb-chevron" size={14}/><h1>{viewNames[pageId]}</h1></div><div className="workspace-actions"><button className="icon-button" onClick={()=>setDialog('settings')} aria-label={t.settings} title={t.settings}><SettingsIcon size={19}/></button><button className="icon-button theme-toggle" onClick={()=>setTheme(theme==='dark'?'light':'dark')} aria-label={theme==='dark'?t.themeLight:t.themeDark}>{theme==='dark'?<Sun size={19}/>:<Moon size={19}/>}</button></div></header>
       <main id="main-content" className="workspace-body" tabIndex={-1}>
         {view==='map'?<div className={`map-workspace ${selected?'has-details':''} ${panel?'has-drawer':''}`} ref={mapFrame}>
           <MapView
