@@ -4,6 +4,7 @@ import type { Submission, Tower } from '../types';
 import { api, formatDate } from '../lib/api';
 import { say } from '../lib/i18n';
 import { RAT_NAME, type CellCheck, type CellDiff, type CellStation } from '../lib/track';
+import { RejectReason } from './RejectReason';
 import type { StationDraft } from './RouteDetails';
 import '../logs.css';
 
@@ -55,10 +56,11 @@ function StationPicker({ data, picked, onPick, stamp }: { data: CellData; picked
 /** One cell from a route or a file, waiting for a decision. */
 export function CellSubmission({ item, busy, saving, stamp, onDecide, onAddStation }: {
   item: Submission; busy: boolean; saving: boolean; /** Changes when stations change. */ stamp: number;
-  onDecide: (action: 'APPROVE' | 'REJECT', towerId?: string) => void; onAddStation?: (draft: StationDraft) => void;
+  onDecide: (action: 'APPROVE' | 'REJECT', more?: { towerId?: string; reason?: string }) => void; onAddStation?: (draft: StationDraft) => void;
 }) {
   const data = item.data as CellData, { cell, now } = data;
   const [open, setOpen] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const station = now.station?.kind === 'exact' ? now.station : null;
   const rat = data.asked.key.split(':')[0], node = cell.nodeId ?? cell.rnc;
@@ -92,12 +94,12 @@ export function CellSubmission({ item, busy, saving, stamp, onDecide, onAddStati
     {!!data.warnings?.length && <ul className="cs-warnings">{data.warnings.map(w => <li key={w}>{w}</li>)}</ul>}
     {missing && (open ? <StationPicker data={data} picked={picked} onPick={setPicked} stamp={stamp} />
       : <p className="muted">{say('Żadna stacja nie ma tego numeru. Wskaż stację albo dodaj nową.', 'No station has this number. Pick the station or add a new one.', 'Жодна станція не має цього номера. Вкажіть станцію або додайте нову.')}</p>)}
-    <div className="moderation-actions">
-      <button className="secondary-button" disabled={busy} onClick={() => onDecide('REJECT')}><X size={16} />{say('Odrzuć', 'Reject', 'Відхилити')}</button>
+    {rejecting ? <RejectReason busy={saving} onCancel={() => setRejecting(false)} onReject={reason => onDecide('REJECT', { reason })} /> : <div className="moderation-actions">
+      <button className="secondary-button" disabled={busy} onClick={() => setRejecting(true)}><X size={16} />{say('Odrzuć', 'Reject', 'Відхилити')}</button>
       {missing && onAddStation && data.lat !== null && data.lng !== null && <button className="secondary-button" disabled={busy} onClick={() => { setOpen(true); onAddStation({ lat: data.lat!, lng: data.lng!, operator: data.operator, notes: '' }); }}><MapPinPlus size={16} />{say('Nowa stacja', 'New station', 'Нова станція')}</button>}
       {missing && !open
         ? <button className="primary-button" disabled={busy} onClick={() => setOpen(true)}>{say('Wskaż stację', 'Pick the station', 'Вказати станцію')}</button>
-        : <button className="primary-button" disabled={busy || (missing && !picked)} onClick={() => onDecide('APPROVE', missing ? picked ?? undefined : undefined)}><Check size={16} />{saving ? say('Zapisuję…', 'Saving…', 'Зберігаю…') : now.status === 'known' ? say('Zamknij jako zatwierdzone', 'Close as approved', 'Закрити як схвалене') : missing || now.status === 'new' ? say('Dodaj komórkę do stacji', 'Add the cell to the station', 'Додати соту до станції') : say('Zapisz zmianę', 'Save the change', 'Зберегти зміну')}</button>}
-    </div>
+        : <button className="primary-button" disabled={busy || (missing && !picked)} onClick={() => onDecide('APPROVE', missing && picked ? { towerId: picked } : undefined)}><Check size={16} />{saving ? say('Zapisuję…', 'Saving…', 'Зберігаю…') : now.status === 'known' ? say('Zamknij jako zatwierdzone', 'Close as approved', 'Закрити як схвалене') : missing || now.status === 'new' ? say('Dodaj komórkę do stacji', 'Add the cell to the station', 'Додати соту до станції') : say('Zapisz zmianę', 'Save the change', 'Зберегти зміну')}</button>}
+    </div>}
   </article>;
 }

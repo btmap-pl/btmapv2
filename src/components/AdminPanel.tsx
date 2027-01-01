@@ -23,7 +23,7 @@ interface Overview {
 interface AdminUser { id:string; email:string; nick:string; role:string; points:number; createdAt:string; google:number; submissions:number; approved:number; comments:number; sessionUntil:number|null }
 interface AdminComment { id:string; towerId:string; userNick:string; text:string; photoUrl?:string; createdAt:string; address?:string }
 interface LogEntry { id:string; userNick:string; action:string; target:string; createdAt:string }
-interface HistoryItem { id:string; type:string; status:string; userNick?:string; createdAt:string; data?:any }
+interface HistoryItem { id:string; type:string; status:string; userNick?:string; createdAt:string; data?:any; reason?:string|null }
 
 /** Kinds of submissions, as the administrators call them. */
 const typeName=(type:string,L:Lx)=>({
@@ -149,7 +149,7 @@ function HistoryTab({L}:{L:Lx}){
     <div className="segmented admin-filter">{(['ALL','APPROVED','REJECTED'] as const).map(s=><button key={s} className={status===s?'selected':''} onClick={()=>setStatus(s)}>{s==='ALL'?L('Wszystkie','All'):s==='APPROVED'?L('Zatwierdzone','Approved'):L('Odrzucone','Rejected')}</button>)}</div>
     {!items?<p className="muted">{L('Wczytywanie…','Loading…')}</p>:!items.length?<p className="muted">{L('Brak rozpatrzonych zgłoszeń.','No reviewed submissions.')}</p>:
     <div className="table-scroll"><table className="data-table"><thead><tr><th>{L('Data','Date')}</th><th>{L('Rodzaj','Type')}</th><th>{L('Stacja','Station')}</th><th>{L('Autor','Author')}</th><th>{L('Decyzja','Decision')}</th></tr></thead>
-      <tbody>{items.map(i=><tr key={i.id}><td>{formatDate(i.createdAt)}</td><td>{typeName(i.type,L)}</td><td>{i.data?.address||i.data?.stationId||(i.type==='CELL'&&i.data?.cell?[i.data.cell.tech,i.data.cell.nodeId,i.data.cell.cellId].filter(v=>v!=null).join(' '):'—')}</td><td>{i.userNick||'—'}</td><td><span className={`status-tag${i.status==='APPROVED'?' approved':''}`}>{i.status==='APPROVED'?L('zatwierdzone','approved'):L('odrzucone','rejected')}</span></td></tr>)}</tbody></table></div>}
+      <tbody>{items.map(i=><tr key={i.id}><td>{formatDate(i.createdAt)}</td><td>{typeName(i.type,L)}</td><td>{i.data?.address||i.data?.stationId||(i.type==='CELL'&&i.data?.cell?[i.data.cell.tech,i.data.cell.nodeId,i.data.cell.cellId].filter(v=>v!=null).join(' '):'—')}</td><td>{i.userNick||'—'}</td><td><span className={`status-tag${i.status==='APPROVED'?' approved':''}`}>{i.status==='APPROVED'?L('zatwierdzone','approved'):L('odrzucone','rejected')}</span>{i.reason&&<small className="submission-reason">{i.reason}</small>}</td></tr>)}</tbody></table></div>}
   </>;
 }
 

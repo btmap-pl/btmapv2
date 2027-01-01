@@ -545,8 +545,9 @@ export function validateCell(cell: CellInput, rawOperator: string, country?: Cou
   }
   if (cell.tac !== undefined && cell.tac !== null && String(cell.tac).trim() !== '') {
     const t = Number(cell.tac);
-    if (!Number.isInteger(t) || t < 1 || t > 65535) {
-      errors.tac = 'TAC musi być liczbą w zakresie 1-65535.';
+    const max = tech === '5G' ? 16777215 : 65535;
+    if (!Number.isInteger(t) || t < 1 || t > max) {
+      errors.tac = `TAC musi być liczbą w zakresie 1-${max}.`;
     }
   }
 
