@@ -463,8 +463,9 @@ export function createApp(
     if (!existsSync(uploadsDir)) mkdirSync(uploadsDir, { recursive: true });
     const filePath = resolve(uploadsDir, `${id}.webp`);
     try {
-      // Auto-orient from EXIF, downscale phone-camera sizes, compress to WebP.
-      const upright = sharp(buffer).rotate();
+      // Auto-orient from EXIF, downscale phone-camera sizes, compress to WebP. A JPEG without its last
+      // bytes opens in every gallery, so it is taken here as well; a file that is no photo still fails.
+      const upright = sharp(buffer, { failOn: 'none' }).rotate();
       // A profile photo is small and square; finer colour edges cost it little.
       await (square
         ? upright.resize({ width: square, height: square, fit: 'cover' }).webp({ quality: 84, effort: 6, smartSubsample: true })
