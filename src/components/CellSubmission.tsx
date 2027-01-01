@@ -5,7 +5,7 @@ import { api, formatDate } from '../lib/api';
 import { say } from '../lib/i18n';
 import { RAT_NAME, type CellCheck, type CellDiff, type CellStation } from '../lib/track';
 import { RejectReason } from './RejectReason';
-import type { StationDraft } from './RouteDetails';
+import type { StationDraft } from '../lib/routeDraft';
 import '../logs.css';
 
 /** What the queue keeps about a cell sent from the log analyser (server/cellCheck.ts), compared again when the queue is read. */

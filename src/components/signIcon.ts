@@ -52,11 +52,11 @@ const SIZES = { compact: 22, normal: 28, large: 34 };
  * A sign: the network's logo on a pointed tile whose tip is the mast, and below it a plate with the
  * station's number and bands. Several networks on one mast share the sign, each with its own row.
  */
-export function getSignIcon(carriers: Carrier[], state: SignState, settings: AppSettings, { selected, row = -1, plate, small }: {
-  selected: boolean; /** The chosen network's row, when only one of several is open. */ row?: number; plate: boolean; small: boolean;
+export function getSignIcon(carriers: Carrier[], state: SignState, settings: AppSettings, { selected, row = -1, plate, small, aside }: {
+  selected: boolean; /** The chosen network's row, when only one of several is open. */ row?: number; plate: boolean; small: boolean; /** How many networks the other station on the same mast shows: this one is drawn next to them. */ aside?: number;
 }): L.DivIcon {
   const side = Math.round(SIZES[settings.markerSize] * (small ? 0.72 : 1)), byState = settings.signIcon === 'status', many = carriers.length > 1;
-  const key = [JSON.stringify(carriers), state, stateName(state), selected, row, plate, side, byState, settings.signNumber, settings.signBands, settings.signState, settings.highContrastMarkers].join('|');
+  const key = [JSON.stringify(carriers), state, stateName(state), selected, row, plate, aside, side, byState, settings.signNumber, settings.signBands, settings.signState, settings.highContrastMarkers].join('|');
   const ready = cache.get(key);
   if (ready) return ready;
 
@@ -75,7 +75,7 @@ export function getSignIcon(carriers: Carrier[], state: SignState, settings: App
   const shown = plate && (many ? settings.signNumber || settings.signBands || status : rows || status);
   const made = L.divIcon({
     className: 'bts-sign-leaflet-icon',
-    html: `<div class="bts-sign is-${state}${selected ? ' is-selected' : ''}${settings.highContrastMarkers ? ' is-contrast' : ''}" style="--side:${side}px;--frame:${frame}">
+    html: `<div class="bts-sign is-${state}${selected ? ' is-selected' : ''}${aside ? ' is-aside' : ''}${settings.highContrastMarkers ? ' is-contrast' : ''}" style="--side:${side}px;--frame:${frame}${aside ? `;--aside:${Math.round((side + 3) * (aside + 1) / 2) + 11}px` : ''}">
       <span class="bts-sign-head"><span class="bts-sign-tile">${byState ? `<span class="bts-sign-glyph">${icon('mast')}</span>` : carriers.map(c => logo(c.name)).join('')}${corner}</span><i></i></span>
       ${shown ? `<span class="bts-sign-plate${many ? ' is-many' : ''}">${rows}${status}</span>` : ''}</div>`,
     iconSize: [0, 0],

@@ -11,10 +11,10 @@ import { stationNumber } from './cellNumbers.ts';
 
 /** What one SIM measured: RAT, dBm, band, "RAT:cell id:PCI:channel", RSRQ, SNR, PLMN. */
 export type SimReading = [string | null, number | null, string | null, string | null, number | null, number | null, string | null];
-/** Another SIM's reading, with its distance from the mast by timing advance (metres) when the phone knew it. */
-export type OtherReading = [...SimReading, (number | null)?];
-/** [time ms, lat, lng, reading of the data SIM…, readings of the other SIMs, distance of the data SIM from its mast] */
-export type TrackPoint = [number, number, number, ...SimReading, (OtherReading[] | null)?, (number | null)?];
+/** Another SIM's reading, with its distance from the mast by timing advance (metres) and its TAC or LAC when the phone knew them. */
+export type OtherReading = [...SimReading, (number | null)?, (number | null)?];
+/** [time ms, lat, lng, reading of the data SIM…, readings of the other SIMs, distance of the data SIM from its mast, its TAC or LAC] */
+export type TrackPoint = [number, number, number, ...SimReading, (OtherReading[] | null)?, (number | null)?, (number | null)?];
 
 export const MAX_TRACK_POINTS = 20_000;
 export const MAX_TRACKS_PER_USER = 3_000;
@@ -81,16 +81,19 @@ function cleanPoint(raw: unknown, now: number): TrackPoint | null {
   if (!(typeof t === 'number' && t > 1_577_836_800_000 && t < now + 86_400_000)) return null;
   if (!(typeof lat === 'number' && typeof lng === 'number' && Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return null;
   const others = (Array.isArray(rest[7]) ? rest[7].slice(0, 3) : []).filter(Array.isArray)
-    .map((r): OtherReading => { const ta = distance(r[7]); return ta === null ? cleanReading(r) : [...cleanReading(r), ta]; }).filter(r => r.some(v => v !== null));
+    .map((r): OtherReading => { const ta = distance(r[7]), tac = area(r[8]); return tac !== null ? [...cleanReading(r), ta, tac] : ta !== null ? [...cleanReading(r), ta] : cleanReading(r); }).filter(r => r.some(v => v !== null));
   const point: TrackPoint = [Math.round(t), Math.round(lat * 1e5) / 1e5, Math.round(lng * 1e5) / 1e5, ...cleanReading(rest)];
-  const ta = distance(rest[8]);
-  if (others.length || ta !== null) point.push(others.length ? others : null);
-  if (ta !== null) point.push(ta);
+  const ta = distance(rest[8]), tac = area(rest[9]);
+  if (others.length || ta !== null || tac !== null) point.push(others.length ? others : null);
+  if (ta !== null || tac !== null) point.push(ta);
+  if (tac !== null) point.push(tac);
   return point;
 }
 
 /** Metres from the mast; LTE measures up to 100 km. */
 const distance = (v: unknown) => intIn(v, 0, 100_000);
+/** TAC (up to 24 bits in 5G) or LAC; older versions of the app send none. */
+const area = (v: unknown) => intIn(v, 1, 16_777_214);
 
 function cleanReading([rat, dbm, band, cell, rsrq, snr, plmn]: unknown[]): SimReading {
   return [
@@ -100,7 +103,7 @@ function cleanReading([rat, dbm, band, cell, rsrq, snr, plmn]: unknown[]): SimRe
 }
 
 /** The point as another SIM of the phone saw it. */
-const seenBy = (p: TrackPoint, r: OtherReading): TrackPoint => [p[0], p[1], p[2], ...(r.slice(0, 7) as SimReading), ...(r[7] == null ? [] : [null, r[7]])] as TrackPoint;
+const seenBy = (p: TrackPoint, r: OtherReading): TrackPoint => [p[0], p[1], p[2], ...(r.slice(0, 7) as SimReading), ...(r[7] == null && r[8] == null ? [] : [null, r[7] ?? null, ...(r[8] == null ? [] : [r[8]])])] as TrackPoint;
 /** One point for each SIM. */
 export const eachSim = (p: TrackPoint): TrackPoint[] => [p, ...(p[10] ?? []).map(o => seenBy(p, o))];
 

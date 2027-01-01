@@ -32,6 +32,10 @@ import {getStoredBasemap} from './lib/basemaps';
 import type {BasemapId} from './lib/basemaps';
 import type {Bounds,Filters,Health,NodeLinkSuggestion,Theme,Tower,View} from './types';
 import {I18nProvider, LANGS, detectLang, setSayLang, translations, type Lang, say } from './lib/i18n';
+import {useOwnStations,type FoundStation} from './hooks/useOwnStations';
+import {FoundStationCard,FoundToggle} from './components/OwnStations';
+import {stateName} from './components/signIcon';
+import {draftOf,type StationDraft} from './lib/routeDraft';
 import {AppSettings, DEFAULT_SETTINGS, formatCoordinates, readSettings, saveSettings, startPlace} from './lib/settings';
 import {COUNTRIES,countryAt} from '../shared/countries';
 import {pageAt,pageById} from '../shared/pages';
@@ -113,7 +117,7 @@ export default function App(){
   // A new station started from measurements in the log analyser, not from the middle of the map.
   /** Whose public profile is open. */
   const [profileNick,setProfileNick]=useState('');
-  const [stationDraft,setStationDraft]=useState<{lat:number;lng:number;operator:string|null;notes:string}|null>(null);
+  const [stationDraft,setStationDraft]=useState<StationDraft|null>(null);
   const [terrainTower, setTerrainTower] = useState<Tower | null>(null);
   const [terrainTarget, setTerrainTarget] = useState<[number, number] | null>(null);
   const [isPickingTerrainTarget, setIsPickingTerrainTarget] = useState(false);
@@ -210,22 +214,26 @@ export default function App(){
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),7000);return()=>clearTimeout(timer);},[notice]);
   const loadHealth=useCallback(()=>{setHealthError('');api<Health>('/health').then(setHealth).catch(e=>setHealthError(e.message));},[]);
   useEffect(loadHealth,[loadHealth,refresh]);
+  const [found,setFound]=useState<FoundStation|null>(null), [foundSector,setFoundSector]=useState<number|null>(null);
   const selectTower = useCallback((tower: Tower) => {
     if (isPickingEvalTarget) {
       handleEvalTargetChange([tower.lat, tower.lng]);
       return;
     }
     setSelected(tower);
+    setFound(null);
     setPanel(null);
     if (terrainTower && terrainTower.id !== tower.id && !isPickingTerrainTarget) {
       closeTerrainProfile();
     }
     const url = new URL(window.location.href);
-    url.searchParams.set('station', tower.id);
+    // A station waiting for approval has no address anyone else could open.
+    if (tower.waiting) url.searchParams.delete('station'); else url.searchParams.set('station', tower.id);
     window.history.replaceState({}, '', url);
   }, [terrainTower, isPickingTerrainTarget, isPickingEvalTarget]);
   const closeTower = () => {
     setSelected(null);
+    setFound(null);
     setHighlightedSector(null);
     if (isPickingTerrainTarget) {
       handleCancelPick();
@@ -284,6 +292,28 @@ export default function App(){
   const changeFilters=(value:Filters)=>{setFilters(value);setPage(0);};
   // The country in the middle of the map decides which operators, bands and regions the filters offer.
   const country=useMemo(()=>bounds?countryAt((bounds.minLat+bounds.maxLat)/2,(bounds.minLng+bounds.maxLng)/2)??COUNTRIES.PL:COUNTRIES.PL,[bounds]);
+  // Stations of the user's own routes and their submissions waiting for approval.
+  const [showFound,setShowFound]=useState<boolean>(()=>readStored('btmap.showFound',true));
+  useEffect(()=>{saveStored('btmap.showFound',showFound);},[showFound]);
+  const own=useOwnStations(user,view==='map'&&!showCoverage,!country.registry,refresh);
+  const wanted=(name?:string)=>!filters.operators.length||(!!name&&filters.operators.includes(name));
+  const ownFound=useMemo(()=>showFound?own.found.filter(s=>wanted(s.operator)):[],[own.found,showFound,filters.operators]);
+  const ownWaiting=useMemo(()=>own.waiting.filter(t=>wanted(t.operators[0]?.name)),[own.waiting,filters.operators]);
+  const pickFound=useCallback((s:FoundStation|null)=>{
+    setFound(s);setFoundSector(null);
+    if(s){setSelected(null);setHighlightedSector(null);setPanel(null);const url=new URL(window.location.href);url.searchParams.delete('station');window.history.replaceState({},'',url);}
+  },[]);
+  // Gone from the list (added, switched off, signed out): its card goes too.
+  useEffect(()=>{if(found&&!ownFound.some(s=>s.id===found.id))pickFound(null);},[ownFound,found,pickFound]);
+  useEffect(()=>{if(selected?.waiting&&!own.waiting.some(t=>t.id===selected.id))setSelected(null);},[own.waiting,selected]);
+  // The station stays in sight next to its card, or above it on a phone.
+  useEffect(()=>{
+    if(!map||!found)return;
+    const size=map.getSize(),narrow=window.innerWidth<=1000,at:[number,number]=[found.estimate.lat,found.estimate.lng];
+    const zoom=Math.max(map.getZoom(),14),spot=map.project(at,zoom).add(narrow?[0,size.y*0.26]:[Math.min(210,size.x*0.15),0]);
+    const centre=map.unproject(spot,zoom);
+    if(settings.smoothFlyTo&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)map.flyTo(centre,zoom,{duration:0.5});else map.setView(centre,zoom);
+  },[found?.id,map]);
   useEffect(()=>{
     // Choices that do not exist in the new country would hide every station there.
     setFilters(f=>{
@@ -380,7 +410,7 @@ export default function App(){
     <section className="app-main">
       <header className="workspace-header"><div className="workspace-heading"><button className="icon-button desktop-nav-toggle" aria-label={navCollapsed?t.expandNav:t.collapseNav} onClick={()=>setNavCollapsed(!navCollapsed)}>{navCollapsed?<PanelLeftOpen size={18}/>:<PanelLeftClose size={18}/>}</button><button className="icon-button mobile-nav-toggle" aria-label={t.openNav} onClick={()=>setMobileNav(!mobileNav)}><Menu size={21}/></button><span className="breadcrumb-parent">{view==='changelog'?'BTMap':t.breadcrumbParent}</span><ChevronRight className="breadcrumb-chevron" size={14}/><h1>{viewNames[pageId]}</h1></div><div className="workspace-actions"><button className="icon-button" onClick={()=>setDialog('settings')} aria-label={t.settings} title={t.settings}><SettingsIcon size={19}/></button><button className="icon-button theme-toggle" onClick={()=>setTheme(theme==='dark'?'light':'dark')} aria-label={theme==='dark'?t.themeLight:t.themeDark}>{theme==='dark'?<Sun size={19}/>:<Moon size={19}/>}</button></div></header>
       <main id="main-content" className="workspace-body" tabIndex={-1}>
-        {view==='map'?<div className={`map-workspace ${selected?'has-details':''} ${panel?'has-drawer':''}`} ref={mapFrame}>
+        {view==='map'?<div className={`map-workspace ${selected?'has-details':''} ${panel?'has-drawer':''} ${found?'has-own-card':''}`} ref={mapFrame}>
           <MapView
             theme={theme}
             basemap={basemap}
@@ -407,6 +437,7 @@ export default function App(){
             showAzimuths={showAzimuths}
             highlightedSector={highlightedSector}
             settings={settings}
+            own={showCoverage?undefined:{found:ownFound,waiting:ownWaiting,picked:found,sector:foundSector,onPick:pickFound,selected:selected?.id,onSelect:selectTower}}
           />
           {highlightedSector && (
             <div className="sector-highlight-banner" role="status">
@@ -444,7 +475,7 @@ export default function App(){
               <button type="button" className="ae-pick-cancel" onClick={handleCancelEvalPick}>{t.cancel}</button>
             </div>
           )}
-          <div className="map-hud">{!showCoverage&&<button className="map-summary" aria-label={t.stationsInArea} aria-expanded={panel==='stations'} onClick={()=>togglePanel('stations')}><Radio size={17}/><strong>{loading?'…':formatNumber(Math.min(result.total, 1000))}</strong><span>{t.locationsCount}</span><span className="hud-divider"/><span className="hud-source">{!country.registry||filters.source==='BTMAP'?'BTMap':filters.source==='UKE'?'UKE':'BTMap + UKE'}</span><List size={16}/></button>}<div className="map-coordinates">{bounds?<><span>{t.mapCenter}</span>{formatCoordinates((bounds.minLat+bounds.maxLat)/2, (bounds.minLng+bounds.maxLng)/2, settings.coordFormat)}<span className="coordinate-zoom">Z{bounds.zoom}</span></>:t.mapLoading}</div></div>
+          <div className="map-hud">{!showCoverage&&<button className="map-summary" aria-label={t.stationsInArea} aria-expanded={panel==='stations'} onClick={()=>togglePanel('stations')}><Radio size={17}/><strong>{loading?'…':formatNumber(Math.min(result.total, 1000))}</strong><span>{t.locationsCount}</span><span className="hud-divider"/><span className="hud-source">{!country.registry||filters.source==='BTMAP'?'BTMap':filters.source==='UKE'?'UKE':'BTMap + UKE'}</span><List size={16}/></button>}<div className="map-coordinates">{bounds?<><span>{t.mapCenter}</span>{formatCoordinates((bounds.minLat+bounds.maxLat)/2, (bounds.minLng+bounds.maxLng)/2, settings.coordFormat)}<span className="coordinate-zoom">Z{bounds.zoom}</span></>:t.mapLoading}</div>{!showCoverage&&!country.registry&&own.found.length>0&&<FoundToggle count={own.found.filter(s=>s.country===country.code).length} on={showFound} onChange={setShowFound}/>}</div>
           <div className={`map-searchbar ${isSearchActive ? 'search-active' : ''}`}>
             <Search
               getCenter={getMapCenter}
@@ -612,7 +643,8 @@ export default function App(){
             <button className="map-tool fullscreen-tool" aria-label={t.fullscreen} title={t.fullscreen} onClick={()=>void fullscreen()}><Maximize size={19}/></button>
           </div>
           <BasemapPicker value={basemap} onChange={setBasemap}/>
-          <div className="map-legend" aria-label={t.legendOperators}>{(country.code==='PL'?OPERATORS.slice(0,4):country.operators.filter(op=>op.mnc?.length)).map(op=><button key={op.name} aria-label={`${t.filterOperatorPrefix} ${op.name}`} aria-pressed={filters.operators.includes(op.name)} onClick={()=>changeFilters({...filters,operators:filters.operators.length===1&&filters.operators[0]===op.name?[]:[op.name]})}><i style={{background:op.color}}/>{op.name}</button>)}</div>
+          <div className="map-legend" aria-label={t.legendOperators}>{(country.code==='PL'?OPERATORS.slice(0,4):country.operators.filter(op=>op.mnc?.length)).map(op=><button key={op.name} aria-label={`${t.filterOperatorPrefix} ${op.name}`} aria-pressed={filters.operators.includes(op.name)} onClick={()=>changeFilters({...filters,operators:filters.operators.length===1&&filters.operators[0]===op.name?[]:[op.name]})}><i style={{background:op.color}}/>{op.name}</button>)}{!showCoverage&&ownWaiting.length>0&&<span className="own-legend"><i style={{background:'var(--own-wait)'}}/>{stateName('wait')}</span>}{!showCoverage&&ownFound.length>0&&<span className="own-legend"><i style={{background:'var(--own-log)'}}/>{say('Z twoich tras','From your routes','З ваших маршрутів')}</span>}</div>
+          {found&&<FoundStationCard key={found.id} station={found} sector={foundSector} onSector={setFoundSector} onClose={()=>pickFound(null)} onAdd={()=>{setStationDraft(draftOf(found,found.estimate));setCreateStationTower('blank');}}/>}
           {panel==='filters'&&filterPanel}
           {panel==='stations'&&<aside className="floating-panel stations-drawer" aria-label={t.stationsInArea}><div className="floating-panel-heading"><div><h2>{t.stationsInArea}</h2><p>{t.databaseViewTitle} · {formatNumber(Math.min(result.total, 1000))} {t.locationsCount}</p></div><button className="icon-button" aria-label={t.close} onClick={()=>setPanel(null)}><X size={19}/></button></div><div className="panel-scroll"><TowerList items={result.items.slice(0, 1000)} total={Math.min(result.total, 1000)} loading={loading} error={error} selected={selected?.id} onSelect={selectTower} onRetry={()=>setRefresh(r=>r+1)} hasMore={result.hasMore}/></div></aside>}
           {selected&&<DetailsPanel key={selected.id} tower={selected} nodeLinkSuggestion={nodeLinkSuggestion} onClose={closeTower} onNotice={setNotice} onOpenCreateStation={openCreateStation} onOpenTerrainProfile={openTerrainProfile} onOpenAreaEvaluation={openAreaEvaluation} user={user} onRequireAuth={()=>setDialog('auth')} onSelectTower={(id) => api<Tower>(`/towers/${encodeURIComponent(id)}`).then(selectTower).catch(e => setNotice((e as Error).message))} onSelectSector={(azimuth, sectorNum) => {
@@ -638,7 +670,7 @@ export default function App(){
     {dialog==='profile'&&user&&<ProfileDialog user={user} onUserChange={setUser} onShowPublic={()=>{setDialog(null);setProfileNick(user.nick);}} onClose={()=>setDialog(null)} onLogout={async()=>{await logout();setDialog(null);if(view==='admin')setView('map');}} onAdmin={()=>{setDialog(null);changeView('admin');}}/>}
     {dialog==='submit'&&user&&editTower&&<SubmitDialog tower={editTower} onClose={()=>setDialog(null)} onSuccess={()=>setRefresh(r=>r+1)}/>}
     {dialog==='settings'&&<SettingsDialog onClose={()=>setDialog(null)} settings={settings} onUpdate={setSettings} onReset={()=>setSettings(DEFAULT_SETTINGS)} theme={theme} onThemeChange={setTheme} lang={lang} onLangChange={setLang} onNotice={setNotice}/>}
-    {createStationTower!==null&&<StationSubmissionDialog sourceTower={createStationTower==='blank'?null:createStationTower} initialOperator={createStationTower==='blank'?stationDraft?.operator:null} initialNotes={createStationTower==='blank'?stationDraft?.notes:undefined} initialCenter={createStationTower==='blank'&&stationDraft?[stationDraft.lat,stationDraft.lng]:bounds?[(bounds.minLat+bounds.maxLat)/2,(bounds.minLng+bounds.maxLng)/2]:null} onClose={()=>setCreateStationTower(null)} onSuccess={()=>{setCreateStationTower(null);setRefresh(r=>r+1);setNotice(t.stationSubmissionSuccess);}}/>}
+    {createStationTower!==null&&<StationSubmissionDialog sourceTower={createStationTower==='blank'?stationDraft?.station??null:createStationTower} draftHint={createStationTower==='blank'?stationDraft?.hint:undefined} initialOperator={createStationTower==='blank'?stationDraft?.operator:null} initialNotes={createStationTower==='blank'?stationDraft?.notes:undefined} initialCenter={createStationTower==='blank'&&stationDraft?[stationDraft.lat,stationDraft.lng]:bounds?[(bounds.minLat+bounds.maxLat)/2,(bounds.minLng+bounds.maxLng)/2]:null} onClose={()=>setCreateStationTower(null)} onSuccess={()=>{setCreateStationTower(null);setRefresh(r=>r+1);setNotice(t.stationSubmissionSuccess);}}/>}
     {terrainTower!==null&&terrainTarget!==null&&<TerrainProfileDialog tower={terrainTower} targetCoords={terrainTarget} onTargetChange={setTerrainTarget} onSectorAzimuthChange={setTerrainSectorAzimuth} onPickOnMap={()=>setIsPickingTerrainTarget(true)} onClose={closeTerrainProfile}/>}
     {evalTarget!==null&&<AreaEvaluationDialog targetCoords={evalTarget} radiusM={evalRadiusM} onRadiusChange={setEvalRadiusM} onPickOnMap={()=>setIsPickingEvalTarget(true)} onClose={closeAreaEvaluation} onOpenTerrainProfile={openTerrainProfile}/>}
   </div>

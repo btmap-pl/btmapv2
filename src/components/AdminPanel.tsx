@@ -4,7 +4,7 @@ import type {User} from '../types';
 import {api,del,formatDate,formatNumber,post} from '../lib/api';
 import {useI18n} from '../lib/i18n';
 import {ModerationQueue} from './Views';
-import type {StationDraft} from './RouteDetails';
+import type {StationDraft} from '../lib/routeDraft';
 
 /** Admin panel: overview, moderation, users, comments, coverage data, activity log and maintenance. */
 
