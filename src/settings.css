@@ -5,6 +5,7 @@
 
 .modal.modal-wide:has(.st-shell) {
   width: 600px;
+  max-width: calc(100vw - 28px);
   padding: 20px 22px 18px;
 }
 
@@ -479,6 +480,8 @@
     flex-direction: column;
     align-items: center;
     gap: 1px;
+    white-space: normal;
+    text-align: center;
   }
 }
 
@@ -623,7 +626,7 @@
 .bts-sign.is-wait .bts-sign-state { color: color-mix(in srgb, var(--sign-state) 70%, var(--text)); }
 .bts-sign.is-log .bts-sign-state { color: color-mix(in srgb, var(--sign-state) 62%, var(--text)); }
 .bts-sign.is-contrast .bts-sign-plate, .bts-sign.is-selected .bts-sign-plate { border-color: var(--text); }
-.st-pv-sign { left: 50%; top: 31px; cursor: inherit; }
+.st-pv-sign { left: 50%; top: 29px; cursor: inherit; }
 .st-pv-sign .bts-sign-plate { top: 2px; padding: 2px 4px; border-radius: 6px; }
 .st-pv-sign .bts-sign-bands em { padding: 0 3px; font-size: 8px; line-height: 11px; }
 

@@ -269,7 +269,7 @@ export default function SettingsDialog({
       title: say('Tabliczki', 'Signs', 'Таблички'),
       desc: say('Logo, numer i pasma pod stacją', 'Logo, number and bands under the station', 'Логотип, номер і діапазони під станцією'),
       preview: (
-        <span className="bts-sign st-pv-sign" style={{ '--side': '19px', '--frame': '#ff7900' } as React.CSSProperties}>
+        <span className="bts-sign st-pv-sign" style={{ '--side': '14px', '--frame': '#ff7900' } as React.CSSProperties}>
           <span className="bts-sign-head"><span className="bts-sign-tile"><img src="/logos/tiles/logo_orange.png" alt="" /></span><i /></span>
           <span className="bts-sign-plate"><span className="bts-sign-bands"><em>B3</em><em>B7</em><em className="is-5g">n78</em></span></span>
         </span>
