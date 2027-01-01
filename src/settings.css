@@ -480,8 +480,10 @@
     flex-direction: column;
     align-items: center;
     gap: 1px;
-    white-space: normal;
     text-align: center;
+  }
+  .st-segment-main, .st-segment-sub {
+    white-space: normal;
   }
 }
 
