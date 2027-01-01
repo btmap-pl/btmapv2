@@ -4,13 +4,13 @@
   "description": "Open-source telecommunications and cellular RF intelligence platform for mapping base transceiver stations across Poland and Central Europe.",
   "license": "MIT",
   "author": "Jerzy Janiszewski",
-  "homepage": "https://github.com/JUreK646/btmapv2#readme",
+  "homepage": "https://github.com/btmap-pl/btmapv2#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/JUreK646/btmapv2.git"
+    "url": "git+https://github.com/btmap-pl/btmapv2.git"
   },
   "bugs": {
-    "url": "https://github.com/JUreK646/btmapv2/issues"
+    "url": "https://github.com/btmap-pl/btmapv2/issues"
   },
   "keywords": [
     "telecom",
