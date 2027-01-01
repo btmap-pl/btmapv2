@@ -45,8 +45,10 @@ export default function ChangelogView() {
           <div className="changelog-meta">
             <strong>v{activeRelease.version}</strong>
             <span>
-              <time dateTime={activeRelease.from}>{format(activeRelease.from, activeRelease.to)}</time>
-              {' – '}
+              {activeRelease.from !== activeRelease.to && <>
+                <time dateTime={activeRelease.from}>{format(activeRelease.from, activeRelease.to)}</time>
+                {' – '}
+              </>}
               <time dateTime={activeRelease.to}>{format(activeRelease.to)}</time>
             </span>
             {activeRelease.isLatest && (

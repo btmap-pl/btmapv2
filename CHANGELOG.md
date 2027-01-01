@@ -1,5 +1,16 @@
 # Changelog BTMap
 
+## v2.2.1 (2027-01-01)
+
+Aktualizacja bezpieczeństwa.
+
+### Bezpieczeństwo
+- **Zaktualizowane biblioteki serwera i narzędzi** ze znanymi lukami. Najważniejsza z nich (`body-parser`) pozwalała obciążyć serwer odpowiednio przygotowanym zapytaniem.
+
+### Poprawki
+- Link do btmap.pl udostępniony w mediach społecznościowych pokazuje obrazek mapy.
+- Przyciski kodu źródłowego i zgłaszania błędów na stronie „O bazie stacji” prowadzą pod aktualny adres repozytorium.
+
 ## v2.2.0 (2027-01-01)
 
 Analizator logów z tras i plików, zdjęcia i komentarze przy stacjach, wspólne maszty, historia komórek, mapa zasięgu według sygnału i technologii oraz język ukraiński.
