@@ -1,4 +1,4 @@
-export type MarkerShape = 'dots' | 'pins' | 'badges';
+export type MarkerShape = 'dots' | 'pins' | 'badges' | 'signs';
 export type MarkerSize = 'compact' | 'normal' | 'large';
 export type StationLabelsMode = 'none' | 'id' | 'full';
 export type CoordFormat = 'DD' | 'DMS';
@@ -10,6 +10,11 @@ export interface AppSettings {
   markerSize: MarkerSize;
   showStationLabels: StationLabelsMode;
   highContrastMarkers: boolean;
+  /** What a sign shows: the network's logo or the colour of the station's state, then the plate's lines. */
+  signIcon: 'logo' | 'status';
+  signNumber: boolean;
+  signBands: boolean;
+  signState: boolean;
   azimuthOpacity: AzimuthOpacity;
   azimuthLength: AzimuthLength;
   coordFormat: CoordFormat;
@@ -23,6 +28,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   markerSize: 'normal',
   showStationLabels: 'none',
   highContrastMarkers: false,
+  signIcon: 'logo',
+  signNumber: true,
+  signBands: true,
+  signState: true,
   azimuthOpacity: 0.45,
   azimuthLength: 'normal',
   coordFormat: 'DD',

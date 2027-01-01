@@ -387,7 +387,7 @@ export const uk = {
   settingsTabNavigation: 'Навігація й одиниці',
   settingsTabSystem: 'Інтерфейс і сховище',
   settingsMarkerShape: 'Стиль маркера базової станції (BTS)',
-  settingsMarkerShapeDesc: 'Як показувати базові станції (точки, шпильки або мітки)',
+  settingsMarkerShapeDesc: 'Як показувати базові станції (точки, шпильки, мітки або таблички з діапазонами)',
   settingsShapeDots: 'Точки',
   settingsShapeDotsDesc: 'Класичні кола кольору оператора',
   settingsShapePins: 'Шпильки',

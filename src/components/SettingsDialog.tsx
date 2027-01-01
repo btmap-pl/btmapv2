@@ -21,9 +21,12 @@ import {
   Bookmark,
   HardDrive,
   type LucideIcon,
+  Clock,
+  Hash,
+  Signal,
 } from 'lucide-react';
 import Modal from './Modal';
-import { useI18n, type Lang } from '../lib/i18n';
+import { say, useI18n, type Lang } from '../lib/i18n';
 import type {
   AppSettings,
   MarkerShape,
@@ -261,6 +264,17 @@ export default function SettingsDialog({
         </>
       ),
     },
+    {
+      id: 'signs',
+      title: say('Tabliczki', 'Signs', 'Таблички'),
+      desc: say('Logo, numer i pasma pod stacją', 'Logo, number and bands under the station', 'Логотип, номер і діапазони під станцією'),
+      preview: (
+        <span className="bts-sign st-pv-sign" style={{ '--side': '19px', '--frame': '#ff7900' } as React.CSSProperties}>
+          <span className="bts-sign-head"><span className="bts-sign-tile"><img src="/logos/tiles/logo_orange.png" alt="" /></span><i /></span>
+          <span className="bts-sign-plate"><span className="bts-sign-bands"><em>B3</em><em>B7</em><em className="is-5g">n78</em></span></span>
+        </span>
+      ),
+    },
   ];
 
   return (
@@ -342,7 +356,31 @@ export default function SettingsDialog({
                     />
                   }
                 />
+                {settings.markerShape === 'signs' ? <>
                 <Item
+                  stacked
+                  icon={Tag}
+                  title={say('Ikona na tabliczce', 'Icon on the sign', 'Іконка на табличці')}
+                  control={
+                    <Segmented<AppSettings['signIcon']>
+                      ariaLabel={say('Ikona na tabliczce', 'Icon on the sign', 'Іконка на табличці')}
+                      value={settings.signIcon}
+                      onChange={v => updateSetting('signIcon', v)}
+                      options={[
+                        { value: 'logo', label: say('Logo sieci', 'Network logo', 'Логотип мережі') },
+                        { value: 'status', label: say('Kolor statusu', 'Status colour', 'Колір статусу') },
+                      ]}
+                    />
+                  }
+                />
+                {([
+                  ['signNumber', Hash, say('Numer stacji', 'Station number', 'Номер станції'), say('eNB, a gdy go brak, kod stacji', 'eNB, or the station code when there is none', 'eNB, а якщо його немає, код станції')],
+                  ['signBands', Signal, say('Pasma', 'Bands', 'Діапазони'), 'B3, B7, n78'],
+                  ['signState', Clock, say('Status', 'Status', 'Статус'), say('Tylko gdy stacja nie jest jeszcze potwierdzona', 'Only when the station is not confirmed yet', 'Лише коли станцію ще не підтверджено')],
+                ] as const).map(([key, icon, title, hint]) => (
+                  <Item key={key} icon={icon} title={title} hint={hint} control={<Switch label={title} checked={settings[key]} onChange={v => updateSetting(key, v)} />} />
+                ))}
+                </> : <Item
                   stacked
                   icon={Tag}
                   title={t.settingsLabels}
@@ -358,7 +396,7 @@ export default function SettingsDialog({
                       ]}
                     />
                   }
-                />
+                />}
                 <Item
                   icon={Contrast}
                   title={t.settingsHighContrast}
