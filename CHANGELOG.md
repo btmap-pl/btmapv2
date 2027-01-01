@@ -1,5 +1,33 @@
 # Changelog BTMap
 
+## v2.3.0 (2027-01-01)
+
+Stacje z twoich tras na mapie, znaczniki z pasmami i profile.
+
+### Nowe
+- **Stacje z twoich tras na głównej mapie.** Stacje, które złapał twój telefon, a których nie ma jeszcze w bazie, są na mapie na czerwono, w oszacowanym miejscu. Po kliknięciu widać, jak dokładne jest to miejsce, kierunki sektorów i komórki. Widzisz je tylko ty i możesz je wyłączyć. W Polsce nic nie jest szacowane, bo miejsca stacji są w rejestrze UKE.
+- **Dodanie takiej stacji jednym kliknięciem.** „Dodaj tę stację” otwiera zwykły formularz, już wypełniony: operator, miejsce, adres, komórki z eNB, CID, PCI, EARFCN i TAC oraz azymuty. Zostaje wybrać konstrukcję i ewentualnie coś poprawić.
+- **Twoje zgłoszenia na mapie.** Stacja wysłana do sprawdzenia ma na mapie znak „Czeka na akceptację”. Widzisz ją ty, a po akceptacji wszyscy.
+- **Znaczniki z pasmami.** W Ustawieniach oprócz kółek, pinezek i etykiet można wybrać znacznik z logo sieci, numerem stacji i jej pasmami. Przy kilku sieciach na jednym maszcie każda ma swój wiersz.
+- **Kto pomógł przy stacji.** W panelu stacji widać, kto ją dodał, kto dopisał komórki, a kto zdjęcia. Osoby, których telefon zmierzył stację, są na liście tylko wtedy, gdy same się na to zgodzą.
+- **Poprawianie zgłoszeń przed zatwierdzeniem** i **powód odrzucenia**, który autor widzi w swoim profilu.
+- **Profile użytkowników:** zdjęcie, zmiana nicku, kraj i linki do mediów społecznościowych. Kliknięcie nicku otwiera profil tej osoby.
+
+### Zmiany
+- W tabeli komórek obok 4G i 5G jest **TAC** (w 2G i 3G LAC) zamiast powtórzonego ID stacji.
+- Linia zasięgu trzyma się drogi także na zakrętach tam, gdzie pomiary wysłała nowa aplikacja za zgodą użytkownika.
+- LTE 700 MHz (B28) jest na liście pasm dla Ukrainy.
+
+### Poprawki
+- Zdjęcia JPG, którym brakuje końcówki pliku, a które galeria w telefonie pokazuje normalnie, można już dodawać.
+- Nazwy pól komórki w formularzu stacji są przetłumaczone także na tabletach i telefonach.
+- Edycja stacji nie gubi TAC komórek 5G.
+- Ciemna mapa nie świeci na biało, zanim wczytają się jej fragmenty.
+- Po odświeżeniu strony mapa wraca tam, gdzie ją zostawiono.
+- Przy logowaniu wielkość liter w adresie e-mail nie ma znaczenia.
+- Okno ustawień mieści się na ekranie telefonu, a pasek nad mapą na ekranie tabletu.
+- Zakładka „Changelog” jest także po angielsku, a wersja 2.3.0 po ukraińsku.
+
 ## v2.2.1 (2027-01-01)
 
 Aktualizacja bezpieczeństwa.
@@ -10,17 +38,7 @@ Aktualizacja bezpieczeństwa.
 ### Poprawki
 - **Strona gotowa dla wyszukiwarek.** Każda zakładka ma własny adres, tytuł i opis (np. `/btmap/stats`), są `sitemap.xml` i `robots.txt`, a nieistniejące adresy zwracają 404. Pozycje menu można otworzyć w nowej karcie, a „wstecz” działa między mapą stacji i mapą zasięgu.
 - **Cieńsze linie na mapie zasięgu.** Zamiast plam szerszych niż 200 m zasięg jest linią mniej więcej szerokości ulicy, na stronie i w aplikacji. Pomiary nadal są zapisywane tylko w kwadratach po około 100 m, więc na zakrętach linia może ścinać róg.
-- **Linia zasięgu na drodze.** Serwer może zapamiętać średnie miejsce pomiarów w kwadracie, z dokładnością do około 10 m, i wtedy linia nie schodzi z drogi na zakrętach. Dotyczy to tylko pomiarów osób, które zgodzą się na to w nowej wersji aplikacji. Dla pozostałych nic się nie zmienia.
-- Ciemna mapa nie świeci już na biało, zanim wczytają się jej fragmenty.
 - **Zdjęcia z iPhone'a (HEIC)** można dodawać w każdej przeglądarce: w zgłoszeniu stacji, w galerii i w komentarzach. Strona zamienia je na JPG. Zdjęcie, którego nie da się otworzyć, nie blokuje już wysłania stacji, a komunikat mówi, które to i co z nim zrobić.
-- **Zdjęcia JPG bez końcówki pliku.** Galeria w telefonie pokazuje je normalnie, a strona odrzucała je z komunikatem „Nie udało się otworzyć zdjęcia”. Teraz można je dodać w zgłoszeniu, w galerii i w komentarzach. Gdy pliku naprawdę nie da się otworzyć, komunikat podaje jego format i rozmiar.
-- **Formularz stacji po angielsku i ukraińsku** na tabletach i telefonach: nazwy pól komórki (pasmo, azymut, tryb, rodzaj, uwagi) były tam po polsku.
-- **LTE 700 MHz (B28) na Ukrainie** w formularzu i w filtrze pasm. Kyivstar testował je w 2026 roku na 15 masztach w obwodzie lwowskim.
-- **Poprawianie zgłoszeń przed zatwierdzeniem.** Administrator otwiera zgłoszoną stację w tym samym formularzu, poprawia dane, komórki i zdjęcia, a potem zapisuje albo od razu zatwierdza. Zgłoszenie nadal należy do autora. W kolejce widać też komentarz autora.
-- **Powód odrzucenia.** Przy odrzucaniu zgłoszenia można wpisać powód. Autor widzi go w swoim profilu, a administratorzy w historii decyzji.
-- **Profile użytkowników.** W oknie konta można ustawić zdjęcie, zmienić nick, podać kraj i dodać linki do YouTube, TikToka, Instagrama, Facebooka, Telegrama, X i GitHuba. Zdjęcie jest kadrowane w kółku, zapisywane jako mały plik WebP i pokazuje się innym po akceptacji administratora. Po zmianie nicku wcześniejsze stacje, zdjęcia i komentarze zostają przy autorze.
-- **Profil innej osoby** otwiera się po kliknięciu nicku w komentarzach, przy zdjęciach i w rankingu. Adres e-mail nie jest pokazywany.
-- Edycja stacji nie gubi już TAC komórek 5G, a TAC sieci 5G może mieć 24 bity.
 - Link do btmap.pl udostępniony w mediach społecznościowych pokazuje obrazek mapy.
 - Przyciski kodu źródłowego i zgłaszania błędów na stronie „O bazie stacji” prowadzą pod aktualny adres repozytorium.
 
