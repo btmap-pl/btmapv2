@@ -1162,3 +1162,6 @@
     padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* What shows while tiles load: the ground colour of the dark map, not Leaflet's light grey. */
+[data-theme='dark'] .leaflet-container { background: #050506; }
