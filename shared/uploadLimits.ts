@@ -10,3 +10,6 @@ export const MAX_PHOTO_BODY_BYTES = Math.ceil((MAX_PHOTO_BYTES * 4) / 3) + 1024 
 
 /** Body limit for every other JSON endpoint. */
 export const MAX_JSON_BODY_BYTES = 1024 * 1024;
+
+/** Body limit for routes sent from the app: a day's drive is ~20 000 points of ~90 bytes. */
+export const MAX_TRACK_BODY_BYTES = 8 * 1024 * 1024;

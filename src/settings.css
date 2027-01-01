@@ -586,3 +586,13 @@
 .bts-badge.is-contrast {
   border: 1.5px solid #09090b;
 }
+
+/* One mast shared by several operators: a split marker. */
+.bts-site-dot {
+  background: transparent !important;
+  border: 0 !important;
+  overflow: visible !important;
+}
+.bts-site-dot svg { display: block; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.35)); cursor: pointer; }
+.bts-badge-dots { display: inline-flex; gap: 2px; }
+.bts-badge.bts-badge-site.is-selected .bts-badge-dot { box-shadow: 0 0 0 1px #ffffff; }

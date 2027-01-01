@@ -7,13 +7,14 @@ export default function ChangelogView() {
   const [selectedVer, setSelectedVer] = useState<string>(releases[0].version);
   const activeRelease = releases.find((r) => r.version === selectedVer) || releases[0];
   const isPl = lang === 'pl';
-  const locale = lang === 'en' ? 'en-US' : 'pl-PL';
+  const locale = lang === 'pl' ? 'pl-PL' : lang === 'uk' ? 'uk-UA' : 'en-US';
 
-  const format = (value: string, dayOnly = false) =>
+  // The start of the range leaves out the month and year it shares with the end.
+  const format = (value: string, end?: string) =>
     new Intl.DateTimeFormat(locale, {
       day: 'numeric',
-      month: dayOnly ? undefined : 'long',
-      year: dayOnly ? undefined : 'numeric',
+      month: end?.slice(0, 7) === value.slice(0, 7) ? undefined : 'long',
+      year: end?.slice(0, 4) === value.slice(0, 4) ? undefined : 'numeric',
       timeZone: 'UTC',
     }).format(new Date(`${value}T12:00:00Z`));
 
@@ -44,7 +45,7 @@ export default function ChangelogView() {
           <div className="changelog-meta">
             <strong>v{activeRelease.version}</strong>
             <span>
-              <time dateTime={activeRelease.from}>{format(activeRelease.from, true)}</time>
+              <time dateTime={activeRelease.from}>{format(activeRelease.from, activeRelease.to)}</time>
               {' – '}
               <time dateTime={activeRelease.to}>{format(activeRelease.to)}</time>
             </span>

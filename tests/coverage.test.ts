@@ -1,0 +1,141 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {openDatabase} from '../server/database.ts';
+import {createApp} from '../server/app.ts';
+import {addCoverage,coverageMeta,coverageQuality,coverageStats,coverageTile,ensureCoverageSchema} from '../server/coverage.ts';
+
+test('coverage keeps only grid counts and rejects implausible samples',()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);
+  const ok={lat:52.4192,lng:21.3044,mcc:'260',mnc:'01',tech:'LTE',band:'1800',rsrp:-105};
+  const accepted=addCoverage(db,{samples:[ok,{...ok,rsrp:-100},{...ok,lat:40},{...ok,mnc:'99'},{...ok,rsrp:5},{...ok,band:'foo'},{...ok,tech:'NR',band:'3500'}]});
+  assert.equal(accepted,3);
+  const rows=db.prepare('SELECT operator,tech,band,samples,rsrp_best FROM coverage ORDER BY tech').all();
+  assert.deepEqual(rows.map(r=>({...r})),[{operator:'Plus',tech:'5G',band:'3500',samples:1,rsrp_best:-105},{operator:'Plus',tech:'LTE',band:'1800',samples:2,rsrp_best:-100}]);
+  assert.equal(coverageMeta(db).layers.length,2);
+  assert.throws(()=>addCoverage(db,{samples:new Array(501).fill(ok)}));
+  db.close();
+});
+
+test('coverage tile is a png that is empty where nothing was measured',()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);
+  addCoverage(db,{samples:[{lat:52.4192,lng:21.3044,mcc:'260',mnc:'06',tech:'LTE',band:'800',rsrp:-95}]});
+  // z14 tile containing the point, and a far-away tile.
+  const z=14,n=2**z,x=Math.floor((21.3044+180)/360*n),r=52.4192*Math.PI/180,y=Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n);
+  const hit=coverageTile(db,z,x,y,{operator:'Play'}),miss=coverageTile(db,z,x+5,y,{operator:'Play'});
+  assert.equal(hit.subarray(1,4).toString(),'PNG');
+  assert.ok(hit.length>miss.length);
+  assert.equal(coverageTile(db,z,x,y,{operator:'Play',band:'1800'}).length,miss.length);
+  assert.throws(()=>coverageTile(db,z,x,y,{operator:'Nope'}));
+  db.close();
+});
+
+test('coverage api accepts samples and serves tiles',async()=>{
+  const db=openDatabase(':memory:');const server=createApp(db).listen(0);await once(server,'listening');
+  const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
+  const post=await fetch(`${base}/api/coverage`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({samples:[{lat:52.2,lng:21,mcc:'260',mnc:'02',tech:'LTE',band:'2600',rsrp:-90}]})});
+  assert.deepEqual(await post.json(),{accepted:1});
+  const meta=await (await fetch(`${base}/api/coverage/meta`)).json();
+  assert.equal(meta.layers[0].operator,'T-Mobile');
+  const tile=await fetch(`${base}/api/coverage/tiles/10/571/336.png?operator=T-Mobile`);
+  assert.equal(tile.headers.get('content-type'),'image/png');
+  assert.equal((await fetch(`${base}/api/coverage/tiles/10/99999/1.png?operator=T-Mobile`)).status,400);
+  server.close();db.close();
+});
+
+test('coverage stats give each operator its share of the measured area and of its bands',()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);
+  const at=(i:number)=>({lat:52.2+i*0.001,lng:21});
+  const samples=[
+    // Plus in 4 squares: 1800 everywhere, 800 in two; Play in 2 of the same squares, Orange in a fifth.
+    ...[0,1,2,3].map(i=>({...at(i),mcc:'260',mnc:'01',tech:'LTE',band:'1800',rsrp:-90})),
+    ...[0,1].map(i=>({...at(i),mcc:'260',mnc:'01',tech:'LTE',band:'800',rsrp:-115})),
+    ...[0,1].map(i=>({...at(i),mcc:'260',mnc:'06',tech:'LTE',band:'800',rsrp:-112})),
+    {...at(4),mcc:'260',mnc:'03',tech:'NR',band:'3600',rsrp:-100},
+  ];
+  addCoverage(db,{samples});
+  const s=coverageStats(db);
+  assert.equal(s.measured.cells,5);
+  assert.equal(s.measured.samples,samples.length);
+  assert.ok(s.measured.km2>0.05&&s.measured.km2<0.07);
+  const plus=s.operators.find(o=>o.operator==='Plus')!,play=s.operators.find(o=>o.operator==='Play')!;
+  assert.equal(plus.cells,4);
+  assert.ok(Math.abs(plus.percent-80)<0.2);
+  assert.ok(Math.abs(play.percent-40)<0.2);
+  // Plus: 1800 covers everything, 800 half; the best band decides the signal class.
+  assert.deepEqual(plus.bands.map(b=>[b.band,Math.round(b.percent)]),[['1800',100],['800',50]]);
+  assert.deepEqual(plus.quality,{good:100,fair:0,poor:0});
+  assert.deepEqual(play.quality,{good:0,fair:0,poor:100});
+  assert.equal(s.operators.find(o=>o.operator==='Orange')!.techs[0].tech,'5G');
+  assert.equal(coverageQuality('GSM',-80),'fair');
+  db.close();
+});
+
+test('romanian and ukrainian measurements land on their networks, including band 2 (1900)',()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);
+  const accepted=addCoverage(db,{samples:[
+    // Vodafone RO B2 in Baia Mare, Orange RO n78, Kyivstar LTE in Kyiv, lifecell B40.
+    {lat:47.66,lng:23.58,mcc:'226',mnc:'01',tech:'LTE',band:'1900',rsrp:-69},
+    {lat:47.66,lng:23.58,mcc:'226',mnc:'10',tech:'NR',band:'3500',rsrp:-95},
+    {lat:50.45,lng:30.52,mcc:'255',mnc:'03',tech:'LTE',band:'1800',rsrp:-90},
+    {lat:50.45,lng:30.52,mcc:'255',mnc:'06',tech:'LTE',band:'2300',rsrp:-100},
+  ]});
+  assert.equal(accepted,4);
+  assert.deepEqual(coverageStats(db,'RO').operators.map(o=>o.operator).sort(),['Orange RO','Vodafone RO']);
+  assert.ok(coverageStats(db,'UA').operators.some(o=>o.operator==='Kyivstar'));
+  db.close();
+});
+
+test('coverage by signal and by technology is drawn in the colours of its legend',async()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);ensureCoverageSchema(db); // adding the column twice is harmless
+  const at=(lat:number,tech:string,band:string,rsrp:number,ca?:unknown)=>({lat,lng:21.0008,mcc:'260',mnc:'06',tech,band,rsrp,ca});
+  addCoverage(db,{samples:[
+    at(52.2005,'LTE','800',-120),at(52.2005,'LTE','1800',-80), // the best band counts
+    at(52.2205,'LTE','1800',-100,true),at(52.2205,'GSM','900',-60),
+    at(52.2405,'NR','3500',-110),at(52.2605,'GSM','900',-80,true), // 4G+ is LTE only
+    at(52.2805,'LTE','1800',-100,'yes'),
+  ]});
+  assert.equal(coverageMeta(db).layers.find(l=>l.tech==='LTE'&&l.band==='1800')!.aggregated,1);
+  const {default:sharp}=await import('sharp');
+  const z=16,n=2**z;
+  const colour=async(lat:number,style:'signal'|'tech'|undefined)=>{
+    const px=(21.0008+180)/360*n*256,r=lat*Math.PI/180,py=(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n*256;
+    const tile=coverageTile(db,z,Math.floor(px/256),Math.floor(py/256),{operator:'Play',style});
+    const raw=await sharp(tile).raw().toBuffer(),i=(Math.floor(py%256)*256+Math.floor(px%256))*4;
+    return '#'+[0,1,2].map(c=>raw[i+c].toString(16).padStart(2,'0')).join('');
+  };
+  assert.deepEqual(await Promise.all([52.2005,52.2205,52.2405,52.2605,52.2805].map(l=>colour(l,'tech'))),['#4aa8ff','#1d4ed8','#c026d3','#8a94a3','#4aa8ff']);
+  assert.deepEqual(await Promise.all([52.2005,52.2205,52.2405].map(l=>colour(l,'signal'))),['#16a34a','#16a34a','#f97316']);
+  assert.equal(await colour(52.2005,undefined),'#8c6ec8');
+  db.close();
+});
+
+test('squares next to each other keep their own technology and join across tiles',async()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);
+  const samples=[];
+  for(let y=0;y<30;y++)for(let x=0;x<30;x++)samples.push({lat:52.2+y*0.001+0.0005,lng:21+x*0.0016+0.0008,mcc:'260',mnc:'06',tech:x<15?'LTE':'NR',band:x<15?'800':'3500',rsrp:-90});
+  for(let i=0;i<samples.length;i+=500)addCoverage(db,{samples:samples.slice(i,i+500)});
+  const {default:sharp}=await import('sharp');
+  const z=14,n=2**z,y=Math.floor((1-Math.log(Math.tan(52.215*Math.PI/180)+1/Math.cos(52.215*Math.PI/180))/Math.PI)/2*n);
+  const seen=new Map<string,number>();
+  for(let x=Math.floor((21+180)/360*n);x<=Math.floor((21.048+180)/360*n);x++){
+    const raw=await sharp(coverageTile(db,z,x,y,{operator:'Play',style:'tech'})).raw().toBuffer();
+    for(let i=0;i<raw.length;i+=4)if(raw[i+3]===200){const c='#'+[0,1,2].map(k=>raw[i+k].toString(16).padStart(2,'0')).join('');seen.set(c,(seen.get(c)??0)+1);}
+  }
+  const total=[...seen.values()].reduce((a,b)=>a+b,0),pure=(seen.get('#4aa8ff')??0)+(seen.get('#c026d3')??0);
+  assert.ok(pure/total>0.95,`mixed colours: ${(100-pure/total*100).toFixed(1)}%`);
+  db.close();
+});
+
+test('odrzucone pomiary są liczone według powodu, bez miejsca i sieci, a kafelki się od nich nie odświeżają',()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);
+  const kyiv={lat:50.45,lng:30.52,mcc:'255',mnc:'06',tech:'LTE',band:'1800',rsrp:-90,ca:true};
+  // Zakłócany GPS: telefon w sieci lifecell, a pozycja w Limie.
+  assert.equal(addCoverage(db,{samples:[{...kyiv,lat:-12.05,lng:-77.04},{...kyiv,lat:-12.05,lng:-77.04},{...kyiv,rsrp:5},{...kyiv,band:'x'},{...kyiv,mcc:'716'}]}),0);
+  addCoverage(db,{samples:[{...kyiv,lat:-12.05,lng:-77.04}]});
+  const rows=db.prepare("SELECT substr(key,20) AS why,value FROM coverage_meta WHERE key LIKE 'refused:%' ORDER BY why").all() as Array<{why:string;value:string}>;
+  assert.deepEqual(rows.map(r=>[r.why,r.value]),[['band','1'],['network','1'],['place','3'],['signal','1']]);
+  assert.equal(coverageMeta(db).version,'0');
+  assert.equal(addCoverage(db,{samples:[kyiv]}),1);
+  assert.notEqual(coverageMeta(db).version,'0');
+});

@@ -47,7 +47,7 @@ export default function AreaEvaluationDialog({
   onOpenTerrainProfile,
 }: Props) {
   const { lang } = useI18n();
-  const isEn = lang === 'en';
+  const isEn = lang !== 'pl';
 
   const presets = useMemo(() => [
     { label: isEn ? 'Building' : 'Budynek', radius: 150, area: '0.07 km²' },

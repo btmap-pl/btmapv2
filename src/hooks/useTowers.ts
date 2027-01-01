@@ -18,7 +18,7 @@ export function useTowers(filters:Filters,bounds:Bounds|null,search:string,mode:
       extraParams.source = effectiveSource;
     }
     const params=filterParams(filters, extraParams);
-    const timer=setTimeout(()=>api<TowerResult>(`/towers?${params}`,{signal:abort.signal}).then(data=>{setResult(data);setLoading(false);}).catch(e=>{if(e.name!=='AbortError'){setError(e.message);setLoading(false);}}),180);
+    const timer=setTimeout(()=>api<TowerResult>(`/towers?${params}`,{signal:abort.signal}).then(data=>{if(abort.signal.aborted)return;if(!data||!Array.isArray(data.items)){setError('Nie udało się wczytać stacji. Spróbuj ponownie.');setLoading(false);return;}setResult(data);setLoading(false);}).catch(e=>{if(e.name!=='AbortError'){setError(e.message);setLoading(false);}}),180);
     return()=>{clearTimeout(timer);abort.abort();};
   },[filters,bounds,search,mode,page,refresh]);
   return {result,loading,error};

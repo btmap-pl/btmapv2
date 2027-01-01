@@ -1,5 +1,101 @@
 # Changelog BTMap
 
+## v2.2.0 (2027-01-01)
+
+Analizator logów z tras i plików, zdjęcia i komentarze przy stacjach, wspólne maszty, historia komórek, mapa zasięgu według sygnału i technologii oraz język ukraiński.
+
+### Analizator logów
+- **Trasy z aplikacji BTMap Mobile**: mapa w kolorze sygnału, wykres RSRP, RSRQ i SNR, lista komórek, eksport CSV i usuwanie. Trasy widzi tylko ich właściciel po zalogowaniu.
+- **Stacje na trasie**: komórki są dopasowywane do stacji UKE w Polsce i do stacji BTMap w innych krajach. Orange i T-Mobile rozpoznawane są po wspólnych numerach N!. Gdy dopasowanie nie jest pewne, komórka zostaje na liście bez nazwy stacji.
+- **Dwie karty SIM**: trasę można przełączać między operatorami.
+- **Pliki z innych aplikacji**: zamiast trasy można otworzyć plik .ntm (NetMonster, BTMap Mobile), .clf w wersji 3 lub 4 albo .csv (Netmonitor, CellMapper, BTMap). Plik zostaje w przeglądarce; do porównania z bazą trafiają numery komórek i ich położenie, nic nie jest zapisywane.
+- **Porównanie z bazą**: każda komórka z trasy albo pliku ma stan: nowa na znanej stacji (zgadza się eNB lub gNB), nie ma w bazie, inne PCI, inny kanał lub TAC, w bazie. Listę można filtrować według stanu i sortować po każdej kolumnie, a różnice widać jako „w bazie → w logu”.
+- **Zgłoszenia zaznaczonych komórek**: przycisk „Zrób zgłoszenie” wysyła do administracji osobne zgłoszenie dla każdej zaznaczonej komórki. Komórki już zgłoszone nie wysyłają się drugi raz.
+- **Szacowanie położenia stacji** (poza Polską, bo tu położenia są w rejestrze UKE): przy komórce bez stacji w bazie można wskazać na mapie okrąg, w którym stoi maszt, i od razu zacząć dodawanie stacji. Liczone tylko z własnych tras użytkownika, w jego przeglądarce. Trasy z nowej wersji aplikacji zawierają odległość od masztu (Timing Advance): wystarczą już trzy, cztery takie pomiary z różnych miejsc. Z jednej prostej drogi wychodzą dwa miejsca, po jednym z każdej strony.
+- **Kierunki sektorów**: gdy miejsce masztu jest znane do 300 m, mapa pokazuje, dokąd skierowane są jego anteny, razem z możliwym odchyleniem.
+
+### Mapa zasięgu
+- **Trzy sposoby kolorowania**: sieć (kolor operatora, jak dotąd), siła sygnału w dBm i technologia (2G, 3G, 4G, 4G+, 5G), z legendą. 4G+ pokazuje się tam, gdzie telefon łączył kilka pasm LTE; zapisuje to dopiero nowa wersja aplikacji, więc starsze pomiary są pokazane jako 4G.
+
+### Karta stacji, zdjęcia i komentarze
+- **Nowy wygląd karty**: logo sieci, adres, konstrukcja i narzędzia na górze, a specyfikacja, azymuty, komentarze i zdjęcia w osobnych zakładkach. Azymuty na tarczy mają kolor operatora i pasma każdego sektora.
+- **Galeria zdjęć**: zdjęcie główne, podpis, miesiąc wykonania odczytany z pliku i podgląd na pełnym ekranie.
+- **Moderacja**: nowe zdjęcia i komentarze, ich zmiany i usunięcia zatwierdza administrator. Do tego czasu widzi je tylko autor.
+
+### Dodawanie stacji
+- **Stacja bez komórek**: wystarczy miejsce i adres, komórki można dodać później. Przy komórce wystarczy samo pasmo.
+- **Do 10 zdjęć** w jednym zgłoszeniu.
+- **ID stacji nadawane automatycznie** tam, gdzie nie ma numeru z rejestru, np. `BT_UA_…`.
+- **Kraj według mapy**: operatorzy, pasma i właściciele konstrukcji dopasowują się do miejsca pinezki. Rumunia i Ukraina mają własne listy właścicieli.
+- **Ikony typów konstrukcji** i nowe typy, m.in. maszt na dachu, wieża budynku i elewacja.
+- **Układ na telefon**: osobne zakładki Stacja i Komórki oraz przycisk wysyłania zawsze na ekranie.
+
+### Wspólne maszty i historia zmian
+- **Jeden maszt, kilka sieci**: stacje na tym samym maszcie mają wspólny znacznik w kolorach operatorów. Łączą się tylko wtedy, gdy autor zgłoszenia wskaże ten maszt.
+- **Historia komórek**: widać dodane, usunięte i zmienione komórki oraz poprzednią i nową wartość każdego pola.
+
+### Język, statystyki i konto
+- **Ukraiński** obok polskiego i angielskiego. Przy pierwszej wizycie strona wybiera język przeglądarki. Formularz stacji jest przetłumaczony na wszystkie trzy języki.
+- **Statystyki krajów** przełączane flagami.
+- **Ranking współtwórców**: trasy, pomiary zasięgu i stacje, tylko dla osób, które wyraziły na to zgodę.
+
+### Panel administratora
+- **Nowy panel**: przegląd, użytkownicy, decyzje, komentarze, zasięg i synchronizacje.
+- **Komórki z logów w moderacji**: karta z porównaniem wartości z bazy i z logu. Zatwierdzenie zmienia tylko tę jedną komórkę. Gdy żadna stacja nie ma tego numeru, administrator wskazuje ją na liście najbliższych albo dodaje nową.
+- Zgłoszenia można przeglądać według rodzaju, a rozpatrzenie zgłoszenia nie zatrzymuje już serwera na kilka sekund.
+
+### Poprawki
+- Mapa nie przestaje działać, gdy zapytanie o stacje zostanie przerwane, a po pojedynczym błędzie strona sama się odświeża.
+- Pasma stacji z UKE nie oznaczają się jako zmienione, gdy w stacji zmieniono tylko jedną komórkę.
+- Liczba pasm w karcie stacji liczy pasma, a nie komórki.
+- Edycja stacji BTMap otwiera formularz w trybie aktualizacji, z jej komórkami i zdjęciami.
+- Mapa zasięgu przyjmuje pomiary z pasma 2 (1900 MHz) z Rumunii.
+- Import radiolinii odczytuje znaki specjalne z wykazu UKE tylko raz.
+
+## v2.1.0 (2026-12-19)
+
+Pierwsze publiczne wydanie BTMap v2 pod adresem btmap.pl.
+
+### Aplikacja na telefon (PWA)
+- **BTMap na ekranie głównym**: stronę można dodać do ekranu głównego iPhone'a i Androida. Otwiera się wtedy w osobnym oknie bez paska przeglądarki, z ikoną BTMap, i uwzględnia wycięcia ekranu. Szkielet strony jest w pamięci telefonu, więc start jest szybki; dane stacji i mapy zawsze idą z sieci.
+
+### Mapa zasięgu
+- **Zasięg z pomiarów użytkowników** aplikacji BTMap Mobile: kwadraty ~100 m w kolorze operatora, z filtrem pasma. Kafelki nie tną już plam na krawędziach, a stacje można na tej mapie ukryć.
+- **Statystyki pokrycia**: udział zmierzonego obszaru dla każdego operatora i pasma, osobno dla Polski, Rumunii i Ukrainy.
+
+### Ukraina na mapie
+- **Stacje, statystyki i mapa zasięgu Ukrainy**: Kyivstar, Vodafone UA i lifecell w ich kolorach; 3Mob liczy się jako Vodafone UA, bo korzysta z jego sieci. Ukraiński regulator nie publikuje wykazu stacji, więc są tylko dane społeczności.
+
+### Konto
+- **Logowanie przez Google**. Konto z tym samym potwierdzonym adresem e-mail zostaje połączone z kontem Google.
+
+### Dodawanie stacji
+- **Ten sam maszt**: przy dodawaniu stacji z UKE można wskazać na mapie stację z bazy BTMap na tym samym maszcie, a nowa stacja przejmie jej położenie.
+
+### Rumunia na mapie
+- **Stacje z Rumunii**: ponad 700 stacji Orange RO, Vodafone RO, Telekom RO i Digi RO z bazy NetMonstera użytkownika z Rumunii (za jego zgodą). Komórki wpisane pod kilkoma sieciami (współdzielenie RAN) trafiają do operatora, pod którym widziano je najczęściej.
+- **Filtry dopasowują się do kraju** na środku mapy: w Rumunii operatorzy RO i rumuńskie pasma, bez województw; wybory, których nie ma w nowym kraju, same się czyszczą.
+- **Dodawanie stacji w Rumunii**: formularz startuje w miejscu, które oglądasz, operatorzy i plan pasm zależą od kraju pinezki, walidacja sprawdza pasmo zamiast polskich zakresów operatorów.
+- **Wyszukiwarka**: prefiks `226 10` wskazuje Orange RO (`226 01` Vodafone, `226 03` Telekom, `226 05` Digi).
+- Rumuński regulator (ANCOM) nie publikuje wykazu stacji, więc w Rumunii są tylko dane społeczności.
+
+### Statystyki Rumunii
+- **Nowa sekcja „Rumunia”** w statystykach: liczba stacji i komórek, operatorzy RO w ich kolorach, technologie, pasma z podziałem na operatorów i stacje w każdym okręgu (județ, z kodu w nazwie stacji, np. „MM” → Maramureș). Statystyki Polski liczą tylko stacje w Polsce.
+- Komórki z bazy BTMap liczą się w statystykach jako pojedyncze komórki (a nie 3 sektory), a pasma „1800 (b3)” trafiają do „1800”.
+
+### Komórki w karcie stacji
+- **Tabela jak w logu NetMonstera**: komórki z bazy BTMap w kolumnach Pasmo, Azymut, eNBID/gNBID, CLID, ECI/NCI, PCI, EARFCN (z częstotliwością MHz) i Notatki; w nagłówku technologii TAC/LAC.
+- **Nowe komórki na zielono, zmienione na żółto** przez 30 dni, z datą dodania lub zmiany. Daty zapisują się przy każdej zmianie stacji; nowe pozwolenia UKE też podświetlają się na zielono.
+- **Edycja stacji z bazy BTMap** zmienia ją na miejscu zamiast tworzyć kopię.
+
+### Opcje tylko tam, gdzie działają
+- Poza Polską pasek mapy, filtry i karta stacji pokazują tylko to, co ma dane: bez mapy zasięgu, warstw PEM i radiolinii, wyboru źródła UKE, CDMA/IoT, audytu operatorów i profilu terenu (wymaga parametrów anten z SI2PEM).
+
+### Poprawki
+- **Filtr pasm** obejmuje komórki z bazy BTMap zapisane jako „1800 (b3)”.
+- **Karta stacji**: dla komórek społeczności zamiast pustego pola pozwolenia widać eNB:CID, PCI i EARFCN; raporty SI2PEM tylko dla stacji w Polsce.
+- **Statystyki** liczą tylko stacje w Polsce.
+
 ## v2.0.4 (2026-11-15)
 
 Wyszukiwanie komórek 5G SA prosto z NetMonstera, odnajdywanie stacji Play po gNB/eNB, rzeczywiste wysokości anten z Rejestru Urządzeń UKE, odświeżone statystyki i formularz zgłoszeń oraz seria poprawek synchronizacji, bezpieczeństwa i mapy.

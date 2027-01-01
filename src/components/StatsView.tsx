@@ -1,3 +1,4 @@
+import { ROMANIAN_OPERATORS, UKRAINIAN_OPERATORS } from '../../shared/countries';
 import { useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from 'react';
 import {
   Activity,
@@ -7,6 +8,7 @@ import {
   Database,
   Info,
   Layers,
+  Map as MapIcon,
   MapPin,
   Radio,
   RadioTower,
@@ -17,12 +19,27 @@ import {
   Zap,
   X,
 } from 'lucide-react';
-import type { Health } from '../types';
+import type { Health, User } from '../types';
+import { ContributorsView } from './ContributorsView';
 import { api, formatNumber } from '../lib/api';
 import { useI18n } from '../lib/i18n';
+import { CountrySwitch, type FlagCountry } from './CountryFlag';
 import '../stats.css';
 
-export type StatsSection = 'uke' | 'radiolines' | 'btmap' | 'growth' | 'quality';
+/** The country last chosen in statistics, kept per browser. */
+export function readStatsCountry(): FlagCountry {
+  try { const saved = localStorage.getItem('btmap-stats-country'); return saved === 'RO' || saved === 'UA' ? saved : 'PL'; } catch { return 'PL'; }
+}
+function saveStatsCountry(c: FlagCountry) {
+  try { localStorage.setItem('btmap-stats-country', c); } catch { /* private mode */ }
+}
+
+/** Sections that exist for a country: Romania and Ukraine have no UKE registry, radio links or growth data. */
+export function statsSectionsFor(country: FlagCountry): StatsSection[] {
+  return country === 'PL' ? ['uke', 'radiolines', 'btmap', 'coverage', 'contributors', 'growth', 'quality'] : ['btmap', 'coverage', 'contributors'];
+}
+
+export type StatsSection = 'uke' | 'radiolines' | 'btmap' | 'romania' | 'ukraine' | 'coverage' | 'contributors' | 'growth' | 'quality';
 
 interface StatsGrowthOperatorBar {
   operator: string;
@@ -229,15 +246,27 @@ interface Segment {
 }
 
 /** Sums counts per network operator in the fixed order, with every other licensee in one "Others" segment. */
-function operatorSegments(parts: Array<{ operator: string; count: number }>, othersLabel: string): Segment[] {
+/** Networks of another country, matched by exact name (Romania). */
+type Primaries = Array<{ name: string; color: string }>;
+const RO_PRIMARIES: Primaries = ROMANIAN_OPERATORS.map(op => ({ name: op.name, color: op.color }));
+const UA_PRIMARIES: Primaries = UKRAINIAN_OPERATORS.map(op => ({ name: op.name, color: op.color }));
+/** Countries whose stations come only from the community, by statistics section. */
+const FOREIGN: Partial<Record<StatsSection, { code: 'RO' | 'UA'; primaries: Primaries; pl: string; en: string; inPl: string }>> = {
+  romania: { code: 'RO', primaries: RO_PRIMARIES, pl: 'Rumunia', en: 'Romania', inPl: 'w Rumunii' },
+  ukraine: { code: 'UA', primaries: UA_PRIMARIES, pl: 'Ukraina', en: 'Ukraine', inPl: 'na Ukrainie' },
+};
+
+function operatorSegments(parts: Array<{ operator: string; count: number }>, othersLabel: string, primaries?: Primaries): Segment[] {
   const sums = new Map<string, number>();
   const others = new Map<string, number>();
   for (const part of parts) {
-    const primary = primaryOperator(part.operator);
+    const primary = primaries ? (primaries.some(p => p.name === part.operator) ? part.operator : null) : primaryOperator(part.operator);
     if (primary) sums.set(primary, (sums.get(primary) || 0) + part.count);
     else if (part.count > 0) others.set(part.operator, (others.get(part.operator) || 0) + part.count);
   }
-  const segments: Segment[] = PRIMARY_OPS.map((op) => ({ key: op, label: op, value: sums.get(op) || 0, color: OP_COLORS[op] }));
+  const segments: Segment[] = primaries
+    ? primaries.map((op) => ({ key: op.name, label: op.name, value: sums.get(op.name) || 0, color: op.color }))
+    : PRIMARY_OPS.map((op) => ({ key: op, label: op, value: sums.get(op) || 0, color: OP_COLORS[op] }));
   const otherTotal = [...others.values()].reduce((a, b) => a + b, 0);
   if (otherTotal > 0) {
     segments.push({
@@ -258,6 +287,23 @@ function formatPct(value: number): string {
   if (value < 0.1) return '<0,1%';
   return `${percentFormat.format(value)}%`;
 }
+/** Crowdsourced coverage per operator, from /api/coverage/stats. */
+interface CoverageShare { cells: number; km2: number; percent: number }
+interface CoverageStats {
+  version: string;
+  measured: { cells: number; km2: number; samples: number };
+  operators: Array<CoverageShare & {
+    operator: string;
+    avgDbm: number | null;
+    quality: { good: number; fair: number; poor: number };
+    techs: Array<CoverageShare & { tech: string }>;
+    bands: Array<CoverageShare & { tech: string; band: string; avgDbm: number }>;
+  }>;
+}
+const QUALITY_COLORS = { good: '#22c55e', fair: '#eab308', poor: '#ef4444' } as const;
+const coverageColor = (op: string) => OP_COLORS[op] ?? [...ROMANIAN_OPERATORS, ...UKRAINIAN_OPERATORS].find((o) => o.name === op)?.color ?? OTHERS_COLOR;
+const formatArea = (km2: number) => `${new Intl.NumberFormat('pl-PL', { maximumFractionDigits: km2 < 10 ? 2 : km2 < 100 ? 1 : 0 }).format(km2)} km²`;
+
 const formatKm = (value: number) => `${new Intl.NumberFormat('pl-PL', { maximumFractionDigits: value < 100 ? 1 : 0 }).format(value)} km`;
 
 export function StatsView({
@@ -266,22 +312,46 @@ export function StatsView({
   onRetry,
   section: externalSection,
   onSectionChange,
+  country: externalCountry,
+  onCountryChange,
+  user = null,
+  onUserChange = () => {},
+  onSignIn = () => {},
 }: {
   health: Health | null;
   error: string;
   onRetry: () => void;
   section?: StatsSection;
   onSectionChange?: (s: StatsSection) => void;
+  country?: FlagCountry;
+  onCountryChange?: (c: FlagCountry) => void;
+  user?: User | null;
+  onUserChange?: (u: User) => void;
+  onSignIn?: () => void;
 }) {
   const { lang } = useI18n();
   const isPl = lang === 'pl';
 
   const [internalSection, setInternalSection] = useState<StatsSection>('uke');
-  const activeSection = externalSection ?? internalSection;
+  const requested = externalSection ?? internalSection;
   const setSection = (next: StatsSection) => {
     setInternalSection(next);
     onSectionChange?.(next);
   };
+  // The country is a switch above every view, not a section of its own. Romania and Ukraine have
+  // community stations and measured coverage only, so other views show their station statistics.
+  const [internalCountry, setInternalCountry] = useState<FlagCountry>(readStatsCountry);
+  const country = externalCountry ?? internalCountry;
+  const setCountry = (next: FlagCountry) => {
+    setInternalCountry(next);
+    saveStatsCountry(next);
+    onCountryChange?.(next);
+  };
+  const activeSection: StatsSection = requested === 'coverage' || requested === 'contributors' ? requested
+    : country === 'RO' ? 'romania'
+    : country === 'UA' ? 'ukraine'
+    : requested === 'romania' || requested === 'ukraine' ? 'uke'
+    : requested;
 
   const [stats, setStats] = useState<TelecomStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -299,10 +369,29 @@ export function StatsView({
   };
 
   const apiSource = activeSection === 'growth' ? growthSource : (activeSection === 'btmap' ? 'BTMAP' : 'UKE');
+  // Romania is its own data set (community stations only).
+  const apiKey: 'UKE' | 'BTMAP' | 'RO' | 'UA' = FOREIGN[activeSection]?.code ?? apiSource;
 
   const statsCacheRef = useRef<Record<string, TelecomStats>>({});
 
-  const fetchStats = useCallback((src: 'UKE' | 'BTMAP') => {
+  // Measured coverage has its own endpoint and is loaded only for its section.
+  const [coverage, setCoverage] = useState<CoverageStats | null>(null);
+  const [coverageError, setCoverageError] = useState('');
+  const [coverageLoading, setCoverageLoading] = useState(false);
+  const coverageCountry = country;
+  const loadCoverage = useCallback(() => {
+    setCoverageLoading(true);
+    setCoverageError('');
+    api<CoverageStats>(`/coverage/stats?country=${coverageCountry}`)
+      .then(setCoverage)
+      .catch((e) => setCoverageError(e.message || (isPl ? 'Nie udało się pobrać statystyk zasięgu.' : 'Failed to load coverage statistics.')))
+      .finally(() => setCoverageLoading(false));
+  }, [isPl, coverageCountry]);
+  useEffect(() => {
+    if (activeSection === 'coverage') loadCoverage();
+  }, [activeSection, loadCoverage]);
+
+  const fetchStats = useCallback((src: 'UKE' | 'BTMAP' | 'RO' | 'UA') => {
     if (statsCacheRef.current[src]) {
       setStats(statsCacheRef.current[src]);
       setLoading(false);
@@ -312,7 +401,7 @@ export function StatsView({
       setError('');
     }
 
-    api<TelecomStats>(`/stats?source=${src}`)
+    api<TelecomStats>(src === 'RO' || src === 'UA' ? `/stats?country=${src}` : `/stats?source=${src}`)
       .then((data) => {
         statsCacheRef.current[src] = data;
         setStats(data);
@@ -328,7 +417,10 @@ export function StatsView({
   }, [isPl]);
 
   useEffect(() => {
-    fetchStats(apiSource);
+    // The ranking has its own endpoint.
+    if (activeSection === 'contributors') return;
+    fetchStats(apiKey);
+    if (apiKey === 'RO' || apiKey === 'UA') return;
     const otherSource: 'UKE' | 'BTMAP' = apiSource === 'UKE' ? 'BTMAP' : 'UKE';
     if (!statsCacheRef.current[otherSource]) {
       api<TelecomStats>(`/stats?source=${otherSource}`)
@@ -337,7 +429,7 @@ export function StatsView({
         })
         .catch(() => {});
     }
-  }, [apiSource, fetchStats]);
+  }, [activeSection, apiKey, apiSource, fetchStats]);
 
   const othersLabel = isPl ? 'Pozostali' : 'Others';
 
@@ -394,6 +486,8 @@ export function StatsView({
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  if (activeSection === 'contributors') return <ContributorsView user={user} onUserChange={onUserChange} onSignIn={onSignIn} />;
 
   if (error || healthError) {
     return (
@@ -749,7 +843,7 @@ export function StatsView({
     );
   };
 
-  const legendSegments = operatorSegments([], othersLabel).concat([{ key: '__others', label: othersLabel, value: 0, color: OTHERS_COLOR }]);
+  const legendSegments = operatorSegments([], othersLabel, FOREIGN[activeSection]?.primaries).concat([{ key: '__others', label: othersLabel, value: 0, color: OTHERS_COLOR }]);
 
   const segmentedControl = <T extends string>(value: T, options: Array<{ value: T; label: string }>, onChange: (next: T) => void, label: string) => (
     <div className="gr-segmented st-filter" role="group" aria-label={label}>
@@ -761,13 +855,16 @@ export function StatsView({
     </div>
   );
 
-  const titles: Record<Exclude<StatsSection, 'growth'>, { pl: string; en: string }> = {
+  const titles: Record<Exclude<StatsSection, 'growth' | 'contributors'>, { pl: string; en: string }> = {
     uke: { pl: 'Rejestr UKE', en: 'UKE registry' },
     radiolines: { pl: 'Radiolinie UKE', en: 'UKE radio links' },
     btmap: { pl: 'Baza BTMap', en: 'BTMap database' },
+    romania: { pl: 'Rumunia', en: 'Romania' },
+    ukraine: { pl: 'Ukraina', en: 'Ukraine' },
+    coverage: { pl: 'Zasięg z pomiarów', en: 'Measured coverage' },
     quality: { pl: 'Jakość danych', en: 'Data quality' },
   };
-  const section = activeSection as Exclude<StatsSection, 'growth'>;
+  const section = activeSection as Exclude<StatsSection, 'growth' | 'contributors'>;
   const dq = stats?.dataQuality;
   const metaLine =
     section === 'uke'
@@ -776,20 +873,32 @@ export function StatsView({
       ? dq?.radiolinesUpdatedAt ? (isPl ? `Pozwolenia na linie radiowe · aktualizacja ${dq.radiolinesUpdatedAt.slice(0, 10)}` : `Radio link permits · updated ${dq.radiolinesUpdatedAt.slice(0, 10)}`) : (isPl ? 'Pozwolenia na linie radiowe' : 'Radio link permits')
       : section === 'btmap'
       ? (isPl ? 'Stacje zgłoszone i zweryfikowane przez społeczność' : 'Stations submitted and verified by the community')
+      : section === 'romania'
+      ? (isPl ? 'Stacje społeczności (NetMonster i zgłoszenia) · ANCOM nie publikuje wykazu stacji' : 'Community stations (NetMonster and submissions) · ANCOM publishes no station registry')
+      : section === 'ukraine'
+      ? (isPl ? 'Stacje społeczności (NetMonster i zgłoszenia) · rejestry UCRF nie są publiczne' : 'Community stations (NetMonster and submissions) · UCRF registries are not public')
+      : section === 'coverage'
+      ? (isPl ? 'Pomiary sygnału z aplikacji BTMap · siatka ~100 m' : 'Signal measurements from the BTMap app · ~100 m grid')
       : (isPl ? 'Kompletność danych i stan źródeł' : 'Completeness and source status');
 
   // ---------------------------------------------------------------------------
   // Registry / BTMap view
   // ---------------------------------------------------------------------------
   const renderStations = (s: TelecomStats) => {
-    const isBtmap = section === 'btmap';
+    const foreign = FOREIGN[section];
+    const isBtmap = section === 'btmap' || !!foreign;
+    const primaries = foreign?.primaries;
     const total = s.summary.totalTowers;
     if (isBtmap && total === 0) {
       return (
         <div className="gr-notice" role="note">
           <Info size={16} aria-hidden="true" />
           <span>
-            {isPl
+            {foreign
+              ? isPl
+                ? `Nie ma jeszcze stacji ${foreign.inPl}. Dodaj je z widoku mapy albo prześlij log NetMonstera (.ntm) do zaimportowania.`
+                : `No stations in ${foreign.en} yet. Add them from the map or send a NetMonster log (.ntm) to import.`
+              : isPl
               ? `Baza BTMap nie ma jeszcze zatwierdzonych stacji. W rejestrze UKE jest ${formatNumber(s.summary.ukeTowers)} lokalizacji – stacje możesz dodawać z widoku mapy.`
               : `The BTMap database has no approved stations yet. The UKE registry holds ${formatNumber(s.summary.ukeTowers)} locations – add stations from the map.`}
           </span>
@@ -797,16 +906,18 @@ export function StatsView({
       );
     }
     const nr = s.technologies.find((t) => t.tech === '5G');
-    const opSegments = operatorSegments(s.operators.map((o) => ({ operator: o.name, count: o.towers })), othersLabel).filter((x) => x.value > 0);
+    const opSegments = operatorSegments(s.operators.map((o) => ({ operator: o.name, count: o.towers })), othersLabel, primaries).filter((x) => x.value > 0);
     const techNames: Record<string, string> = { '5G': '5G NR', LTE: 'LTE', UMTS: 'UMTS', GSM: 'GSM', 'GSM-R': 'GSM-R', IOT: 'IoT', CDMA: 'CDMA' };
     const unitStations = isPl ? 'stacji' : 'sites';
     const bandTech = (tech: string) => (tech === '5G' ? 'NR' : tech);
     return (
       <>
         <div className="st-tiles">
-          {tile(isBtmap ? (isPl ? 'Stacje w bazie' : 'Stations') : (isPl ? 'Lokalizacje w rejestrze' : 'Registry locations'), formatNumber(total), isBtmap ? (isPl ? 'zatwierdzone stacje BTMap' : 'approved BTMap stations') : (isPl ? 'unikalne lokalizacje stacji' : 'unique station locations'), <RadioTower size={16} />)}
+          {tile(isBtmap ? (isPl ? 'Stacje w bazie' : 'Stations') : (isPl ? 'Lokalizacje w rejestrze' : 'Registry locations'), formatNumber(total), isBtmap ? (foreign ? (isPl ? `stacje społeczności ${foreign.inPl}` : `community stations in ${foreign.en}`) : isPl ? 'zatwierdzone stacje BTMap' : 'approved BTMap stations') : (isPl ? 'unikalne lokalizacje stacji' : 'unique station locations'), <RadioTower size={16} />)}
           {isBtmap
-            ? tile(isPl ? 'Sektory' : 'Sectors', formatNumber(s.summary.totalCells), isPl ? 'z danymi komórek' : 'with cell data', <Layers size={16} />)
+            ? foreign
+              ? tile(isPl ? 'Komórki' : 'Cells', formatNumber(s.summary.totalCells), total > 0 ? (isPl ? `średnio ${percentFormat.format(s.summary.totalCells / total)} na stację` : `${percentFormat.format(s.summary.totalCells / total)} per site on average`) : undefined, <Layers size={16} />)
+              : tile(isPl ? 'Sektory' : 'Sectors', formatNumber(s.summary.totalCells), isPl ? 'z danymi komórek' : 'with cell data', <Layers size={16} />)
             : tile(isPl ? 'Pozwolenia radiowe' : 'Radio permits', formatNumber(s.summary.totalPermits), total > 0 ? (isPl ? `średnio ${percentFormat.format(s.summary.totalPermits / total)} na lokalizację` : `${percentFormat.format(s.summary.totalPermits / total)} per location on average`) : undefined, <Layers size={16} />)}
           {tile(isPl ? 'Stacje 5G NR' : '5G NR sites', formatNumber(nr?.towers ?? 0), isPl ? `${formatPct(share(nr?.towers ?? 0, total))} wszystkich stacji` : `${formatPct(share(nr?.towers ?? 0, total))} of all sites`, <Signal size={16} />)}
           {tile(isPl ? 'Stacje 5G C-Band' : '5G C-Band sites', formatNumber(s.dataQuality.fiveGCBandTowers), isPl ? `pasmo n78 · ${formatPct(share(s.dataQuality.fiveGCBandTowers, total))} stacji` : `n78 · ${formatPct(share(s.dataQuality.fiveGCBandTowers, total))} of sites`, <Zap size={16} />)}
@@ -846,7 +957,7 @@ export function StatsView({
                       </>
                     ),
                     total: b.total,
-                    segments: operatorSegments(b.operators, othersLabel),
+                    segments: operatorSegments(b.operators, othersLabel, primaries),
                   })),
                   unitStations
                 )
@@ -871,13 +982,15 @@ export function StatsView({
               ),
             }
           )}
-          {card(
-            isPl ? 'Województwa' : 'Provinces',
-            isPl ? 'Stacje w każdym województwie, z podziałem na operatorów' : 'Sites per province, split by operator',
+          {section !== 'ukraine' && card(
+            section === 'romania' ? (isPl ? 'Okręgi (județe)' : 'Counties (județe)') : (isPl ? 'Województwa' : 'Provinces'),
+            section === 'romania'
+              ? (isPl ? 'Stacje w każdym okręgu (z kodu w nazwie stacji), z podziałem na operatorów' : 'Sites per county (from the code in the site name), split by operator')
+              : (isPl ? 'Stacje w każdym województwie, z podziałem na operatorów' : 'Sites per province, split by operator'),
             <>
               {legend(legendSegments)}
               {stacked(
-                s.provinces.filter((p) => p.total > 0).map((p) => ({ key: p.province, name: p.province, label: <span>{p.province}</span>, total: p.total, segments: operatorSegments(p.operators, othersLabel) })),
+                s.provinces.filter((p) => p.total > 0).map((p) => ({ key: p.province, name: p.province, label: <span>{p.province}</span>, total: p.total, segments: operatorSegments(p.operators, othersLabel, primaries) })),
                 unitStations
               )}
             </>,
@@ -1029,6 +1142,118 @@ export function StatsView({
     );
   };
 
+  // ---------------------------------------------------------------------------
+  // Measured coverage view
+  // ---------------------------------------------------------------------------
+  const renderCoverage = (c: CoverageStats) => {
+    if (c.measured.cells === 0) {
+      return (
+        <div className="gr-notice" role="note">
+          <Info size={16} aria-hidden="true" />
+          <span>{isPl ? 'Brak jeszcze pomiarów zasięgu. Pojawią się, gdy użytkownicy aplikacji BTMap je prześlą.' : 'No coverage measurements yet. They appear once BTMap app users send them.'}</span>
+        </div>
+      );
+    }
+    const ops = [...c.operators].sort((a, b) => b.percent - a.percent);
+    const best = ops[0];
+    const techNames: Record<string, string> = { '5G': '5G NR', LTE: 'LTE', UMTS: 'UMTS', GSM: 'GSM' };
+    const bandTech = (tech: string) => (tech === '5G' ? 'NR' : tech);
+    const percentRows = (rows: Array<{ key: string; name: string; label: ReactNode; percent: number; color: string; note: string }>) => (
+      <ul className="st-rank">
+        {rows.map((r) => (
+          <li key={r.key} className="st-rank-row" title={`${r.name}: ${formatPct(r.percent)} · ${r.note}`}>
+            <span className="st-rank-label">{r.label}</span>
+            <span className="st-rank-track" aria-hidden="true">
+              <span className="st-rank-fill" style={{ width: `${Math.min(100, r.percent)}%`, background: r.color }} />
+            </span>
+            <span className="st-rank-value">{formatPct(r.percent)}</span>
+            <span className="st-rank-note">{r.note}</span>
+          </li>
+        ))}
+      </ul>
+    );
+    const qualityLabels = { good: isPl ? 'dobry' : 'good', fair: isPl ? 'średni' : 'fair', poor: isPl ? 'słaby' : 'weak' };
+    return (
+      <>
+        <div className="st-tiles">
+          {tile(isPl ? 'Zmierzony obszar' : 'Measured area', formatArea(c.measured.km2), isPl ? `${formatNumber(c.measured.cells)} pól siatki ~100 m` : `${formatNumber(c.measured.cells)} squares of ~100 m`, <MapIcon size={16} />)}
+          {tile(isPl ? 'Pomiary' : 'Measurements', formatNumber(c.measured.samples), isPl ? 'odczyty sygnału z telefonów' : 'signal readings from phones', <Activity size={16} />)}
+          {best && tile(isPl ? 'Największe pokrycie' : 'Widest coverage', best.operator, isPl ? `${formatPct(best.percent)} zmierzonego obszaru` : `${formatPct(best.percent)} of the measured area`, <Signal size={16} />)}
+          {tile(isPl ? 'Operatorzy' : 'Operators', formatNumber(ops.length), isPl ? 'z pomiarami zasięgu' : 'with coverage measurements', <RadioTower size={16} />)}
+        </div>
+
+        <div className="st-grid">
+          {card(
+            isPl ? 'Pokrycie zasięgiem' : 'Coverage',
+            isPl ? 'Część zmierzonego obszaru, na której telefon miał sieć operatora' : 'Share of the measured area where the phone had the operator\'s network',
+            percentRows(ops.map((o) => ({
+              key: o.operator, name: o.operator, label: dotLabel(o.operator, coverageColor(o.operator)), percent: o.percent,
+              color: coverageColor(o.operator), note: formatArea(o.km2),
+            })))
+          )}
+          {card(
+            isPl ? 'Jakość sygnału' : 'Signal quality',
+            isPl ? 'Najlepsze pasmo w każdym polu: dobry ≥ −95 dBm, średni ≥ −110 dBm (LTE/5G RSRP)' : 'Best band in each square: good ≥ −95 dBm, fair ≥ −110 dBm (LTE/5G RSRP)',
+            <>
+              {legend((['good', 'fair', 'poor'] as const).map((q) => ({ key: q, label: qualityLabels[q], value: 0, color: QUALITY_COLORS[q] })))}
+              <ul className="st-stack">
+                {ops.map((o) => (
+                  <li
+                    key={o.operator}
+                    className="st-stack-row"
+                    title={[o.operator, ...(['good', 'fair', 'poor'] as const).map((q) => `${qualityLabels[q]}: ${formatPct(o.quality[q])}`), o.avgDbm != null ? `${isPl ? 'średnio' : 'average'} ${o.avgDbm} dBm` : ''].filter(Boolean).join('\n')}
+                  >
+                    <span className="st-stack-label">{dotLabel(o.operator, coverageColor(o.operator))}</span>
+                    <span className="st-stack-track" aria-hidden="true">
+                      <span className="st-stack-bar" style={{ width: '100%' }}>
+                        {(['good', 'fair', 'poor'] as const).filter((q) => o.quality[q] > 0).map((q) => (
+                          <span key={q} style={{ flexGrow: o.quality[q], background: QUALITY_COLORS[q] }} />
+                        ))}
+                      </span>
+                    </span>
+                    <span className="st-stack-value">{formatPct(o.quality.good)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="st-card-note">
+                {isPl ? 'Liczba po prawej: udział dobrego sygnału. ' : 'Figure on the right: share of good signal. '}
+                {ops.map((o) => `${o.operator} ${isPl ? 'śr.' : 'avg'} ${o.avgDbm ?? '—'} dBm`).join('  ·  ')}
+              </p>
+            </>
+          )}
+          {ops.map((o) => card(
+            isPl ? `Pasma · ${o.operator}` : `Bands · ${o.operator}`,
+            isPl ? `Część zasięgu ${o.operator} (${formatArea(o.km2)}), na której zmierzono dane pasmo` : `Share of ${o.operator}'s coverage (${formatArea(o.km2)}) where the band was measured`,
+            <>
+              <p className="st-card-note">
+                {o.techs.map((t) => `${techNames[t.tech] ?? t.tech} ${formatPct(t.percent)}`).join('  ·  ')}
+              </p>
+              {percentRows(o.bands.map((b) => ({
+                key: `${b.tech}-${b.band}`,
+                name: `${b.tech} ${b.band} MHz`,
+                label: (
+                  <>
+                    <span className="gr-tech" data-tech={bandTech(b.tech)}>{bandTech(b.tech)}</span>
+                    <span>{b.band} <small>MHz</small></span>
+                  </>
+                ),
+                percent: b.percent,
+                color: coverageColor(o.operator),
+                note: `${formatArea(b.km2)} · ${isPl ? 'śr.' : 'avg'} ${b.avgDbm} dBm`,
+              })))}
+            </>,
+            { key: `bands-${o.operator}` }
+          ))}
+        </div>
+        <p className="st-footnote">
+          {isPl
+            ? `Procenty liczone od obszaru zmierzonego przez użytkowników BTMap (${formatArea(c.measured.km2)}), a nie od powierzchni kraju: pokazują, jak operatorzy wypadają na tych samych trasach. Brak pomiaru nie oznacza braku zasięgu.`
+            : `Percentages are of the area measured by BTMap users (${formatArea(c.measured.km2)}), not of the country: they compare operators on the same routes. No measurement does not mean no coverage.`}
+        </p>
+      </>
+    );
+  };
+
   const title = titles[section] ?? titles.uke;
   return (
     // Keyed by section so switching sections starts at the top instead of keeping the previous scroll position.
@@ -1041,28 +1266,39 @@ export function StatsView({
           </p>
         </div>
         <div className="gr-actions">
-          <button type="button" className="st-btn" onClick={exportCsv} disabled={!stats || loading} title={isPl ? 'Pobierz dane tego widoku jako CSV' : 'Download this view as CSV'}>
+          <CountrySwitch value={country} onChange={setCountry} isPl={isPl} />
+          {section !== 'coverage' && <button type="button" className="st-btn" onClick={exportCsv} disabled={!stats || loading} title={isPl ? 'Pobierz dane tego widoku jako CSV' : 'Download this view as CSV'}>
             <ArrowDownToLine size={15} />
             <span>CSV</span>
-          </button>
-          <button type="button" className="gr-icon-btn" onClick={() => fetchStats(apiSource)} disabled={loading} aria-label={isPl ? 'Odśwież dane' : 'Refresh data'} title={isPl ? 'Odśwież dane' : 'Refresh data'}>
-            <RefreshCw size={16} className={loading ? 'spin' : ''} />
+          </button>}
+          <button type="button" className="gr-icon-btn" onClick={() => (section === 'coverage' ? loadCoverage() : fetchStats(apiSource))} disabled={section === 'coverage' ? coverageLoading : loading} aria-label={isPl ? 'Odśwież dane' : 'Refresh data'} title={isPl ? 'Odśwież dane' : 'Refresh data'}>
+            <RefreshCw size={16} className={(section === 'coverage' ? coverageLoading : loading) ? 'spin' : ''} />
           </button>
         </div>
       </header>
 
-      {loading && !stats ? (
+      {section === 'coverage' ? (
+        coverage ? renderCoverage(coverage) : coverageError ? (
+          <div className="gr-notice" role="alert"><Info size={16} aria-hidden="true" /><span>{coverageError}</span></div>
+        ) : (
+          <div className="gr-loading"><RefreshCw className="spin" size={20} /><span>{isPl ? 'Wczytywanie…' : 'Loading…'}</span></div>
+        )
+      ) : loading && !stats ? (
         <div className="gr-loading">
           <RefreshCw className="spin" size={20} />
           <span>{isPl ? 'Wczytywanie…' : 'Loading…'}</span>
         </div>
       ) : stats ? (
         <>
-          {(section === 'uke' || section === 'btmap') && renderStations(stats)}
+          {(section === 'uke' || section === 'btmap' || !!FOREIGN[section]) && renderStations(stats)}
           {section === 'radiolines' && renderRadiolines(stats)}
           {section === 'quality' && renderQuality(stats)}
           <p className="st-footnote">
-            {isPl
+            {FOREIGN[section]
+              ? (isPl
+                ? `Dane z bazy aplikacji: ${formatNumber(stats.summary.totalTowers)} stacji ${FOREIGN[section]!.inPl}, ${formatNumber(stats.summary.totalPermits)} komórek z logów NetMonstera i zgłoszeń użytkowników.`
+                : `From the app database: ${formatNumber(stats.summary.totalTowers)} stations in ${FOREIGN[section]!.en}, ${formatNumber(stats.summary.totalPermits)} cells from NetMonster logs and user submissions.`)
+              : isPl
               ? `Dane z bazy aplikacji: ${formatNumber(stats.summary.ukeTowers)} lokalizacji UKE (${formatNumber(stats.summary.totalPermits)} pozwoleń), ${formatNumber(stats.radiolines.totalLinks)} linii radiowych i ${formatNumber(stats.summary.btmapTowers)} stacji BTMap.`
               : `From the app database: ${formatNumber(stats.summary.ukeTowers)} UKE locations (${formatNumber(stats.summary.totalPermits)} permits), ${formatNumber(stats.radiolines.totalLinks)} radio links and ${formatNumber(stats.summary.btmapTowers)} BTMap stations.`}
           </p>

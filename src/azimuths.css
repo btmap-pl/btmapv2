@@ -833,3 +833,24 @@
     border-bottom: 1px solid var(--rlm-divider);
   }
 }
+
+/* Crowdsourced coverage layer picker */
+.coverage-map-status { background:var(--surface); border:1px solid var(--line); box-shadow:var(--shadow); border-radius:12px; padding:10px 12px; font-size:12px; color:var(--text); display:flex; flex-direction:column; gap:8px; }
+.coverage-head { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.coverage-head span { color:var(--muted); font-size:11px; }
+.coverage-operators { display:flex; flex-wrap:wrap; gap:6px; }
+.coverage-operators button { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--muted); font-size:12px; font-weight:700; cursor:pointer; }
+.coverage-operators button i { width:9px; height:9px; border-radius:50%; background:var(--op); opacity:.5; }
+.coverage-operators button.selected { color:var(--text); border-color:var(--op); background:color-mix(in srgb, var(--op) 14%, transparent); }
+.coverage-operators button.selected i { opacity:1; }
+.coverage-styles { display:grid; grid-template-columns:repeat(3,1fr); gap:3px; padding:3px; border-radius:10px; background:var(--surface-alt); }
+.coverage-styles button { height:28px; padding:0 8px; border:0; border-radius:7px; background:transparent; color:var(--muted); font-size:12px; font-weight:700; cursor:pointer; }
+.coverage-styles button.selected { background:var(--surface); color:var(--text); box-shadow:0 1px 3px rgb(0 0 0 / .18); }
+.coverage-scale { display:flex; gap:3px; }
+.coverage-scale span { flex:1; display:flex; flex-direction:column; gap:4px; color:var(--text); font-size:11px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.coverage-scale i { height:8px; border-radius:2px; opacity:.85; }
+.coverage-scale span:first-child i { border-radius:4px 2px 2px 4px; }
+.coverage-scale span:last-child i { border-radius:2px 4px 4px 2px; }
+.coverage-legend p { margin:6px 0 0; color:var(--muted); font-size:11px; line-height:1.4; max-width:300px; }
+.coverage-map-status select { height:30px; border-radius:8px; border:1px solid var(--line); background:var(--surface-alt); color:var(--text); font-size:12px; padding:0 8px; }
+.coverage-empty { margin:0; color:var(--muted); font-size:11px; line-height:1.4; }

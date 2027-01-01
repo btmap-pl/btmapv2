@@ -20,6 +20,8 @@ services:
       # One proxy (the web container's nginx) sits in front of the API. Raise this if you add
       # another reverse proxy or load balancer in front of nginx, so rate limits see the real client IP.
       TRUST_PROXY: ${TRUST_PROXY:-1}
+      # Optional: OAuth client ID for "Sign in with Google" (empty = off).
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     volumes:
       - ./data:/app/data
     restart: unless-stopped

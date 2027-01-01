@@ -619,3 +619,8 @@
     gap: 4px;
   }
 }
+
+/* Cell changes: added (green +), removed (struck through), changed (old → new). */
+.sh-diff-pill.is-removed { text-decoration: line-through; text-decoration-thickness: 1px; }
+.sh-diff-line.is-added .sh-diff-label,
+.sh-diff-line.is-removed .sh-diff-label { font-weight: 600; }

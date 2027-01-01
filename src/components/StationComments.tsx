@@ -11,13 +11,12 @@ import {
   Plus,
   Loader2,
   AlertCircle,
-  Sparkles,
   Maximize2,
   Download,
 } from 'lucide-react';
 import type { Tower, Comment, User } from '../types';
 import { api, post, del, formatDate } from '../lib/api';
-import { useI18n } from '../lib/i18n';
+import { useI18n, say } from '../lib/i18n';
 import { MAX_PHOTO_BYTES } from '../../shared/uploadLimits';
 
 interface Props {
@@ -87,12 +86,12 @@ export default function StationComments({
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-      onNotice(isPl ? 'Wybierz prawidłowy plik graficzny (JPEG, PNG, WEBP).' : 'Select a valid image file (JPEG, PNG, WEBP).');
+      onNotice(say('Wybierz prawidłowy plik graficzny (JPEG, PNG, WEBP).', 'Select a valid image file (JPEG, PNG, WEBP).'));
       return;
     }
 
     if (file.size > MAX_PHOTO_BYTES) {
-      onNotice(isPl ? 'Zdjęcie jest za duże (maksymalnie 15 MB).' : 'Image is too large (maximum 15 MB).');
+      onNotice(say('Zdjęcie jest za duże (maksymalnie 15 MB).', 'Image is too large (maximum 15 MB).'));
       return;
     }
 
@@ -117,7 +116,7 @@ export default function StationComments({
 
     const trimmed = text.trim();
     if (!trimmed && !selectedFile) {
-      onNotice(isPl ? 'Wpisz treść komentarza lub wybierz zdjęcie.' : 'Enter comment text or select a photo.');
+      onNotice(say('Wpisz treść komentarza lub wybierz zdjęcie.', 'Enter comment text or select a photo.'));
       return;
     }
 
@@ -142,30 +141,30 @@ export default function StationComments({
       setText('');
       clearPhoto();
 
-      onNotice(
+      onNotice(newComment.note ? (say('Komentarz czeka na akceptację administratora.', 'The comment is awaiting approval.')) :
         selectedFile
-          ? (isPl ? 'Opublikowano komentarz ze zdjęciem WebP! (+15 pkt)' : 'Comment posted with WebP photo! (+15 pts)')
-          : (isPl ? 'Opublikowano komentarz! (+5 pkt)' : 'Comment posted! (+5 pts)')
+          ? (say('Opublikowano komentarz ze zdjęciem WebP! (+15 pkt)', 'Comment posted with WebP photo! (+15 pts)'))
+          : (say('Opublikowano komentarz! (+5 pkt)', 'Comment posted! (+5 pts)'))
       );
     } catch (err) {
-      onNotice((err as Error).message || (isPl ? 'Błąd podczas dodawania komentarza.' : 'Failed to post comment.'));
+      onNotice((err as Error).message || (say('Błąd podczas dodawania komentarza.', 'Failed to post comment.')));
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleDelete = async (commentId: string) => {
-    const confirmMsg = isPl
-      ? 'Czy na pewno chcesz usunąć ten komentarz?'
-      : 'Are you sure you want to delete this comment?';
+    const confirmMsg = say('Czy na pewno chcesz usunąć ten komentarz?', 'Are you sure you want to delete this comment?');
     if (!window.confirm(confirmMsg)) return;
 
     try {
-      await del(`/towers/${encodeURIComponent(tower.id)}/comments/${encodeURIComponent(commentId)}`);
+      const reply = await del<{ pending?: boolean }>(`/towers/${encodeURIComponent(tower.id)}/comments/${encodeURIComponent(commentId)}`);
+      // A published comment stays until an administrator approves its deletion.
+      if (reply?.pending) { onNotice(say('Usunięcie czeka na akceptację administratora.', 'The deletion is awaiting approval.')); return; }
       setComments(prev => prev.filter(c => c.id !== commentId));
-      onNotice(isPl ? 'Komentarz został usunięty.' : 'Comment has been deleted.');
+      onNotice(say('Komentarz został usunięty.', 'Comment has been deleted.'));
     } catch (err) {
-      onNotice((err as Error).message || (isPl ? 'Nie udało się usunąć komentarza.' : 'Failed to delete comment.'));
+      onNotice((err as Error).message || (say('Nie udało się usunąć komentarza.', 'Failed to delete comment.')));
     }
   };
 
@@ -176,7 +175,7 @@ export default function StationComments({
         <div className="station-comments-header">
           <div className="station-comments-title">
             <MessageSquare size={16} />
-            <h3>{isPl ? 'Komentarze i zdjęcia z terenu' : 'Field Comments & Photos'}</h3>
+            <h3>{say('Komentarze i zdjęcia z terenu', 'Field Comments & Photos')}</h3>
           </div>
         </div>
         <div className="station-comments-uke-card">
@@ -184,11 +183,9 @@ export default function StationComments({
             <Lock size={20} />
           </div>
           <div className="uke-card-body">
-            <h4>{isPl ? 'Dostępne dla stacji w bazie BTMap' : 'Available for BTMap stations'}</h4>
+            <h4>{say('Dostępne dla stacji w bazie BTMap', 'Available for BTMap stations')}</h4>
             <p>
-              {isPl
-                ? 'Ta stacja pochodzi z surowego rejestru pozwoleń UKE. Komentarze oraz zdjęcia z terenu są włączone dla stacji zweryfikowanych w bazie społecznościowej BTMap.'
-                : 'This station is from the raw UKE permits register. Field comments and photos are available for stations verified in the BTMap community database.'}
+              {say('Ta stacja pochodzi z surowego rejestru pozwoleń UKE. Komentarze oraz zdjęcia z terenu są włączone dla stacji zweryfikowanych w bazie społecznościowej BTMap.', 'This station is from the raw UKE permits register. Field comments and photos are available for stations verified in the BTMap community database.')}
             </p>
             {onOpenCreateStation && (
               <button
@@ -197,7 +194,7 @@ export default function StationComments({
                 onClick={() => onOpenCreateStation(tower)}
               >
                 <Plus size={15} />
-                <span>{isPl ? 'Dodaj tę stację do bazy BTMap' : 'Add station to BTMap'}</span>
+                <span>{say('Dodaj tę stację do bazy BTMap', 'Add station to BTMap')}</span>
               </button>
             )}
           </div>
@@ -212,21 +209,17 @@ export default function StationComments({
       <div className="station-comments-header">
         <div className="station-comments-title">
           <MessageSquare size={16} />
-          <h3>{isPl ? 'Komentarze i zdjęcia z terenu' : 'Field Comments & Photos'}</h3>
+          <h3>{say('Komentarze i zdjęcia z terenu', 'Field Comments & Photos')}</h3>
           <span className="comments-count-pill">{comments.length}</span>
         </div>
-        <span className="webp-auto-badge" title="Wszystkie zdjęcia są automatycznie optymalizowane do lekkiego formatu WebP">
-          <Sparkles size={12} />
-          <span>WebP Auto</span>
-        </span>
       </div>
 
       {/* Add comment form or login callout */}
       {!user ? (
         <div className="comments-auth-callout">
-          <p>{isPl ? 'Zaloguj się, aby dodać komentarz i zdjęcia masztu z terenu.' : 'Log in to add field comments and tower photos.'}</p>
+          <p>{say('Zaloguj się, aby dodać komentarz i zdjęcia masztu z terenu.', 'Log in to add field comments and tower photos.')}</p>
           <button type="button" className="secondary-button" onClick={onRequireAuth}>
-            {isPl ? 'Zaloguj się' : 'Log in'}
+            {say('Zaloguj się', 'Log in')}
           </button>
         </div>
       ) : (
@@ -235,9 +228,7 @@ export default function StationComments({
             value={text}
             onChange={e => setText(e.target.value)}
             placeholder={
-              isPl
-                ? 'Napisz raport z terenu (stan masztu, pasma, speedtest, dojazd drogą)...'
-                : 'Write a field report (mast condition, active bands, speedtest, access)...'
+              say('Napisz raport z terenu (stan masztu, pasma, speedtest, dojazd drogą)...', 'Write a field report (mast condition, active bands, speedtest, access)...')
             }
             rows={3}
             maxLength={2000}
@@ -253,8 +244,8 @@ export default function StationComments({
                   type="button"
                   className="comment-photo-remove"
                   onClick={clearPhoto}
-                  title={isPl ? 'Usuń załączone zdjęcie' : 'Remove photo'}
-                  aria-label={isPl ? 'Usuń zdjęcie' : 'Remove photo'}
+                  title={say('Usuń załączone zdjęcie', 'Remove photo')}
+                  aria-label={say('Usuń zdjęcie', 'Remove photo')}
                 >
                   <X size={14} />
                 </button>
@@ -282,10 +273,10 @@ export default function StationComments({
               className={`comment-attach-btn ${selectedFile ? 'has-file' : ''}`}
               onClick={() => fileInputRef.current?.click()}
               disabled={submitting}
-              title={isPl ? 'Dołącz zdjęcie masztu (konwersja do WebP)' : 'Attach tower photo (WebP)'}
+              title={say('Dołącz zdjęcie masztu (konwersja do WebP)', 'Attach tower photo (WebP)')}
             >
               <Camera size={15} />
-              <span>{selectedFile ? (isPl ? 'Zmień zdjęcie' : 'Change photo') : (isPl ? 'Dodaj zdjęcie' : 'Add photo')}</span>
+              <span>{selectedFile ? (say('Zmień zdjęcie', 'Change photo')) : (say('Dodaj zdjęcie', 'Add photo'))}</span>
             </button>
 
             <button
@@ -296,12 +287,12 @@ export default function StationComments({
               {submitting ? (
                 <>
                   <Loader2 size={15} className="spin-icon" />
-                  <span>{isPl ? 'Optymalizacja WebP…' : 'Processing WebP…'}</span>
+                  <span>{say('Optymalizacja WebP…', 'Processing WebP…')}</span>
                 </>
               ) : (
                 <>
                   <Send size={15} />
-                  <span>{isPl ? 'Opublikuj' : 'Post'}</span>
+                  <span>{say('Opublikuj', 'Post')}</span>
                 </>
               )}
             </button>
@@ -321,7 +312,7 @@ export default function StationComments({
       {loading && (
         <div className="comments-loading-state">
           <Loader2 size={20} className="spin-icon" />
-          <span>{isPl ? 'Wczytywanie komentarzy…' : 'Loading comments…'}</span>
+          <span>{say('Wczytywanie komentarzy…', 'Loading comments…')}</span>
         </div>
       )}
 
@@ -330,9 +321,7 @@ export default function StationComments({
         <div className="comments-empty-state">
           <Camera size={28} className="empty-cam-icon" />
           <p>
-            {isPl
-              ? 'Brak komentarzy dla tej stacji. Bądź pierwszy i dodaj raport z terenu lub zdjęcie masztu!'
-              : 'No comments for this station yet. Be the first to add a field report or photo!'}
+            {say('Brak komentarzy dla tej stacji. Bądź pierwszy i dodaj raport z terenu lub zdjęcie masztu!', 'No comments for this station yet. Be the first to add a field report or photo!')}
           </p>
         </div>
       )}
@@ -353,6 +342,7 @@ export default function StationComments({
                     <time className="comment-date" dateTime={c.createdAt}>
                       {formatDate(c.createdAt)}
                     </time>
+                    {c.status === 'PENDING' && <span className="comment-pending">{say('Czeka na akceptację', 'Awaiting approval')}</span>}
                   </div>
 
                   {canDelete && (
@@ -360,8 +350,8 @@ export default function StationComments({
                       type="button"
                       className="comment-delete-btn"
                       onClick={() => handleDelete(c.id)}
-                      title={isPl ? 'Usuń komentarz' : 'Delete comment'}
-                      aria-label={isPl ? 'Usuń komentarz' : 'Delete comment'}
+                      title={say('Usuń komentarz', 'Delete comment')}
+                      aria-label={say('Usuń komentarz', 'Delete comment')}
                     >
                       <Trash2 size={13} />
                     </button>
@@ -376,7 +366,7 @@ export default function StationComments({
                       type="button"
                       className="comment-photo-btn"
                       onClick={() => setActivePhoto(c.photoUrl || null)}
-                      title={isPl ? 'Kliknij, aby powiększyć zdjęcie' : 'Click to enlarge photo'}
+                      title={say('Kliknij, aby powiększyć zdjęcie', 'Click to enlarge photo')}
                     >
                       <img
                         src={c.photoUrl}
@@ -410,7 +400,7 @@ export default function StationComments({
                   target="_blank"
                   rel="noreferrer"
                   className="photo-lightbox-btn"
-                  title={isPl ? 'Pobierz zdjęcie' : 'Download photo'}
+                  title={say('Pobierz zdjęcie', 'Download photo')}
                 >
                   <Download size={16} />
                 </a>
@@ -418,7 +408,7 @@ export default function StationComments({
                   type="button"
                   className="photo-lightbox-btn"
                   onClick={() => setActivePhoto(null)}
-                  title={isPl ? 'Zamknij' : 'Close'}
+                  title={say('Zamknij', 'Close')}
                 >
                   <X size={18} />
                 </button>

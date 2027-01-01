@@ -16,8 +16,117 @@ export interface ChangelogRelease {
 
 export const releases: ChangelogRelease[] = [
   {
-    version: '2.0.4',
+    version: '2.2.0',
     isLatest: true,
+    from: '2026-12-19',
+    to: '2027-01-01',
+    title: 'Analizator logów, zdjęcia stacji, wspólne maszty, zasięg według sygnału i język ukraiński',
+    summary: 'Trasy z aplikacji i pliki z NetMonstera, CellMappera i Netmonitora można porównać z bazą i zgłosić z nich komórki. Stacje mają zdjęcia, komentarze i historię komórek, mapa zasięgu pokazuje siłę sygnału i technologię, a strona działa też po ukraińsku.',
+    sections: [
+      {
+        id: 'analizator-logow',
+        title: 'Analizator logów',
+        items: [
+          'Trasy z aplikacji BTMap Mobile na mapie: kolor sygnału, wykres RSRP, RSRQ i SNR, lista komórek, eksport CSV. Trasy widzi tylko ich właściciel.',
+          'Pliki .ntm, .clf (wersja 3 i 4) i .csv z NetMonstera, CellMappera, Netmonitora i BTMap Mobile; plik zostaje w przeglądarce.',
+          'Porównanie z bazą: nowe komórki, brak w bazie, inne PCI, inny kanał lub TAC. Listę można filtrować i sortować.',
+          'Zaznaczone komórki można zgłosić jednym przyciskiem; administrator rozpatruje każdą osobno.',
+          'Komórki są dopasowywane do stacji, a gdy dopasowanie nie jest pewne, zostają na liście bez nazwy.',
+          'Poza Polską: szacowanie miejsca masztu i kierunków sektorów z własnych tras.',
+        ],
+      },
+      {
+        id: 'zasieg-sygnal',
+        title: 'Mapa zasięgu według sygnału i technologii',
+        items: [
+          'Trzy sposoby kolorowania z legendą: sieć, siła sygnału w dBm i technologia (2G, 3G, 4G, 4G+, 5G).',
+        ],
+      },
+      {
+        id: 'karta-zdjecia',
+        title: 'Karta stacji, zdjęcia i komentarze',
+        items: [
+          'Nowa karta stacji z logo sieci i zakładkami: specyfikacja, azymuty, komentarze i zdjęcia.',
+          'Galeria ze zdjęciem głównym, podpisem i miesiącem wykonania.',
+          'Zdjęcia i komentarze zatwierdza administrator; do tego czasu widzi je tylko autor.',
+        ],
+      },
+      {
+        id: 'dodawanie-stacji',
+        title: 'Dodawanie stacji i wspólne maszty',
+        items: [
+          'Stację można dodać bez komórek, z maksymalnie 10 zdjęciami; przy komórce wystarczy samo pasmo.',
+          'ID stacji nadawane automatycznie tam, gdzie nie ma numeru z rejestru.',
+          'Operatorzy, pasma i właściciele konstrukcji dopasowują się do kraju pinezki.',
+          'Stacje na tym samym maszcie mają jeden znacznik w kolorach operatorów.',
+          'Historia pokazuje dodane, usunięte i zmienione komórki oraz ich poprzednie wartości.',
+        ],
+      },
+      {
+        id: 'jezyk-statystyki',
+        title: 'Język ukraiński, statystyki i ranking',
+        items: [
+          'Strona po polsku, angielsku i ukraińsku; przy pierwszej wizycie wybiera język przeglądarki.',
+          'Statystyki Polski, Rumunii i Ukrainy przełączane flagami.',
+          'Ranking współtwórców dla osób, które wyraziły na to zgodę.',
+        ],
+      },
+      {
+        id: 'poprawki-2-2',
+        title: 'Poprawki',
+        items: [
+          'Mapa nie przestaje działać po przerwanym zapytaniu o stacje, a po pojedynczym błędzie strona sama się odświeża.',
+          'Edycja stacji otwiera formularz z jej komórkami i zdjęciami; na telefonie formularz mieści się na ekranie.',
+          'Pasma z UKE nie oznaczają się jako zmienione, gdy zmieniono tylko jedną komórkę.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '2.1.0',
+    from: '2026-11-16',
+    to: '2026-12-19',
+    title: 'Pierwsze publiczne wydanie: mapa zasięgu, Rumunia i Ukraina, logowanie Google i BTMap na ekranie telefonu',
+    summary: 'BTMap v2 startuje pod adresem btmap.pl. Doszła mapa zasięgu z pomiarów aplikacji BTMap Mobile ze statystykami pokrycia, stacje i statystyki Rumunii i Ukrainy, logowanie przez Google, wskazywanie masztu przy dodawaniu stacji oraz możliwość dodania BTMap do ekranu głównego telefonu.',
+    sections: [
+      {
+        id: 'pwa',
+        title: 'BTMap na ekranie głównym telefonu',
+        items: [
+          'Stronę można dodać do ekranu głównego iPhone\'a i Androida: otwiera się w osobnym oknie z ikoną BTMap, bez paska przeglądarki.',
+          'Szybki start dzięki pamięci podręcznej szkieletu strony; dane stacji i mapy zawsze pochodzą z sieci.',
+        ],
+      },
+      {
+        id: 'mapa-zasiegu',
+        title: 'Mapa zasięgu z pomiarów użytkowników',
+        items: [
+          'Kwadraty ~100 m w kolorze operatora z pomiarów aplikacji BTMap Mobile, z filtrem pasma.',
+          'Statystyki pokrycia: udział zmierzonego obszaru dla operatora i pasma w Polsce, Rumunii i na Ukrainie.',
+        ],
+      },
+      {
+        id: 'rumunia-ukraina',
+        title: 'Rumunia i Ukraina',
+        items: [
+          'Ponad 700 stacji Orange RO, Vodafone RO, Telekom RO i Digi RO oraz osobne statystyki Rumunii z podziałem na okręgi.',
+          'Ukraina na mapie, w statystykach i na mapie zasięgu: Kyivstar, Vodafone UA (z 3Mob) i lifecell.',
+          'Filtry, formularz dodawania stacji i wyszukiwarka dopasowują się do kraju na środku mapy.',
+        ],
+      },
+      {
+        id: 'konto-stacje',
+        title: 'Konto i stacje',
+        items: [
+          'Logowanie przez Google, łączone z kontem o tym samym potwierdzonym adresie e-mail.',
+          'Przy dodawaniu stacji z UKE można wskazać stację z bazy BTMap na tym samym maszcie.',
+          'Komórki w karcie stacji w tabeli jak w NetMonsterze; nowe na zielono, zmienione na żółto przez 30 dni.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '2.0.4',
     from: '2026-11-08',
     to: '2026-11-15',
     title: 'Wyszukiwanie 5G SA z NetMonstera, stacje Play po gNB/eNB i wysokości anten z Rejestru UKE',

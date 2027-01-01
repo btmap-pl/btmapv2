@@ -72,7 +72,7 @@ export default function TerrainProfileDialog({
   onClose,
 }: Props) {
   const { lang } = useI18n();
-  const isEn = lang === 'en';
+  const isEn = lang !== 'pl';
   const primaryOp = tower.operators[0]?.name || 'UKE';
   const opColor = operatorColor(primaryOp);
 

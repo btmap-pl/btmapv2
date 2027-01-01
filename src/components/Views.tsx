@@ -3,7 +3,9 @@ import {Activity,ArrowDownToLine,ArrowLeft,ArrowRight,Check,Database,ExternalLin
 import type {Submission,Tower,TowerResult,User} from '../types';
 import {api,formatDate,formatNumber,post} from '../lib/api';
 import {operatorColor,towerTechs} from '../lib/constants';
-import {useI18n} from '../lib/i18n';
+import {say,useI18n} from '../lib/i18n';
+import {CellSubmission} from './CellSubmission';
+import type {StationDraft} from './RouteDetails';
 
 export function DatabaseView({result,loading,error,query,onQuery,page,onPage,onSelect,onRetry,onOpenCreateStation,source}:{result:TowerResult;loading:boolean;error:string;query:string;onQuery:(q:string)=>void;page:number;onPage:(p:number)=>void;onSelect:(t:Tower)=>void;onRetry:()=>void;onOpenCreateStation?:()=>void;source?:'ALL'|'BTMAP'|'UKE'}){
   const {t} = useI18n();
@@ -103,7 +105,7 @@ export function DatabaseView({result,loading,error,query,onQuery,page,onPage,onS
   </section>;
 }
 
-export { StatsView, type StatsSection } from './StatsView';
+export { StatsView, readStatsCountry, statsSectionsFor, type StatsSection } from './StatsView';
 
 export function GuidesView(){
   const {t} = useI18n();
@@ -174,25 +176,68 @@ export function GuidesView(){
   </section>;
 }
 
-export function AdminView({user,onUpdate}:{user:User;onUpdate:()=>void}){
+/** Submissions waiting for review, with approve / reject (admin panel tab). */
+/** Comments and photos waiting for a decision (server/content.ts). */
+const CONTENT_LABELS:Record<string,string>={
+  COMMENT:'Nowy komentarz',
+  PHOTO:'Nowe zdjęcie',
+  PHOTO_EDIT:'Zmiana opisu zdjęcia',
+  PHOTO_MAIN:'Zmiana zdjęcia głównego',
+  PHOTO_DELETE:'Usunięcie zdjęcia',
+  COMMENT_DELETE:'Usunięcie komentarza',
+};
+const monthLabel=(ym?:string|null)=>{ if(!ym) return '—'; const m=Number(ym.slice(5,7)); return m?`${['sty','lut','mar','kwi','maj','cze','lip','sie','wrz','paź','lis','gru'][m-1]} ${ym.slice(0,4)}`:ym; };
+
+function ContentChange({item}:{item:Submission}){
+  const d=item.data||{};
+  const image=d.url||d.photoUrl;
+  return <div className="moderation-content">
+    {image&&<a href={image} target="_blank" rel="noreferrer" className={item.type==='PHOTO_DELETE'?'is-removed':''}><img src={image} alt="Zdjęcie ze zgłoszenia"/></a>}
+    <div>
+      {item.type==='COMMENT'&&<p className="moderation-quote">{d.text||<em>(bez treści)</em>}</p>}
+      {item.type==='COMMENT_DELETE'&&<p className="moderation-quote is-removed">{d.text||<em>(bez treści)</em>}</p>}
+      {item.type==='PHOTO'&&<><p className="moderation-quote">{d.caption||<em>(bez opisu)</em>}</p><p>Zrobione: {monthLabel(d.takenAt)}{d.makeMain?' · ma zostać zdjęciem głównym':''}</p></>}
+      {item.type==='PHOTO_EDIT'&&<>
+        {'caption' in d&&<p>Opis: <s>{d.before?.caption||'(brak)'}</s> → <strong>{d.caption||'(brak)'}</strong></p>}
+        {'takenAt' in d&&<p>Zrobione: <strong>{monthLabel(d.takenAt)}</strong></p>}
+      </>}
+      {item.type==='PHOTO_MAIN'&&<p>To zdjęcie ma zostać zdjęciem głównym stacji{d.caption?` („${d.caption}”)`:''}.</p>}
+      {item.type==='PHOTO_DELETE'&&<p>Autor prosi o usunięcie zdjęcia{d.caption?` „${d.caption}”`:''}.</p>}
+    </div>
+  </div>;
+}
+
+/** Kinds of submissions the moderator can look at apart: a log can bring many cells at once. */
+const QUEUE_GROUPS:Array<[string,()=>string,(type:string)=>boolean]>=[
+  ['cells',()=>say('Komórki z logów','Cells from logs','Соти з логів'),t=>t==='CELL'],
+  ['stations',()=>say('Stacje','Stations','Станції'),t=>t==='NEW_STATION'||t==='NODE_LINK'],
+  ['content',()=>say('Zdjęcia i komentarze','Photos and comments','Фото й коментарі'),t=>!!CONTENT_LABELS[t]],
+  ['other',()=>say('Uwagi','Reports','Зауваження'),t=>t==='REPORT'||t==='TOWER'],
+];
+const QUEUE_PAGE=20;
+
+export function ModerationQueue({onUpdate,onAddStation,stamp=0}:{onUpdate:()=>void;onAddStation?:(draft:StationDraft)=>void;/** Changes when stations change. */stamp?:number}){
   const {t} = useI18n();
   const [items,setItems]=useState<Submission[]>([]);
   const [error,setError]=useState('');
   const [busy,setBusy]=useState('');
   const [loading,setLoading]=useState(true);
 
+  const [group,setGroup]=useState('');
+  const [limit,setLimit]=useState(QUEUE_PAGE);
+
   const load=()=>{
-    setLoading(true);
     api<Submission[]>('/admin/queue').then(setItems).catch(e=>setError(e.message)).finally(()=>setLoading(false));
   };
 
-  useEffect(load,[]);
+  // A changed station may be the one that waiting cells belong to, so they are compared again.
+  useEffect(load,[stamp]);
 
-  const decide=async(id:string,action:string)=>{
+  const decide=async(id:string,action:string,towerId?:string)=>{
     setBusy(id);
     setError('');
     try{
-      await post('/admin/moderate',{id,action});
+      await post('/admin/moderate',{id,action,...(towerId?{towerId}:{})});
       setItems(prev=>prev.filter(i=>i.id!==id));
       onUpdate();
     }catch(e){
@@ -202,26 +247,30 @@ export function AdminView({user,onUpdate}:{user:User;onUpdate:()=>void}){
     }
   };
 
-  return <section className="content-view">
-    <div className="page-heading">
-      <div>
-        <h1>{t.adminTitle}</h1>
-        <p>{t.adminSubtitle(user.nick)}</p>
-      </div>
-      <ShieldCheck size={26}/>
-    </div>
-    {error&&<p className="form-error">{error}</p>}
+  const groups=QUEUE_GROUPS.map(([id,label,has])=>({id,label:label(),items:items.filter(i=>has(i.type))})).filter(g=>g.items.length);
+  const shown=groups.find(g=>g.id===group)?.items??items;
+
+  return <div className="moderation-queue">
+    {error&&<p className="form-error" role="alert">{error}</p>}
+    {groups.length>1&&<div className="lg-chips" role="group" aria-label={say('Rodzaj zgłoszeń','Kind of submissions','Вид заявок')}>
+      {[{id:'',label:say('Wszystkie','All','Усі'),items},...groups].map(g=><button key={g.id} type="button" className={shown===g.items?'is-active':''} aria-pressed={shown===g.items} onClick={()=>{setGroup(g.id);setLimit(QUEUE_PAGE);}}>{g.label} <span>{formatNumber(g.items.length)}</span></button>)}
+    </div>}
     {loading ? (
       <p className="muted">{t.filterLoading}</p>
-    ) : items.length ? items.map(item=><article className="moderation-item" key={item.id}>
+    ) : items.length ? <>{shown.slice(0,limit).map(item=>item.type==='CELL'?<CellSubmission key={item.id} item={item} busy={!!busy} saving={busy===item.id} stamp={stamp} onAddStation={onAddStation} onDecide={(action,towerId)=>void decide(item.id,action,towerId)}/>:<article className="moderation-item" key={item.id}>
       <div className="section-label">
-        <span>{item.type==='REPORT' ? t.profileReportItem : item.type==='NEW_STATION' ? t.profileNewStationItem : item.type==='NODE_LINK' ? 'Przypisanie gNB/eNB' : t.profileOlderItem}</span>
+        <span>{CONTENT_LABELS[item.type] ?? (item.type==='REPORT' ? t.profileReportItem : item.type==='NEW_STATION' ? t.profileNewStationItem : item.type==='NODE_LINK' ? 'Przypisanie gNB/eNB' : t.profileOlderItem)}</span>
         <span>{formatDate(item.createdAt)}</span>
       </div>
       <h2>{item.data?.address || t.dbNoAddress} {item.data?.stationId ? `(${item.data.stationId})` : ''}</h2>
       <p>{item.userNick} · {item.data?.lat}, {item.data?.lng}</p>
-      <p>{item.type==='NEW_STATION'?`${item.data?.operator} · Maszt: ${item.data?.mastType || '—'} · Komórki: ${item.data?.cells?.length || 0}`:item.type==='NODE_LINK'?`${item.data?.operator} · ${item.data?.tech==='LTE'?'eNB':'gNB'} ${item.data?.nodeId} → stacja ${item.data?.stationId || item.data?.towerId}`:(item.data?.operators?.map((op:any)=>op.name).join(' · ') || '—')}</p>
+      {!CONTENT_LABELS[item.type]&&<p>{item.type==='NEW_STATION'?`${item.data?.operator} · Maszt: ${item.data?.mastType || '—'} · Komórki: ${item.data?.cells?.length || 0}`:item.type==='NODE_LINK'?`${item.data?.operator} · ${item.data?.tech==='LTE'?'eNB':'gNB'} ${item.data?.nodeId} → stacja ${item.data?.stationId || item.data?.towerId}`:(item.data?.operators?.map((op:any)=>op.name).join(' · ') || '—')}</p>}
       <p>{item.data?.notes}</p>
+      {CONTENT_LABELS[item.type]&&<ContentChange item={item}/>}
+      {item.type==='NEW_STATION'&&item.data?.photos?.length>0&&<div className="moderation-photos">
+        {item.data.photos.map((p:any)=><a key={p.url} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={p.caption||'Zdjęcie ze zgłoszenia'}/></a>)}
+      </div>}
+      {item.type==='NEW_STATION'&&!item.data?.cells?.length&&<p className="muted">Bez komórek: tylko położenie, adres{item.data?.photos?.length?' i zdjęcia':''}. Komórki można dodać później.</p>}
       {item.type==='NEW_STATION'&&item.data?.cells?.length>0&&(
         <div className="table-scroll">
           <table className="cell-table">
@@ -256,9 +305,11 @@ export function AdminView({user,onUpdate}:{user:User;onUpdate:()=>void}){
       </details>
       <div className="moderation-actions">
         <button className="secondary-button" disabled={!!busy} onClick={()=>void decide(item.id,'REJECT')}><X size={16}/>{t.adminReject}</button>
-        <button className="primary-button" disabled={!!busy} onClick={()=>void decide(item.id,'APPROVE')}><Check size={16}/>{busy===item.id?t.adminSaving:item.type==='NEW_STATION'?t.adminApprove:t.adminMarkApproved}</button>
+        <button className="primary-button" disabled={!!busy} onClick={()=>void decide(item.id,'APPROVE')}><Check size={16}/>{busy===item.id?t.adminSaving:CONTENT_LABELS[item.type]?'Zatwierdź':item.type==='NEW_STATION'?t.adminApprove:t.adminMarkApproved}</button>
       </div>
-    </article>) : (
+    </article>)}
+    {shown.length>limit&&<button type="button" className="secondary-button" onClick={()=>setLimit(l=>l+QUEUE_PAGE)}>{say(`Pokaż kolejne (zostało ${formatNumber(shown.length-limit)})`,`Show more (${formatNumber(shown.length-limit)} left)`,`Показати ще (залишилося ${formatNumber(shown.length-limit)})`)}</button>}
+    </> : (
       <div className="empty-state spacious">
         <ShieldCheck size={36}/>
         <h2>{t.adminAllChecked}</h2>
@@ -266,5 +317,5 @@ export function AdminView({user,onUpdate}:{user:User;onUpdate:()=>void}){
         <button className="secondary-button" onClick={load}>{t.adminRefresh}</button>
       </div>
     )}
-  </section>;
+  </div>;
 }

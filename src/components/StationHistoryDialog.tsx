@@ -14,7 +14,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import type { Tower, TowerHistoryData, StationTimelineEvent } from '../types';
-import { useI18n } from '../lib/i18n';
+import { useI18n, ukAgo, say } from '../lib/i18n';
 
 interface Props {
   tower: Tower;
@@ -73,6 +73,22 @@ function SignalBarsIcon({ variant }: { variant: 'blue' | 'green' }) {
   );
 }
 
+/** History labels come from the server in Polish; the field part of a cell change is translated too. */
+const DIFF_LABELS: Record<string, [string, string]> = {
+  'Dodano komórkę': ['Cell added', 'Додано соту'],
+  'Usunięto komórkę': ['Cell removed', 'Видалено соту'],
+  'Pasmo': ['Band', 'Діапазон'], 'Kanał': ['Channel', 'Канал'], 'Azymut': ['Azimuth', 'Азимут'], 'Tryb 5G': ['5G mode', 'Режим 5G'],
+  'Szerokość kanału': ['Bandwidth', 'Ширина каналу'], 'Rodzaj': ['Type', 'Тип'],
+  'Adres': ['Address', 'Адреса'], 'Konstrukcja': ['Structure', 'Споруда'], 'Wysokość': ['Height', 'Висота'], 'Uwagi': ['Notes', 'Примітки'],
+  'ID stacji': ['Station ID', 'ID станції'], 'Właściciel / operator wieży': ['Structure owner', 'Власник споруди'], 'Położenie': ['Position', 'Розташування'],
+  'Ważność pozwolenia': ['Permit valid until', 'Дозвіл дійсний до'],
+};
+function diffLabel(label: string): string {
+  const one = (l: string) => say(l, DIFF_LABELS[l]?.[0] ?? l, DIFF_LABELS[l]?.[1]);
+  const cut = label.lastIndexOf(' · ');
+  return cut > 0 && DIFF_LABELS[label.slice(cut + 3)] ? `${label.slice(0, cut)} · ${one(label.slice(cut + 3))}` : one(label);
+}
+
 function formatCellsCount(count: number, isPl: boolean): string {
   if (!isPl) return `${count} ${count === 1 ? 'cell' : 'cells'}`;
   if (count === 1) return '1 komórka';
@@ -91,6 +107,8 @@ function formatRelativeTime(dateStr?: string | null, isPl = true): string {
   const now = new Date();
   const diffMs = Math.max(0, now.getTime() - d.getTime());
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  const uk = ukAgo(diffDays);
+  if (uk) return uk;
 
   if (diffDays < 1) return isPl ? 'dzisiaj' : 'today';
   if (diffDays === 1) return isPl ? 'wczoraj' : 'yesterday';
@@ -354,15 +372,23 @@ export default function StationHistoryDialog({ tower, onClose }: Props) {
                             {event.diffs && event.diffs.length > 0 && (
                               <div className="sh-diffs-list">
                                 {event.diffs.map((d, dIdx) => (
-                                  <div key={dIdx} className="sh-diff-line">
-                                    <span className="sh-diff-label">{d.label}</span>
-                                    {d.oldValue && (
+                                  <div key={dIdx} className={`sh-diff-line ${d.tone ? `is-${d.tone}` : ''}`}>
+                                    <span className="sh-diff-label">{diffLabel(d.label)}</span>
+                                    {d.tone === 'added' ? (
+                                      <span className="sh-diff-pill is-new">+ {d.newValue}</span>
+                                    ) : d.tone === 'removed' ? (
+                                      <span className="sh-diff-pill is-old is-removed">{d.newValue}</span>
+                                    ) : (
                                       <>
-                                        <span className="sh-diff-pill is-old">{d.oldValue}</span>
-                                        <ChevronRight size={13} className="sh-diff-arrow" />
+                                        {d.oldValue && (
+                                          <>
+                                            <span className="sh-diff-pill is-old">{d.oldValue}</span>
+                                            <ChevronRight size={13} className="sh-diff-arrow" />
+                                          </>
+                                        )}
+                                        <span className="sh-diff-pill is-new">{d.newValue}</span>
                                       </>
                                     )}
-                                    <span className="sh-diff-pill is-new">{d.newValue}</span>
                                   </div>
                                 ))}
                               </div>
