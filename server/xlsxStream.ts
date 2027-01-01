@@ -1,6 +1,7 @@
 import { readZipDirectory, readZipEntryText, zipEntryStream, type ZipEntry } from './zip.ts';
 
-const unescapeXml = (text: string) => text
+/** `&amp;` goes last: decoded first, it would turn the text `&amp;lt;` into `<` instead of `&lt;`. */
+export const unescapeXml = (text: string) => text
   .replace(/&lt;/g, '<')
   .replace(/&gt;/g, '>')
   .replace(/&quot;/g, '"')

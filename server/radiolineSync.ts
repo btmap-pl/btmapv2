@@ -3,6 +3,7 @@ import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmS
 import { resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { ensureKmzSchemaAndColumns, normalizeProvinceName, rebuildKmzFiles } from './kmzExport.ts';
+import { unescapeXml } from './xlsxStream.ts';
 import { extractZip } from './zip.ts';
 
 const DANE_GOV_DATASET_URL = 'https://api.dane.gov.pl/1.4/datasets/1066/resources';
@@ -243,16 +244,7 @@ function parseSharedStrings(extractXlsxDir: string): string[] {
       while ((tm = tRegex.exec(inner)) !== null) {
         text += tm[1];
       }
-      sharedStrings.push(
-        text
-          .replace(/&amp;/g, '&')
-          .replace(/&lt;/g, '<')
-          .replace(/&gt;/g, '>')
-          .replace(/&quot;/g, '"')
-          .replace(/&apos;/g, "'")
-          .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-          .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
-      );
+      sharedStrings.push(unescapeXml(text));
     }
   }
   return sharedStrings;
