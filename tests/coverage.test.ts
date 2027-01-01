@@ -168,3 +168,47 @@ test('a drive is drawn as a line about as wide as a street, close to where it we
   }
   db.close();
 });
+
+test('a square remembers where it was measured only when asked to, to about 10 m, and the line goes there',async()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);
+  // A road along the edge of its squares, 45 m from their middle.
+  const road=(i:number)=>({lat:52.2001,lng:21+i*0.0008,mcc:'260',mnc:'06',tech:'LTE',band:'800',rsrp:-90});
+  const drive=(exact:unknown,mnc:string)=>addCoverage(db,{samples:Array.from({length:60},(_,i)=>({...road(i),mnc,exact}))});
+  drive(true,'06');drive(undefined,'02');drive('yes','03');
+  const kept=db.prepare('SELECT operator,SUM(placed) AS n,SUM(place_x) AS x,SUM(place_y) AS y FROM coverage GROUP BY operator ORDER BY operator').all().map(r=>({...r}));
+  assert.deepEqual(kept.filter(r=>r.operator!=='Play'),[{operator:'Orange',n:0,x:0,y:0},{operator:'T-Mobile',n:0,x:0,y:0}]);
+  assert.equal(kept.find(r=>r.operator==='Play')!.n,60);
+  const {default:sharp}=await import('sharp');
+  const z=16,n=2**z*256,r=52.2001*Math.PI/180,px=(21.024+180)/360*n,py=(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n;
+  const metres=40075016*Math.cos(r)/n;
+  /** How far from the road the line crosses the middle of the drive. */
+  const off=async(operator:string)=>{
+    const ty=Math.floor(py/256),tx=Math.floor(px/256),rows:number[]=[];
+    for(const d of [-1,0,1]){const raw=await sharp(coverageTile(db,z,tx,ty+d,{operator})).raw().toBuffer();for(let y=0;y<256;y++)if(raw[(y*256+Math.floor(px%256))*4+3]>120)rows.push((ty+d)*256+y+0.5);}
+    return Math.abs(rows.reduce((a,b)=>a+b,0)/rows.length-py)*metres;
+  };
+  assert.ok(await off('Play')<8,`${await off('Play')} m`);
+  assert.ok(await off('T-Mobile')>30);
+  // A database from before: the columns are added, what was measured stays.
+  const old=openDatabase(':memory:');
+  old.exec("DROP TABLE IF EXISTS coverage;CREATE TABLE coverage(operator TEXT NOT NULL,tech TEXT NOT NULL,band TEXT NOT NULL,gy INTEGER NOT NULL,gx INTEGER NOT NULL,samples INTEGER NOT NULL,rsrp_sum INTEGER NOT NULL,rsrp_best INTEGER NOT NULL,updated TEXT NOT NULL,PRIMARY KEY(operator,tech,band,gy,gx)) WITHOUT ROWID;INSERT INTO coverage VALUES('Play','LTE','800',52200,13125,3,-270,-80,'x')");
+  ensureCoverageSchema(old);
+  assert.deepEqual({...old.prepare('SELECT samples,ca,placed FROM coverage').get()},{samples:3,ca:0,placed:0});
+  db.close();old.close();
+});
+
+test('a tight bend is drawn round the bend, without a short cut across it',async()=>{
+  const db=openDatabase(':memory:');ensureCoverageSchema(db);
+  // Places in grid steps from the corner of a square: in, round through two squares on the right, and back.
+  const at=(x:number,y:number)=>({lat:(52200+y)*0.001+1e-6,lng:(13125+x)*0.0016+1e-6});
+  addCoverage(db,{samples:[[0.5,0],[1.5,0.5],[1.5,1.5],[0.5,1.9]].map(([x,y])=>({...at(x,y),mcc:'260',mnc:'06',tech:'LTE',band:'800',rsrp:-90,exact:true}))});
+  const {default:sharp}=await import('sharp');
+  const z=17,n=2**z*256;
+  const covered=async(x:number,y:number)=>{
+    const p=at(x,y),r=p.lat*Math.PI/180,px=(p.lng+180)/360*n,py=(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n;
+    const raw=await sharp(coverageTile(db,z,Math.floor(px/256),Math.floor(py/256),{operator:'Play'})).raw().toBuffer();
+    return raw[(Math.floor(py%256)*256+Math.floor(px%256))*4+3]>0;
+  };
+  assert.deepEqual([await covered(1.55,1.05),await covered(0.55,1)],[true,false]);
+  db.close();
+});

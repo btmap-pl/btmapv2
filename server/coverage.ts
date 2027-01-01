@@ -5,8 +5,10 @@ import { COUNTRIES, countryByMcc, networksOf, operatorByMnc, type Country, type 
 
 /**
  * Crowdsourced coverage: the mobile app sends anonymous measurements (position, network, band,
- * RSRP), stored only as counts in a ~100 m grid — never individual points or devices. Coverage is
- * served as PNG map tiles with lines about as wide as a street, used by both btmap.pl and the app.
+ * RSRP), stored only as counts in a ~100 m grid — never individual points or devices. Users who
+ * agreed to it in the app also let a square remember where in it, on average and to about 10 m,
+ * they measured, so that the line follows the road. Coverage is served as PNG map tiles with lines
+ * about as wide as a street, used by both btmap.pl and the app.
  */
 
 /** Grid step in degrees: ~111 m north–south, ~108 m east–west at 52°N. */
@@ -36,10 +38,13 @@ export function ensureCoverageSchema(db: DatabaseSync) {
   CREATE TABLE IF NOT EXISTS coverage_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
   // How many of the samples were taken with LTE bands aggregated (4G+); sent by the app since beta 23.
   const columns = db.prepare('PRAGMA table_info(coverage)').all() as Array<{ name: string }>;
-  if (!columns.some(c => c.name === 'ca')) db.exec('ALTER TABLE coverage ADD COLUMN ca INTEGER NOT NULL DEFAULT 0');
+  // Samples whose place in the square was kept, and the sums of those places in tenths of the square.
+  for (const name of ['ca', 'placed', 'place_x', 'place_y']) {
+    if (!columns.some(c => c.name === name)) db.exec(`ALTER TABLE coverage ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`);
+  }
 }
 
-export interface CoverageSample { lat: number; lng: number; mcc: string; mnc: string; tech: string; band: string; rsrp: number; /** LTE bands were aggregated. */ ca?: boolean }
+export interface CoverageSample { lat: number; lng: number; mcc: string; mnc: string; tech: string; band: string; rsrp: number; /** LTE bands were aggregated. */ ca?: boolean; /** The user agreed to keep the place to about 10 m, and GPS was that good. */ exact?: boolean }
 
 /** Validates and stores up to 500 measurements; returns how many were accepted. */
 /** Why a measurement was not taken: no covered network, a place outside its country (jammed GPS), a bad value. */
@@ -49,11 +54,12 @@ export function addCoverage(db: DatabaseSync, body: unknown): number {
   const list = (body as { samples?: unknown })?.samples;
   if (!Array.isArray(list)) throw new Error('Brak pomiarów.');
   if (list.length > 500) throw new Error('Za dużo pomiarów w jednym zapytaniu (maks. 500).');
-  const upsert = db.prepare(`INSERT INTO coverage(operator,tech,band,gy,gx,samples,rsrp_sum,rsrp_best,updated,ca)
-    VALUES(?,?,?,?,?,1,?,?,?,?)
+  const upsert = db.prepare(`INSERT INTO coverage(operator,tech,band,gy,gx,samples,rsrp_sum,rsrp_best,updated,ca,placed,place_x,place_y)
+    VALUES(?,?,?,?,?,1,?,?,?,?,?,?,?)
     ON CONFLICT(operator,tech,band,gy,gx) DO UPDATE SET
       samples = samples + 1, rsrp_sum = rsrp_sum + excluded.rsrp_sum,
-      rsrp_best = MAX(rsrp_best, excluded.rsrp_best), updated = excluded.updated, ca = ca + excluded.ca`);
+      rsrp_best = MAX(rsrp_best, excluded.rsrp_best), updated = excluded.updated, ca = ca + excluded.ca,
+      placed = placed + excluded.placed, place_x = place_x + excluded.place_x, place_y = place_y + excluded.place_y`);
   const now = new Date().toISOString();
   let accepted = 0;
   const refused = new Map<CoverageRefusal, number>();
@@ -75,7 +81,9 @@ export function addCoverage(db: DatabaseSync, body: unknown): number {
       const tech = String(s.tech).toUpperCase() === 'NR' ? '5G' : String(s.tech).toUpperCase();
       const band = String(s.band);
       if (!operator || !TECHS.has(tech) || !BANDS.has(band)) { refuse('band'); continue; }
-      upsert.run(operator, tech, band, Math.floor(lat / GRID_LAT), Math.floor(lng / GRID_LNG), rsrp, rsrp, now, tech === 'LTE' && s.ca === true ? 1 : 0);
+      const y = lat / GRID_LAT, x = lng / GRID_LNG, gy = Math.floor(y), gx = Math.floor(x), exact = s.exact === true;
+      upsert.run(operator, tech, band, gy, gx, rsrp, rsrp, now, tech === 'LTE' && s.ca === true ? 1 : 0,
+        exact ? 1 : 0, exact ? Math.floor((x - gx) * 10) : 0, exact ? Math.floor((y - gy) * 10) : 0);
       accepted++;
     }
     // Only new measurements make the tiles worth drawing again.
@@ -253,7 +261,7 @@ const EMPTY_TILE = png(new Uint8ClampedArray(TILE * TILE * 4), TILE, TILE);
 
 export interface CoverageFilter { operator: string; tech?: string; band?: string; style?: CoverageStyle }
 
-interface CoverageRow { gy: number; gx: number; tech: string; samples: number; rsrp_sum: number; ca: number }
+interface CoverageRow { gy: number; gx: number; tech: string; samples: number; rsrp_sum: number; ca: number; placed: number; place_x: number; place_y: number }
 
 /** Step of SIGNAL_LEVELS or TECH_LEVELS a measurement belongs to; of several in a square the highest counts. */
 function levelOf(row: CoverageRow, style: CoverageStyle): number {
@@ -268,12 +276,13 @@ const lineWidth = (z: number) => LINE_WIDTH[Math.max(11, Math.min(18, z))];
 /** Nearly solid: the colours have to read on roads that the map draws yellow and orange. */
 export const LINE_ALPHA = 235;
 
-interface Square { gy: number; gx: number; level: number; /** Where the line goes through it, in grid steps; then in pixels. */ x: number; y: number }
+interface Square { gy: number; gx: number; level: number; /** Where the line goes through it, in grid steps; then in pixels. */ x: number; y: number; /** Samples that say where that is. */ placed: number }
 
 /**
  * The squares as a line that can be drawn: where it goes through each of them and which ones it joins.
  * A drive along a street leaves steps, or two rows when GPS wavers, so the line goes through the middle
  * of a square and its covered neighbours. That runs along the street far better than the squares do.
+ * A square that knows where it was measured keeps that place.
  */
 function squareLines(squares: Map<string, Square>) {
   const at = (gy: number, gx: number) => squares.get(`${gy}:${gx}`);
@@ -289,16 +298,25 @@ function squareLines(squares: Map<string, Square>) {
   const mean = (of: Square[], k: 'x' | 'y') => of.reduce((sum, s) => sum + s[k], 0) / of.length;
   const smooth = (groups: Square[][]) => {
     const next = groups.map(g => [mean(g, 'x'), mean(g, 'y')]);
-    all.forEach((s, i) => { [s.x, s.y] = next[i]; });
+    all.forEach((s, i) => { if (!s.placed) [s.x, s.y] = next[i]; });
   };
   smooth(all.map((s, i) => [s, ...around[i]]));
   smooth(all.map(s => [s, s, ...linked.get(s)!]));
   // An area measured all over (not just along streets) is filled: every block of four squares in it.
-  const blocks: Square[][] = [];
+  const blocks: Square[][] = [], cut: Array<[Square, Square]> = [];
   const full = new Set(all.filter((_, i) => around[i].length === 8));
+  const away = (a: Square, b: Square) => Math.hypot(a.x - b.x, a.y - b.y);
   for (const s of all) {
-    const block = [s, at(s.gy, s.gx + 1), at(s.gy + 1, s.gx + 1), at(s.gy + 1, s.gx)];
-    if (block.every(Boolean) && block.some(b => full.has(b!))) blocks.push(block as Square[]);
+    const block = [s, at(s.gy, s.gx + 1), at(s.gy + 1, s.gx + 1), at(s.gy + 1, s.gx)] as Square[];
+    if (!block.every(Boolean)) continue;
+    if (block.some(b => full.has(b))) { blocks.push(block); continue; }
+    // A tight bend goes round through all four: the side much longer than the others is a short cut nobody drove.
+    const sides = block.map((a, i) => ({ a, b: block[(i + 1) % 4] })).sort((p, q) => away(q.a, q.b) - away(p.a, p.b));
+    if (away(sides[0].a, sides[0].b) > 1.25 * away(sides[1].a, sides[1].b)) cut.push([sides[0].a, sides[0].b]);
+  }
+  for (const [a, b] of cut) {
+    linked.set(a, linked.get(a)!.filter(n => n !== b));
+    linked.set(b, linked.get(b)!.filter(n => n !== a));
   }
   return { linked, blocks };
 }
@@ -324,15 +342,22 @@ export function coverageTile(db: DatabaseSync, z: number, x: number, y: number, 
   let extra = '';
   if (f.tech) { extra += ' AND tech = ?'; params.push(f.tech === 'NR' ? '5G' : f.tech); }
   if (f.band) { extra += ' AND band = ?'; params.push(f.band); }
-  const rows = db.prepare(`SELECT gy, gx, tech, samples, rsrp_sum, ca FROM coverage WHERE operator = ? AND gy BETWEEN ? AND ? AND gx BETWEEN ? AND ?${extra}`).all(...params) as unknown as CoverageRow[];
+  const rows = db.prepare(`SELECT gy, gx, tech, samples, rsrp_sum, ca, placed, place_x, place_y FROM coverage WHERE operator = ? AND gy BETWEEN ? AND ? AND gx BETWEEN ? AND ?${extra}`).all(...params) as unknown as CoverageRow[];
   if (!rows.length) return EMPTY_TILE;
   const style = f.style ?? 'network';
   const squares = new Map<string, Square>();
   for (const row of rows) {
     const level = style === 'network' ? 0 : levelOf(row, style);
-    const key = `${row.gy}:${row.gx}`, square = squares.get(key);
-    if (!square) squares.set(key, { gy: row.gy, gx: row.gx, level, x: row.gx + 0.5, y: row.gy + 0.5 });
+    const key = `${row.gy}:${row.gx}`;
+    let square = squares.get(key);
+    if (!square) squares.set(key, (square = { gy: row.gy, gx: row.gx, level, x: 0, y: 0, placed: 0 }));
     else if (level > square.level) square.level = level;
+    square.placed += row.placed; square.x += row.place_x; square.y += row.place_y;
+  }
+  for (const s of squares.values()) {
+    // The mean place (each was rounded down to a tenth), or the middle.
+    s.x = s.gx + (s.placed ? s.x / s.placed / 10 + 0.05 : 0.5);
+    s.y = s.gy + (s.placed ? s.y / s.placed / 10 + 0.05 : 0.5);
   }
   const { linked, blocks } = squareLines(squares);
   for (const s of squares.values()) {

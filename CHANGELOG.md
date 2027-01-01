@@ -10,6 +10,8 @@ Aktualizacja bezpieczeństwa.
 ### Poprawki
 - **Strona gotowa dla wyszukiwarek.** Każda zakładka ma własny adres, tytuł i opis (np. `/btmap/stats`), są `sitemap.xml` i `robots.txt`, a nieistniejące adresy zwracają 404. Pozycje menu można otworzyć w nowej karcie, a „wstecz” działa między mapą stacji i mapą zasięgu.
 - **Cieńsze linie na mapie zasięgu.** Zamiast plam szerszych niż 200 m zasięg jest linią mniej więcej szerokości ulicy, na stronie i w aplikacji. Pomiary nadal są zapisywane tylko w kwadratach po około 100 m, więc na zakrętach linia może ścinać róg.
+- **Linia zasięgu na drodze.** Serwer może zapamiętać średnie miejsce pomiarów w kwadracie, z dokładnością do około 10 m, i wtedy linia nie schodzi z drogi na zakrętach. Dotyczy to tylko pomiarów osób, które zgodzą się na to w nowej wersji aplikacji. Dla pozostałych nic się nie zmienia.
+- Ciemna mapa nie świeci już na biało, zanim wczytają się jej fragmenty.
 - **Zdjęcia z iPhone'a (HEIC)** można dodawać w każdej przeglądarce: w zgłoszeniu stacji, w galerii i w komentarzach. Strona zamienia je na JPG. Zdjęcie, którego nie da się otworzyć, nie blokuje już wysłania stacji, a komunikat mówi, które to i co z nim zrobić.
 - **Poprawianie zgłoszeń przed zatwierdzeniem.** Administrator otwiera zgłoszoną stację w tym samym formularzu, poprawia dane, komórki i zdjęcia, a potem zapisuje albo od razu zatwierdza. Zgłoszenie nadal należy do autora. W kolejce widać też komentarz autora.
 - **Powód odrzucenia.** Przy odrzucaniu zgłoszenia można wpisać powód. Autor widzi go w swoim profilu, a administratorzy w historii decyzji.

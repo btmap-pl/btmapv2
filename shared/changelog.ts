@@ -31,6 +31,8 @@ export const releases: ChangelogRelease[] = [
           'Strona gotowa dla wyszukiwarek: każda zakładka ma własny adres, tytuł i opis.',
           'Pozycje menu można otworzyć w nowej karcie, a „wstecz” działa między mapą stacji i mapą zasięgu.',
           'Cieńsze linie na mapie zasięgu: mniej więcej szerokości ulicy, na stronie i w aplikacji.',
+          'Linia zasięgu trzyma się drogi także na zakrętach tam, gdzie pomiary wysłała nowa wersja aplikacji, za zgodą użytkownika.',
+          'Ciemna mapa nie świeci już na biało, zanim wczytają się jej fragmenty.',
           'Zdjęcia z iPhone’a (HEIC) można dodawać w każdej przeglądarce: w zgłoszeniu stacji, w galerii i w komentarzach.',
           'Administrator może poprawić zgłoszoną stację przed zatwierdzeniem, a przy odrzuceniu wpisać powód, który autor zobaczy w swoim profilu.',
           'Profile: zdjęcie, zmiana nicku, kraj i linki do mediów społecznościowych. Nowe zdjęcie widać po akceptacji administratora.',
