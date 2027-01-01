@@ -16,8 +16,26 @@ export interface ChangelogRelease {
 
 export const releases: ChangelogRelease[] = [
   {
-    version: '2.2.0',
+    version: '2.2.1',
     isLatest: true,
+    from: '2027-01-01',
+    to: '2027-01-01',
+    title: 'Aktualizacja bezpieczeństwa',
+    summary: 'Zaktualizowane biblioteki ze znanymi lukami, obrazek mapy przy udostępnianiu linku i aktualne adresy repozytorium.',
+    sections: [
+      {
+        id: 'bezpieczenstwo-2-2-1',
+        title: 'Bezpieczeństwo i poprawki',
+        items: [
+          'Zaktualizowane biblioteki serwera i narzędzi ze znanymi lukami.',
+          'Link do btmap.pl udostępniony w mediach społecznościowych pokazuje obrazek mapy.',
+          'Przyciski kodu źródłowego i zgłaszania błędów prowadzą pod aktualny adres repozytorium.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '2.2.0',
     from: '2026-12-19',
     to: '2027-01-01',
     title: 'Analizator logów, zdjęcia stacji, wspólne maszty, zasięg według sygnału i język ukraiński',

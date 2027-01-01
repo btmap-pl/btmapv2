@@ -11,9 +11,9 @@ const openMeteo = (height: (i: number) => number) => (url: string) => text(JSON.
 
 /** Routes each upstream to a stub; anything unlisted fails like an outage. */
 const upstream = (handlers: {gugik?: (url: string) => Response; openMeteo?: (url: string) => Response}) => (async (input: RequestInfo | URL) => {
-  const url = String(input);
-  if (url.includes('services.gugik.gov.pl') && handlers.gugik) return handlers.gugik(url);
-  if (url.includes('open-meteo.com') && handlers.openMeteo) return handlers.openMeteo(url);
+  const url = String(input), host = new URL(url).hostname;
+  if (host === 'services.gugik.gov.pl' && handlers.gugik) return handlers.gugik(url);
+  if (host === 'api.open-meteo.com' && handlers.openMeteo) return handlers.openMeteo(url);
   throw new Error('upstream unavailable');
 }) as typeof fetch;
 

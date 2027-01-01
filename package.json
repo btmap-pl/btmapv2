@@ -1,16 +1,16 @@
 {
   "name": "btmap-web",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Open-source telecommunications and cellular RF intelligence platform for mapping base transceiver stations across Poland and Central Europe.",
   "license": "MIT",
   "author": "Jerzy Janiszewski",
-  "homepage": "https://github.com/JUreK646/btmapv2#readme",
+  "homepage": "https://github.com/btmap-pl/btmapv2#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/JUreK646/btmapv2.git"
+    "url": "git+https://github.com/btmap-pl/btmapv2.git"
   },
   "bugs": {
-    "url": "https://github.com/JUreK646/btmapv2/issues"
+    "url": "https://github.com/btmap-pl/btmapv2/issues"
   },
   "keywords": [
     "telecom",
@@ -44,14 +44,14 @@
   "dependencies": {
     "@fontsource/manrope": "^5.2.8",
     "bcryptjs": "^3.0.3",
-    "express": "^5.2.1",
+    "express": "^5.3.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.468.0",
     "pdfjs-dist": "^6.4.299",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-leaflet": "^4.2.1",
-    "read-excel-file": "^9.3.12",
+    "read-excel-file": "^9.3.35",
     "sharp": "^0.35.5"
   },
   "devDependencies": {
@@ -62,6 +62,6 @@
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.7.3",
-    "vite": "^6.4.1"
+    "vite": "^6.4.6"
   }
 }

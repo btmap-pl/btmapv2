@@ -47,7 +47,7 @@ Ideas for UI improvements, RF calculators, coverage estimators, or additional da
 ### Installation
 1. Clone the repository:
    ```bash
-   git clone https://github.com/JUreK646/btmapv2.git
+   git clone https://github.com/btmap-pl/btmapv2.git
    cd btmapv2
    ```
 
@@ -88,9 +88,12 @@ We follow the [Conventional Commits](https://www.conventionalcommits.org/) speci
    git checkout -b feat/your-feature-name
    ```
 2. Commit your changes following Conventional Commits.
-3. Ensure TypeScript type check passes:
+3. Ensure the type check and the tests pass:
    ```bash
    pnpm run typecheck
+   pnpm test
    ```
 4. Push to your branch and open a Pull Request targeting the `develop` branch.
 5. Provide a clear description in the PR template.
+
+`main` holds released versions and is updated from `develop` when a release is made.
