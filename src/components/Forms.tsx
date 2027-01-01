@@ -1,7 +1,9 @@
 import {useEffect,useState} from 'react';
-import {ArrowRight,CheckCircle2,LogOut,Radio,Send,ShieldCheck} from 'lucide-react';
+import {ArrowRight,CheckCircle2,Eye,LogOut,Pencil,Radio,Send,ShieldCheck} from 'lucide-react';
 import Modal from './Modal';
 import GoogleSignIn from './GoogleSignIn';
+import {Avatar} from './Avatar';
+import {ProfileEditor} from './UserProfile';
 import type {Submission,Tower,User} from '../types';
 import {api,formatDate,post} from '../lib/api';
 import {say,useI18n} from '../lib/i18n';
@@ -120,20 +122,27 @@ export function SubmitDialog({onClose,tower,onSuccess}:{onClose:()=>void;tower:T
   </Modal>;
 }
 
-export function ProfileDialog({user,onClose,onLogout,onAdmin}:{user:User;onClose:()=>void;onLogout:()=>Promise<void>;onAdmin:()=>void}){
+export function ProfileDialog({user,onUserChange,onShowPublic,onClose,onLogout,onAdmin}:{user:User;onUserChange:(user:User)=>void;onShowPublic:()=>void;onClose:()=>void;onLogout:()=>Promise<void>;onAdmin:()=>void}){
   const {t} = useI18n();
+  const [editing,setEditing]=useState(false);
   const [items,setItems]=useState<Submission[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(true);
   useEffect(()=>{
     api<Submission[]>('/my/submissions').then(setItems).catch(e=>setError(e.message)).finally(()=>setLoading(false));
   },[]);
 
-  return <Modal title={t.profileTitle} onClose={onClose}>
+  if(editing)return <Modal key="edit" title={say('Edytuj profil','Edit profile','Редагувати профіль')} onClose={onClose}><ProfileEditor user={user} onUserChange={onUserChange} onBack={()=>setEditing(false)}/></Modal>;
+
+  return <Modal key="account" title={t.profileTitle} onClose={onClose}>
     <div className="profile-identity">
-      <span className="avatar large">{user.nick.slice(0,1).toUpperCase()}</span>
+      <Avatar nick={user.nick} src={user.avatarPending??user.avatar} className="avatar large"/>
       <div>
         <h3>{user.nick}</h3>
         <p>{user.email}</p>
       </div>
+    </div>
+    <div className="up-own up-own-actions">
+      <button className="secondary-button" onClick={()=>setEditing(true)}><Pencil size={16}/>{say('Edytuj profil','Edit profile','Редагувати')}</button>
+      <button className="secondary-button" onClick={onShowPublic}><Eye size={16}/>{say('Zobacz profil','View profile','Переглянути')}</button>
     </div>
     <h3>{t.profileSubmissions}</h3>
     {error&&<p className="form-error">{error}</p>}

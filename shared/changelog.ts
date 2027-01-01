@@ -33,6 +33,8 @@ export const releases: ChangelogRelease[] = [
           'Cieńsze linie na mapie zasięgu: mniej więcej szerokości ulicy, na stronie i w aplikacji.',
           'Zdjęcia z iPhone’a (HEIC) można dodawać w każdej przeglądarce: w zgłoszeniu stacji, w galerii i w komentarzach.',
           'Administrator może poprawić zgłoszoną stację przed zatwierdzeniem, a przy odrzuceniu wpisać powód, który autor zobaczy w swoim profilu.',
+          'Profile: zdjęcie, zmiana nicku, kraj i linki do mediów społecznościowych. Nowe zdjęcie widać po akceptacji administratora.',
+          'Kliknięcie nicku w komentarzach, przy zdjęciach i w rankingu otwiera profil tej osoby.',
           'Edycja stacji nie gubi już TAC komórek 5G.',
           'Link do btmap.pl udostępniony w mediach społecznościowych pokazuje obrazek mapy.',
           'Przyciski kodu źródłowego i zgłaszania błędów prowadzą pod aktualny adres repozytorium.',

@@ -11,9 +11,11 @@ export interface NodeLinkSuggestion { towerId:string; operator?:string; tech:'5G
 export interface Filters { operators:string[]; techs:string[]; bands:string[]; province:string; source?:'ALL'|'BTMAP'|'UKE'; modes5g?:('NSA'|'SA')[]; onlyNew?:boolean; }
 export interface TowerResult { items:Tower[]; total:number; limit:number; hasMore:boolean; }
 export interface Bounds { minLat:number; maxLat:number; minLng:number; maxLng:number; zoom:number; }
-export interface User { id:string; email:string; nick:string; role:string; points:number; level:number; inRanking?:boolean; }
-export interface Comment { id:string; towerId:string; userNick:string; text:string; photoUrl?:string; createdAt:string; status?:string; note?:string; }
-export interface Photo { id:string; towerId:string; userNick:string; url:string; caption?:string|null; createdAt:string; takenAt?:string|null; isMain?:boolean; status?:string; note?:string; }
+export interface User { id:string; email:string; nick:string; role:string; points:number; level:number; inRanking?:boolean; avatar?:string|null; /** A photo waiting for approval, seen only by its owner. */ avatarPending?:string|null; country?:string|null; links?:Record<string,string>; }
+/** What anyone sees about a user. */
+export interface PublicProfile { nick:string; avatar:string|null; country:string|null; links:Record<string,string>; stations:number; photos:number; comments:number; }
+export interface Comment { id:string; towerId:string; userNick:string; userAvatar?:string|null; text:string; photoUrl?:string; createdAt:string; status?:string; note?:string; }
+export interface Photo { id:string; towerId:string; userNick:string; userAvatar?:string|null; url:string; caption?:string|null; createdAt:string; takenAt?:string|null; isMain?:boolean; status?:string; note?:string; }
 export interface Count { name:string; count:number; }
 export interface Health { status:string; version:string; stats:{ towers:number; btmapTowers?:number; ukeTowers?:number; operators:Count[]; technologies:Count[]; provinces:Count[]; radiolines?:{ total:number; new:number } }; metadata:Record<string,string>; newEntries?:{ referenceDate:string; since:string; year:string }; }
 export interface Submission { id:string; type:string; status:string; createdAt:string; userNick?:string; data?:any; /** What was sent: the cell, or the station’s ID and address. */ title?:string; /** Why it was refused, if the moderator said so. */ reason?:string; }

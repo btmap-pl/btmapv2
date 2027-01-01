@@ -107,7 +107,9 @@ button.sp-main:hover { background: rgba(255,201,77,.14); }
 .moderation-content p { margin: 0 0 6px; font-size: 13px; }
 .moderation-quote { padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--surface-alt); border-radius: 0 10px 10px 0; }
 .moderation-quote.is-removed { border-left-color: var(--danger); text-decoration: line-through; opacity: .8; }
-@media (max-width: 640px) { .moderation-content { flex-direction: column; } .moderation-content a { width: 100%; } }
+.moderation-content.is-avatar a { width: 128px; border-radius: 50%; }
+.moderation-content.is-avatar img { aspect-ratio: 1; }
+@media (max-width: 640px) { .moderation-content:not(.is-avatar) { flex-direction: column; } .moderation-content a { width: 100%; } }
 /* Refusing a submission, and the reason as its author reads it. */
 .reject-reason { margin-top: 20px; }
 .reject-reason label { display: block; }

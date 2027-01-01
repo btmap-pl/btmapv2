@@ -13,6 +13,8 @@ Aktualizacja bezpieczeństwa.
 - **Zdjęcia z iPhone'a (HEIC)** można dodawać w każdej przeglądarce: w zgłoszeniu stacji, w galerii i w komentarzach. Strona zamienia je na JPG. Zdjęcie, którego nie da się otworzyć, nie blokuje już wysłania stacji, a komunikat mówi, które to i co z nim zrobić.
 - **Poprawianie zgłoszeń przed zatwierdzeniem.** Administrator otwiera zgłoszoną stację w tym samym formularzu, poprawia dane, komórki i zdjęcia, a potem zapisuje albo od razu zatwierdza. Zgłoszenie nadal należy do autora. W kolejce widać też komentarz autora.
 - **Powód odrzucenia.** Przy odrzucaniu zgłoszenia można wpisać powód. Autor widzi go w swoim profilu, a administratorzy w historii decyzji.
+- **Profile użytkowników.** W oknie konta można ustawić zdjęcie, zmienić nick, podać kraj i dodać linki do YouTube, TikToka, Instagrama, Facebooka, Telegrama, X i GitHuba. Zdjęcie jest kadrowane w kółku, zapisywane jako mały plik WebP i pokazuje się innym po akceptacji administratora. Po zmianie nicku wcześniejsze stacje, zdjęcia i komentarze zostają przy autorze.
+- **Profil innej osoby** otwiera się po kliknięciu nicku w komentarzach, przy zdjęciach i w rankingu. Adres e-mail nie jest pokazywany.
 - Edycja stacji nie gubi już TAC komórek 5G, a TAC sieci 5G może mieć 24 bity.
 - Link do btmap.pl udostępniony w mediach społecznościowych pokazuje obrazek mapy.
 - Przyciski kodu źródłowego i zgłaszania błędów na stronie „O bazie stacji” prowadzą pod aktualny adres repozytorium.
