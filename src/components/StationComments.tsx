@@ -17,7 +17,7 @@ import {
 import type { Tower, Comment, User } from '../types';
 import { api, post, del, formatDate } from '../lib/api';
 import { useI18n, say } from '../lib/i18n';
-import { PHOTO_ACCEPT, looksLikePhoto, readablePhoto } from '../lib/photo';
+import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto } from '../lib/photo';
 import { MAX_PHOTO_BYTES } from '../../shared/uploadLimits';
 
 interface Props {
@@ -76,13 +76,6 @@ export default function StationComments({
     };
   }, [tower.id, isBtmap]);
 
-  // Clean up preview object url
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-    };
-  }, [previewUrl]);
-
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const original = e.target.files?.[0];
     if (!original) return;
@@ -93,9 +86,9 @@ export default function StationComments({
     }
 
     setPreparing(true);
-    let file: File;
+    let photo: { file: File; preview: string };
     try {
-      file = await readablePhoto(original);
+      photo = await choosePhoto(original, 200);
     } catch (err) {
       if (fileInputRef.current) fileInputRef.current.value = '';
       onNotice((err as Error).message);
@@ -104,18 +97,16 @@ export default function StationComments({
       setPreparing(false);
     }
 
-    if (file.size > MAX_PHOTO_BYTES) {
+    if (photo.file.size > MAX_PHOTO_BYTES) {
       onNotice(say('Zdjęcie jest za duże (maksymalnie 15 MB).', 'Image is too large (maximum 15 MB).'));
       return;
     }
 
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setSelectedFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
+    setSelectedFile(photo.file);
+    setPreviewUrl(photo.preview);
   };
 
   const clearPhoto = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
     setSelectedFile(null);
     setPreviewUrl(null);
     if (fileInputRef.current) fileInputRef.current.value = '';

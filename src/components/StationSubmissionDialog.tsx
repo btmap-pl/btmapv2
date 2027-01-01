@@ -35,7 +35,7 @@ import type { Photo, Tower, TowerResult } from '../types';
 import { post, api } from '../lib/api';
 import { setFormLang, tf, tr, tp, tmsg } from '../lib/formI18n';
 import { useI18n } from '../lib/i18n';
-import { PHOTO_ACCEPT, looksLikePhoto, openablePhoto, photoDataUrl } from '../lib/photo';
+import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto, photoDataUrl } from '../lib/photo';
 import { cachedPemReports, loadPemReports, loadPemPdf } from '../lib/pemCache';
 import type { PemAntenna } from '../../shared/pem';
 import { OPERATORS, operatorColor, operatorName } from '../../shared/operators';
@@ -788,7 +788,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
 
   // Photos
   const [photosOpen, setPhotosOpen] = useState(true);
-  const [photos, setPhotos] = useState<{ url: string; name: string; file: File }[]>([]);
+  const [photos, setPhotos] = useState<{ id: string; preview: string; file: File }[]>([]);
   /** Photos still being read or converted, and why the last ones were refused. */
   const [photosWaiting, setPhotosWaiting] = useState(0);
   const [photoErrors, setPhotoErrors] = useState<string[]>([]);
@@ -1357,8 +1357,8 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
       try {
         if (!looksLikePhoto(file)) throw new Error(tr(`„${file.name}” to nie jest zdjęcie.`, `“${file.name}” is not a photo.`, `«${file.name}» — це не фото.`));
         if (file.size > 20 * 1024 * 1024) throw new Error(tr(`Zdjęcie „${file.name}” przekracza 20 MB.`, `The photo “${file.name}” is over 20 MB.`, `Фото «${file.name}» більше за 20 МБ.`));
-        const photo = await openablePhoto(file);
-        setPhotos(prev => [...prev, { url: URL.createObjectURL(photo), name: photo.name, file: photo }].slice(0, MAX_PHOTOS));
+        const photo = { id: newId(), ...await choosePhoto(file, 320) };
+        setPhotos(prev => [...prev, photo].slice(0, MAX_PHOTOS));
       } catch (err) {
         setPhotoErrors(prev => [...prev, (err as Error).message]);
       } finally {
@@ -2325,8 +2325,8 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                       ) : (
                         <div className="ss-photos-grid">
                           {photos.map((p, i) => (
-                            <figure key={p.url}>
-                              <img src={p.url} alt={p.name} />
+                            <figure key={p.id}>
+                              <img src={p.preview} alt={p.file.name} />
                               <button type="button" title={tf('Usuń zdjęcie')} onClick={() => setPhotos(prev => prev.filter((_, j) => j !== i))}>
                                 <X size={12} />
                               </button>

@@ -4,7 +4,7 @@ import { Camera, ChevronLeft, ChevronRight, ImagePlus, Loader2, Pencil, Star, Tr
 import type { Photo, Tower, User } from '../types';
 import { api, del, post } from '../lib/api';
 import { useI18n, say } from '../lib/i18n';
-import { PHOTO_ACCEPT, looksLikePhoto, readablePhoto } from '../lib/photo';
+import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto } from '../lib/photo';
 import { isHeic } from '../lib/heic';
 import { MAX_PHOTO_BYTES } from '../../shared/uploadLimits';
 
@@ -100,9 +100,9 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
     if (!looksLikePhoto(original)) { onNotice(L('Wybierz plik ze zdjęciem.', 'Choose an image file.')); return; }
     setPreparing(true);
     try {
-      const file = await readablePhoto(original);
+      const { file, preview } = await choosePhoto(original, 960);
       if (file.size > MAX_PHOTO_BYTES) { onNotice(L('Zdjęcie przekracza 15 MB.', 'The photo is over 15 MB.')); return; }
-      setForm({ file, original, preview: URL.createObjectURL(file) });
+      setForm({ file, original, preview });
     } catch (e) {
       onNotice((e as Error).message);
     } finally {
@@ -193,7 +193,7 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
           file={form.original}
           preview={form.preview}
           photo={form.photo}
-          onClose={() => { if (form.preview) URL.revokeObjectURL(form.preview); setForm(null); }}
+          onClose={() => setForm(null)}
           onSave={async ({ caption, takenAt, main: makeMain }) => {
             let reply: { note?: string } | undefined;
             if (form.photo) {
@@ -202,7 +202,6 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
               // The main-photo wish travels with the photo and is applied when it is approved.
               reply = await post<Photo & { note?: string }>(towerPath, { imageBase64: await readDataUrl(form.file), caption, takenAt, makeMain });
             }
-            if (form.preview) URL.revokeObjectURL(form.preview);
             setForm(null);
             done(reply, form.photo ? L('Zapisano opis zdjęcia.', 'Photo details saved.') : L('Dodano zdjęcie! (+15 pkt)', 'Photo added! (+15 pts)'));
           }}

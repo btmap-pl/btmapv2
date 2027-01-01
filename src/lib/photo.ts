@@ -6,12 +6,12 @@ export { looksLikePhoto, PHOTO_ACCEPT } from './heic';
 /** The server keeps photos at most this long on the longer side, so nothing bigger is sent. */
 const LONGEST_SIDE = 1920;
 
-/** The photo drawn on a canvas, at most LONGEST_SIDE long. */
-function drawn(bitmap: ImageBitmap): HTMLCanvasElement {
-  const scale = Math.min(1, LONGEST_SIDE / Math.max(bitmap.width, bitmap.height));
+/** The photo drawn on a canvas, at most `longest` px on its longer side. */
+function drawn(bitmap: ImageBitmap, longest = LONGEST_SIDE): HTMLCanvasElement {
+  const scale = Math.min(1, longest / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   return canvas;
@@ -28,7 +28,7 @@ const unreadable = (name: string) => new Error(say(
  * becomes a JPEG here; any other photo is returned as it is. The converter (about 0.8 MB over the
  * network) is fetched only when the browser cannot open such a photo itself.
  */
-export async function readablePhoto(file: File): Promise<File> {
+async function readablePhoto(file: File): Promise<File> {
   if (!await isHeic(file)) return file;
   if (!await isWholeHeic(file)) {
     throw new Error(say(
@@ -55,11 +55,14 @@ export async function readablePhoto(file: File): Promise<File> {
   return new File([jpeg], `${file.name.replace(/\.(heic|heif|hif|jpe?g)$/i, '')}.jpg`, { type: 'image/jpeg', lastModified: file.lastModified });
 }
 
-/** The same, and makes sure the photo really opens, so a damaged file is refused when it is chosen. */
-export async function openablePhoto(file: File): Promise<File> {
-  const photo = await readablePhoto(file);
-  if (photo === file) await createImageBitmap(file).then(b => b.close(), () => { throw unreadable(file.name); });
-  return photo;
+/**
+ * A chosen photo ready to be sent, with a small picture of it to show in the form: ten full-size
+ * phone photos on a page would take hundreds of megabytes. Refuses a file that does not open.
+ */
+export async function choosePhoto(chosen: File, previewSide: number): Promise<{ file: File; preview: string }> {
+  const file = await readablePhoto(chosen);
+  const bitmap = await createImageBitmap(file).catch(() => { throw unreadable(chosen.name); });
+  return { file, preview: drawn(bitmap, previewSide).toDataURL('image/jpeg', 0.8) };
 }
 
 /** A photo as a JPEG data URL at most LONGEST_SIDE px long. */
