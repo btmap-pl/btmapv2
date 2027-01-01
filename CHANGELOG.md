@@ -25,6 +25,7 @@ Stacje z twoich tras na mapie, znaczniki z pasmami i profile.
 - Ciemna mapa nie świeci na biało, zanim wczytają się jej fragmenty.
 - Po odświeżeniu strony mapa wraca tam, gdzie ją zostawiono.
 - Przy logowaniu wielkość liter w adresie e-mail nie ma znaczenia.
+- Historia stacji nie pokazuje już komentarzy, które czekają na akceptację.
 - Okno ustawień mieści się na ekranie telefonu, a pasek nad mapą na ekranie tabletu.
 - Zakładka „Changelog” jest także po angielsku, a wersja 2.3.0 po ukraińsku.
 
