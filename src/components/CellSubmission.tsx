@@ -23,7 +23,7 @@ const kind = (now: CellCheck) => ({
 })[now.status];
 
 const stationName = (s: { stationId?: string | null; address?: string | null }) => [s.stationId, s.address].filter(Boolean).join(' · ') || say('stacja bez adresu', 'station without an address', 'станція без адреси');
-const onMap = (id: string) => `/btmap?station=${encodeURIComponent(id)}`;
+const onMap = (id: string) => `/?station=${encodeURIComponent(id)}`;
 const distance = (km: number) => (km < 1 ? `${Math.round(km * 100) * 10} m` : `${km.toFixed(1).replace('.', ',')} km`);
 
 /** Stations of the network around the place where the cell was heard. */
