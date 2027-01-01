@@ -32,6 +32,8 @@ export const releases: ChangelogRelease[] = [
           'Pozycje menu można otworzyć w nowej karcie, a „wstecz” działa między mapą stacji i mapą zasięgu.',
           'Cieńsze linie na mapie zasięgu: mniej więcej szerokości ulicy, na stronie i w aplikacji.',
           'Zdjęcia z iPhone’a (HEIC) można dodawać w każdej przeglądarce: w zgłoszeniu stacji, w galerii i w komentarzach.',
+          'Administrator może poprawić zgłoszoną stację przed zatwierdzeniem, a przy odrzuceniu wpisać powód, który autor zobaczy w swoim profilu.',
+          'Edycja stacji nie gubi już TAC komórek 5G.',
           'Link do btmap.pl udostępniony w mediach społecznościowych pokazuje obrazek mapy.',
           'Przyciski kodu źródłowego i zgłaszania błędów prowadzą pod aktualny adres repozytorium.',
         ],

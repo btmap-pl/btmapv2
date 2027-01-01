@@ -148,6 +148,8 @@ export function openDatabase(
   db.exec('CREATE INDEX IF NOT EXISTS photos_tower ON photos(towerId)');
   const queueColumns = db.prepare('PRAGMA table_info(queue)').all();
   if (!queueColumns.some(column => column.name === 'userId')) db.exec('ALTER TABLE queue ADD COLUMN userId TEXT');
+  // Why a moderator refused a submission.
+  if (!queueColumns.some(column => column.name === 'reason')) db.exec('ALTER TABLE queue ADD COLUMN reason TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS queue_user ON queue(userId)');
   // eNB/gNB numbers reported from the field (NetMonster) for a station. UKE does not publish them, and Play's
   // station IDs (e.g. GDA1010) cannot be derived from them. A link names the operator's station ID, which survives

@@ -5,6 +5,7 @@ import GoogleSignIn from './GoogleSignIn';
 import type {Submission,Tower,User} from '../types';
 import {api,formatDate,post} from '../lib/api';
 import {say,useI18n} from '../lib/i18n';
+import {contentLabel} from '../lib/submissions';
 
 export function AuthDialog({onClose,authenticate}:{onClose:()=>void;authenticate:(mode:'login'|'register'|'google',data:unknown)=>Promise<User>}){
   const {t,lang} = useI18n();
@@ -143,8 +144,9 @@ export function ProfileDialog({user,onClose,onLogout,onAdmin}:{user:User;onClose
         {items.map(i=><div key={i.id}>
           <Radio size={17}/>
           <span>
-            <strong>{i.type==='REPORT' ? t.profileReportItem : i.type==='NEW_STATION' ? t.profileNewStationItem : i.type==='NODE_LINK' ? 'Przypisanie gNB/eNB' : i.type==='CELL' ? say('Komórka z logu','Cell from a log','Сота з логу') : t.profileOlderItem}</strong>
+            <strong>{i.type==='REPORT' ? t.profileReportItem : i.type==='NEW_STATION' ? t.profileNewStationItem : i.type==='NODE_LINK' ? 'Przypisanie gNB/eNB' : i.type==='CELL' ? say('Komórka z logu','Cell from a log','Сота з логу') : contentLabel(i.type) ?? t.profileOlderItem}</strong>
             <small>{i.title?`${i.title} · `:''}{formatDate(i.createdAt)}</small>
+            {i.reason&&<small className="submission-reason">{say('Powód','Reason','Причина')}: {i.reason}</small>}
           </span>
           <span className={`status-tag ${i.status.toLowerCase()}`}>
             {i.status==='PENDING' ? t.profileStatusPending : i.status==='APPROVED' ? t.profileStatusApproved : t.profileStatusRejected}

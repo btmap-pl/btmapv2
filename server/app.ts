@@ -75,11 +75,11 @@ export function createApp(
   const pemPlans=si2pem?.plans||createPemPlansService(db);
   const getPemPdf=createPemPdfService(getPemReports,db);
   app.disable('x-powered-by');
-  // Only the photo comment endpoint accepts large bodies; everything else stays small.
+  // Only the endpoints that take photos accept large bodies; everything else stays small.
   const jsonBody = express.json({ limit: MAX_JSON_BODY_BYTES });
   const photoBody = express.json({ limit: MAX_PHOTO_BODY_BYTES });
   const trackBody = express.json({ limit: MAX_TRACK_BODY_BYTES });
-  app.use((req, res, next) => (/^\/api\/towers\/[^/]+\/(comments|photos)\/?$/.test(req.path) || req.path === '/api/submit' ? photoBody : /^\/api\/tracks\/?$/.test(req.path) ? trackBody : jsonBody)(req, res, next));
+  app.use((req, res, next) => (/^\/api\/towers\/[^/]+\/(comments|photos)\/?$/.test(req.path) || /^\/api\/admin\/queue\/[^/]+\/?$/.test(req.path) || req.path === '/api/submit' ? photoBody : /^\/api\/tracks\/?$/.test(req.path) ? trackBody : jsonBody)(req, res, next));
   app.use((req,res,next) => {
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cache-Control','no-store');
@@ -780,48 +780,51 @@ export function createApp(
     content.ensureMain(towerId);
   };
 
+  /** A sent station as the queue keeps it, or what is wrong with it. Its photos are stored apart. */
+  const cleanStation=(data:Record<string,any>)=>{
+    const azimuths=Array.isArray(data.azimuths)?data.azimuths.map(Number):[];
+    const technologies=Array.isArray(data.technologies)?data.technologies:[];
+    const station={
+      operator:text(data.operator,50),
+      stationId:text(data.stationId,50),
+      address:text(data.address,300),
+      province:text(data.province,50),
+      lat:Number(data.lat),
+      lng:Number(data.lng),
+      mastType:text(data.mastType,100),
+      owner:text(data.owner,100),
+      notes:text(data.notes,2000),
+      azimuths,
+      technologies,
+    };
+    const validation=validateStationSubmission({...station,height:Number(data.height)||undefined,cells:Array.isArray(data.cells)?data.cells:[]});
+    if(!validation.valid){
+      const error=Object.values(validation.stationErrors)[0]||
+        Object.values(validation.cellErrors).flatMap(e=>Object.values(e))[0]||
+        'Formularz zawiera błędy walidacji.';
+      return {error,details:validation};
+    }
+    return {clean:{
+      ...station,
+      height:Number(data.height)||null,
+      cells:data.cells,
+      sourceTowerId:text(data.sourceTowerId,200)||null,
+      mastTowerId:text(data.mastTowerId,200)||null,
+      // For the moderator; a published station has no place for these.
+      name:text(data.name,200)||undefined,
+      backhaul:text(data.backhaul,50)||undefined,
+      mastDescription:text(data.mastDescription,500)||undefined,
+      editorNote:text(data.editorNote,2000)||undefined,
+      photos:[] as Array<{ url: string; caption: string | null }>,
+    }};
+  };
+
   app.post('/api/submit',requireUser,submitLimit,async(req,res)=>{
     const type=req.body.type, data=req.body.data || {};
     if(type==='NEW_STATION'){
-      const validation=validateStationSubmission({
-        operator:text(data.operator,50),
-        stationId:text(data.stationId,50),
-        address:text(data.address,300),
-        province:text(data.province,50),
-        lat:Number(data.lat),
-        lng:Number(data.lng),
-        mastType:text(data.mastType,100),
-        owner:text(data.owner,100),
-        height:Number(data.height)||undefined,
-        notes:text(data.notes,2000),
-        azimuths:Array.isArray(data.azimuths)?data.azimuths.map(Number):[],
-        technologies:Array.isArray(data.technologies)?data.technologies:[],
-        cells:Array.isArray(data.cells)?data.cells:[],
-      });
-      if(!validation.valid){
-        const firstErr=Object.values(validation.stationErrors)[0]||
-          Object.values(validation.cellErrors).flatMap(e=>Object.values(e))[0]||
-          'Formularz zawiera błędy walidacji.';
-        return res.status(400).json({error:firstErr,details:validation});
-      }
-      const clean={
-        operator:text(data.operator,50),
-        stationId:text(data.stationId,50),
-        address:text(data.address,300),
-        province:text(data.province,50),
-        lat:Number(data.lat),
-        lng:Number(data.lng),
-        mastType:text(data.mastType,100),
-        owner:text(data.owner,100),
-        height:Number(data.height)||null,
-        notes:text(data.notes,2000),
-        azimuths:Array.isArray(data.azimuths)?data.azimuths.map(Number):[],
-        technologies:Array.isArray(data.technologies)?data.technologies:[],
-        cells:data.cells,
-        sourceTowerId:text(data.sourceTowerId,200)||null,
-        mastTowerId:text(data.mastTowerId,200)||null,
-        photos:[] as Array<{ url: string; caption: string | null }>,
-      };
+      const checked=cleanStation(data);
+      if('error' in checked) return res.status(400).json(checked);
+      const clean=checked.clean;
       const stored=await storeSubmissionPhotos(data.photos);
       if('error' in stored) return res.status(400).json({error:stored.error});
       clean.photos=stored.photos;
@@ -922,8 +925,12 @@ export function createApp(
       cells,sourceTowerId:String(tower.id),
     },userNick,{updated:title,created:title});
   };
-  app.get('/api/my/submissions',requireUser,(_req,res)=>res.json(db.prepare("SELECT id,type,status,createdAt,CASE WHEN type='CELL' THEN data END AS data FROM queue WHERE userId=? ORDER BY createdAt DESC").all(res.locals.user.id)
-    .map(({data,...r})=>data?{...r,title:describeCell(JSON.parse(String(data)).cell)}:r)));
+  app.get('/api/my/submissions',requireUser,(_req,res)=>res.json(db.prepare('SELECT id,type,status,createdAt,reason,data FROM queue WHERE userId=? ORDER BY createdAt DESC').all(res.locals.user.id)
+    .map(({data,reason,...r})=>{
+      const d=JSON.parse(String(data||'{}'));
+      const title=r.type==='CELL'?describeCell(d.cell):[d.stationId,d.address].filter(Boolean).join(' · ');
+      return {...r,...(title?{title}:{}),...(reason?{reason}:{})};
+    })));
   app.use('/api/admin',requireAdmin);
   app.get('/api/admin/queue',(_req,res)=>{
     const items=db.prepare("SELECT * FROM queue WHERE status='PENDING' ORDER BY createdAt,rowid").all().map(r=>({...r,data:JSON.parse(String(r.data))})) as Array<Record<string,any>>;
@@ -932,6 +939,36 @@ export function createApp(
     cells.forEach((i,n)=>{i.data.now=checks[n];const {errors}=validateCell(i.data.cell,i.data.operator,countryAt(Number(i.data.lat),Number(i.data.lng)));i.data.warnings=Object.values(i.data.cell.band?errors:{...errors,band:'Źródło nie podaje pasma tej komórki.'});});
     res.json(items);
   });
+  // A moderator corrects a waiting station before deciding. It stays its author's submission.
+  app.post('/api/admin/queue/:id',async(req,res)=>{try{
+    const id=String(req.params.id), data=req.body.data||{};
+    const item=db.prepare("SELECT type,data FROM queue WHERE id=? AND status='PENDING'").get(id);
+    if(!item)return res.status(404).json({error:'Zgłoszenie jest już rozpatrzone lub nie istnieje.'});
+    if(item.type!=='NEW_STATION')return res.status(400).json({error:'Poprawiać można tylko zgłoszenia stacji.'});
+    const before=JSON.parse(String(item.data)) as Record<string,any>, checked=cleanStation(data);
+    if('error' in checked)return res.status(400).json(checked);
+    const sent=Array.isArray(data.photos)?data.photos as Array<Record<string,unknown>>:[], had=(before.photos||[]) as Array<{url:string;caption:string|null}>;
+    // Only photos of this very submission can be kept; any other address is ignored.
+    const kept=had.filter(p=>sent.some(s=>s?.url===p.url));
+    const stored=await storeSubmissionPhotos(sent.filter(s=>s?.imageBase64).slice(0,Math.max(0,MAX_SUBMISSION_PHOTOS-kept.length)));
+    if('error' in stored)return res.status(400).json({error:stored.error});
+    const after={
+      ...before,...checked.clean,
+      // Which station it updates and what its author wrote are not the moderator's to change.
+      sourceTowerId:before.sourceTowerId??null,editorNote:before.editorNote,
+      height:data.height===undefined?before.height??null:checked.clean.height,
+      photos:[...kept,...stored.photos],
+      editedBy:res.locals.user.nick,editedAt:new Date().toISOString(),
+    };
+    // Storing photos takes a moment: someone else may have decided in the meantime.
+    if(!db.prepare("UPDATE queue SET data=? WHERE id=? AND status='PENDING'").run(JSON.stringify(after),id).changes){
+      stored.photos.forEach(p=>content.unlinkUpload(p.url));
+      return res.status(404).json({error:'Zgłoszenie jest już rozpatrzone lub nie istnieje.'});
+    }
+    had.filter(p=>!kept.includes(p)).forEach(p=>content.unlinkUpload(p.url));
+    log(res.locals.user.nick,'POPRAWKA_ZGLOSZENIA',id);
+    res.json({ok:true,data:after});
+  }catch(e){serverError(res,e,'Nie udało się zapisać poprawek.');}});
   app.get('/api/admin/logs',(_req,res)=>res.json(db.prepare('SELECT * FROM logs ORDER BY createdAt DESC LIMIT 100').all()));
   app.post('/api/admin/moderate',(req,res)=>{
     const item=db.prepare("SELECT * FROM queue WHERE id=? AND status='PENDING'").get(text(req.body.id,200));
@@ -990,7 +1027,8 @@ export function createApp(
       if(req.body.action==='REJECT'&&item.type==='NEW_STATION'){
         try{ for(const p of (JSON.parse(String(item.data)).photos||[])) content.unlinkUpload(p?.url); }catch{ /* no photos */ }
       }
-      db.prepare('UPDATE queue SET status=? WHERE id=?').run(req.body.action==='APPROVE'?'APPROVED':'REJECTED',item.id);
+      // The author reads the reason of a refusal among their submissions.
+      db.prepare('UPDATE queue SET status=?,reason=? WHERE id=?').run(req.body.action==='APPROVE'?'APPROVED':'REJECTED',req.body.action==='REJECT'?text(req.body.reason,500)||null:null,item.id);
       log(res.locals.user.nick,req.body.action,String(item.id));db.exec('COMMIT');
       // One more cell on a station, a comment or a refusal does not change the counts enough to count again.
       if(req.body.action==='APPROVE'&&item.type==='NEW_STATION')stationsChanged();

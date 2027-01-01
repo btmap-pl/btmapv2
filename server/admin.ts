@@ -138,7 +138,7 @@ export function registerAdminRoutes(
 
   app.get('/api/admin/history', (req, res) => {
     const status = req.query.status === 'REJECTED' ? 'REJECTED' : req.query.status === 'APPROVED' ? 'APPROVED' : null;
-    const rows = db.prepare(`SELECT id, type, data, userNick, status, createdAt FROM queue WHERE status!='PENDING' ${status ? 'AND status=?' : ''} ORDER BY createdAt DESC LIMIT 100`)
+    const rows = db.prepare(`SELECT id, type, data, userNick, status, createdAt, reason FROM queue WHERE status!='PENDING' ${status ? 'AND status=?' : ''} ORDER BY createdAt DESC LIMIT 100`)
       .all(...(status ? [status] : []));
     res.json(rows.map(r => ({ ...r, data: JSON.parse(String(r.data || '{}')) })));
   });

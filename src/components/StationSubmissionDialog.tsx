@@ -31,8 +31,8 @@ import {
   HelpCircle,
   Loader2,
 } from 'lucide-react';
-import type { Photo, Tower, TowerResult } from '../types';
-import { post, api } from '../lib/api';
+import type { Photo, Submission, Tower, TowerResult } from '../types';
+import { post, api, formatDate } from '../lib/api';
 import { setFormLang, tf, tr, tp, tmsg } from '../lib/formI18n';
 import { useI18n } from '../lib/i18n';
 import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto, photoDataUrl } from '../lib/photo';
@@ -199,9 +199,20 @@ interface Props {
   /** What is already known about a new station, e.g. from the log analyser. */
   initialOperator?: string | null;
   initialNotes?: string;
+  /** A waiting submission opened by a moderator: the form holds what its author sent and saves it back to the queue. */
+  submission?: Submission | null;
+  /** The station whose mast that submission was put on. */
+  submissionMast?: Tower | null;
   onClose: () => void;
   onSuccess: () => void;
 }
+
+/** The station a waiting submission describes, so that the form opens with everything its author entered. */
+const submittedStation = ({ data }: Submission): Tower => ({
+  id: data.sourceTowerId || '', source: 'SUBMISSION', stationId: data.stationId || '', address: data.address || '', province: data.province || '',
+  lat: Number(data.lat), lng: Number(data.lng), notes: data.notes || '', mastType: data.mastType || undefined,
+  operators: [{ name: data.operator, bands: Array.isArray(data.cells) ? data.cells : [] }],
+});
 
 function MapController({
   center,
@@ -731,8 +742,11 @@ function OwnerSelect({ value, options, onChange, groups = OWNER_GROUPS, mark = (
   );
 }
 
-export default function StationSubmissionDialog({ sourceTower, initialCenter, initialOperator: knownOperator, initialNotes, onClose, onSuccess }: Props) {
+export default function StationSubmissionDialog({ sourceTower: openedTower, initialCenter, initialOperator: knownOperator, initialNotes, submission, submissionMast, onClose, onSuccess }: Props) {
   const { lang } = useI18n();
+  const sourceTower = useMemo(() => (submission ? submittedStation(submission) : openedTower), [submission, openedTower]);
+  /** What the author of a submission under review sent; undefined when the form is for a submission of one's own. */
+  const review = submission?.data;
   // Module-level so the form's own sub-components (lists, map tooltips) follow it too.
   setFormLang(lang);
   const [activeSourceTower, setActiveSourceTower] = useState<Tower | null>(sourceTower || null);
@@ -742,7 +756,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
   const [showDbStations, setShowDbStations] = useState(true);
   const [dbTowers, setDbTowers] = useState<Tower[]>([]);
   // A station already in the database whose mast the new station shares (another operator's tower).
-  const [mastTower, setMastTower] = useState<Tower | null>(null);
+  const [mastTower, setMastTower] = useState<Tower | null>(submissionMast || null);
   // With the canvas renderer a click on a marker also reaches the map; that click must not undo the pick.
   const mastPickedAt = useRef(0);
   const [mapBounds, setMapBounds] = useState<{ minLat: number; maxLat: number; minLng: number; maxLng: number } | null>(null);
@@ -764,8 +778,8 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
   // Station
   const [operator, setOperator] = useState(initialOperator);
   const [stationId, setStationId] = useState(sourceTower?.stationId || '');
-  const [stationName, setStationName] = useState('');
-  const [backhaul, setBackhaul] = useState('Nieznany');
+  const [stationName, setStationName] = useState(review?.name || '');
+  const [backhaul, setBackhaul] = useState(review?.backhaul || 'Nieznany');
   const [notes, setNotes] = useState(sourceTower?.notes || initialNotes || '');
 
   // Location
@@ -776,8 +790,8 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
   const [city, setCity] = useState(() => splitAddress(sourceTower?.address || '').city);
   const [address, setAddress] = useState(() => splitAddress(sourceTower?.address || '').street);
   const [mastType, setMastType] = useState(sourceTower?.mastType || 'Nieznany');
-  const [owner, setOwner] = useState('Nieznany');
-  const [mastDescription, setMastDescription] = useState('');
+  const [owner, setOwner] = useState(review?.owner || 'Nieznany');
+  const [mastDescription, setMastDescription] = useState(review?.mastDescription || '');
   const [geoBusy, setGeoBusy] = useState(false);
 
   // Sectors & Azimuths
@@ -789,6 +803,8 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
   // Photos
   const [photosOpen, setPhotosOpen] = useState(true);
   const [photos, setPhotos] = useState<{ id: string; preview: string; file: File }[]>([]);
+  /** Photos the author of a submission under review sent, without those the moderator took out. */
+  const [sentPhotos, setSentPhotos] = useState<Array<{ url: string; caption?: string | null }>>(review?.photos || []);
   /** Photos still being read or converted, and why the last ones were refused. */
   const [photosWaiting, setPhotosWaiting] = useState(0);
   const [photoErrors, setPhotoErrors] = useState<string[]>([]);
@@ -823,6 +839,8 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
 
   // Extract unique UKE bands for the selected operator, sorted lowest -> highest MHz
   const ukePermitBands = useMemo<UkePermitBand[]>(() => {
+    // A submission brings its own cells; building them from the sectors would drop some.
+    if (activeSourceTower?.source === 'SUBMISSION') return [];
     const opEntry = activeSourceTower?.operators?.find(o => operatorName(o.name) === operator) || activeSourceTower?.operators?.[0];
     if (!opEntry?.bands?.length) return [];
     const map = new Map<string, UkePermitBand>();
@@ -933,10 +951,15 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
   };
 
   // Initialize sectors & cells when sourceTower or operator changes
+  const reviewLoaded = useRef(false);
   useEffect(() => {
+    // What the moderator has already corrected stays when they change the operator.
+    if (review && reviewLoaded.current) return;
+    reviewLoaded.current = Boolean(review);
+    const sentAzimuths: string[] = (review?.azimuths || []).map(String);
     // Editing a BTMap station: its own cells, with every number the community gave, not only its bands.
     const opEntry = activeSourceTower?.operators?.find(o => operatorName(o.name) === operator) || activeSourceTower?.operators?.[0];
-    if (activeSourceTower?.source === 'BTMAP' && opEntry?.bands?.length) {
+    if ((activeSourceTower?.source === 'BTMAP' || activeSourceTower?.source === 'SUBMISSION') && opEntry?.bands?.length) {
       const plan = bandPlanFor(operator, countryAt(activeSourceTower.lat, activeSourceTower.lng));
       const techOf = (raw: string): RatTech | null => {
         const t = raw.toUpperCase();
@@ -954,7 +977,9 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
           id: newId(), tech, band: alloc?.label || String(b.band),
           azimuth: text(b.azimuth), pci: text(b.pci), earfcn: text(b.earfcn),
           nodeId: text(b.nodeId), cellId: text(b.cellId),
-          cellType: (b.cellType as CellInput['cellType']) || 'macro', mode: b.mode, isIot: Boolean(b.isIot) || b.tech.toUpperCase() === 'IOT', notes: '',
+          cellType: (b.cellType as CellInput['cellType']) || 'macro', mode: b.mode, isIot: Boolean(b.isIot) || b.tech.toUpperCase() === 'IOT', notes: review ? text((b as { notes?: string }).notes) : '',
+          // No column of their own in the form (it has one TAC and LAC per technology): kept as they are.
+          tac: b.tac ?? undefined, lac: b.lac ?? undefined, rnc: b.rnc ?? undefined, bsic: b.bsic ?? undefined, bandwidth: b.bandwidth ?? undefined,
         });
       }
       if (loaded.length) {
@@ -967,14 +992,14 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
         const enabled: Record<RatTech, boolean> = { '5G': false, LTE: false, UMTS: false, GSM: false };
         for (const c of loaded) enabled[c.tech] = true;
         setActiveTechs(enabled);
-        const az = [...new Set(loaded.map(c => String(c.azimuth)).filter(Boolean))];
+        const az = [...new Set([...loaded.map(c => String(c.azimuth)), ...sentAzimuths].filter(Boolean))];
         setSectors(az.map(a => ({ id: newId(), azimuth: a, freqs: [...new Set(loaded.filter(c => String(c.azimuth) === a).map(c => bandFreq(c.band) || 0).filter(Boolean))] })));
         setCells(sortCellsByBand(loaded));
         return;
       }
     }
     if (!ukePermitBands.length) {
-      setSectors([]);
+      setSectors(sentAzimuths.map(azimuth => ({ id: newId(), azimuth, freqs: [] })));
       setCells([{ id: newId(), tech: 'LTE', band: '', azimuth: '', pci: '', earfcn: '', nodeId: '', cellId: '', cellType: 'macro', notes: '' }]);
       setActiveTechs({ '5G': false, LTE: true, UMTS: false, GSM: false });
       return;
@@ -997,7 +1022,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
 
   // Quick metadata check for SI2PEM reports (fast JSON, no heavy background PDF download)
   useEffect(() => {
-    if (!activeSourceTower) {
+    if (!activeSourceTower || review) {
       setPemStatus('idle');
       return;
     }
@@ -1046,8 +1071,8 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
   const countryOwners = useMemo(() => ownerGroups.flatMap(g => g.options), [ownerGroups]);
   // Another country's company is not offered: the owner is cleared when the station moves across a border.
   useEffect(() => {
-    if (!countryOwners.includes(owner)) setOwner('Nieznany');
-  }, [countryOwners, owner]);
+    if (!countryOwners.includes(owner) && owner !== review?.owner) setOwner('Nieznany');
+  }, [countryOwners, owner, review?.owner]);
 
   // A station without a registry number (no UKE permit picked, or outside Poland, where there is
   // no registry at all) gets a BTMap ID: BT_<country>_<eNBID of the first LTE cell>, or a number
@@ -1058,12 +1083,12 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
   useEffect(() => {
     if (!country) return;
     // Kept: an ID typed by hand or from UKE, and the one the edited station already has.
-    if (stationId.trim() && (!isAutoId || (isEdit && stationId.trim() === String(sourceTower?.stationId ?? '').trim()))) return;
+    if (stationId.trim() && (!isAutoId || ((isEdit || review) && stationId.trim() === String(sourceTower?.stationId ?? '').trim()))) return;
     const [a, b] = mapCenter;
     const fromPosition = ((((Math.trunc(a * 1e4) * 31 + Math.trunc(b * 1e4)) % 900000) + 900000) % 900000) + 100000;
     const id = `BT_${country.code}_${firstEnb ? String(firstEnb).trim() : fromPosition}`;
     if (id !== stationId) setStationId(id);
-  }, [isEdit, isAutoId, country, mapCenter, firstEnb, stationId, sourceTower?.stationId]);
+  }, [isEdit, review, isAutoId, country, mapCenter, firstEnb, stationId, sourceTower?.stationId]);
 
   useEffect(() => {
     const a = Number(String(lat).replace(',', '.'));
@@ -1181,6 +1206,15 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
     }
   }, []);
 
+  /** Reviewing a submission: a registry station on the map gives its exact place, the rest stays as sent. */
+  const handleSnapToUkeTower = useCallback((tower: Tower) => {
+    mastPickedAt.current = Date.now();
+    setMastTower(null);
+    setLat(tower.lat.toFixed(6));
+    setLng(tower.lng.toFixed(6));
+    setMapCenter([tower.lat, tower.lng]);
+  }, []);
+
   const handleClearUkeTower = () => {
     setActiveSourceTower(null);
   };
@@ -1196,7 +1230,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
     setMapCenter(prev => (Math.abs(prev[0] - a) < 1e-7 && Math.abs(prev[1] - b) < 1e-7 ? prev : [a, b]));
     // A picked mast or UKE entry stays picked while the pin is on it.
     setMastTower(m => (m && metres(m.lat, m.lng, a, b) > 40 ? null : m));
-    setActiveSourceTower(t => (t && t.source !== 'BTMAP' && metres(t.lat, t.lng, a, b) > 40 ? null : t));
+    setActiveSourceTower(t => (t && t.source !== 'BTMAP' && t.source !== 'SUBMISSION' && metres(t.lat, t.lng, a, b) > 40 ? null : t));
   }, []);
 
   const pickLocation = (a: number, b: number) => {
@@ -1228,6 +1262,12 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
     } finally {
       setGeoBusy(false);
     }
+  };
+
+  /** The TAC or LAC typed for a technology replaces the ones its cells came with. */
+  const changeArea = (tech: RatTech, key: 'tac' | 'lac', set: (value: string) => void, value: string) => {
+    set(value.replace(/\D/g, ''));
+    setCells(prev => prev.map(c => (c.tech === tech && c[key] !== undefined ? { ...c, [key]: undefined } : c)));
   };
 
   // Sector & Azimuth helpers
@@ -1348,7 +1388,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
 
   // Photos
   const handlePhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []).slice(0, MAX_PHOTOS - photos.length - photosWaiting);
+    const files = Array.from(e.target.files || []).slice(0, MAX_PHOTOS - sentPhotos.length - photos.length - photosWaiting);
     e.target.value = '';
     setPhotoErrors([]);
     setPhotosWaiting(n => n + files.length);
@@ -1358,7 +1398,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
         if (!looksLikePhoto(file)) throw new Error(tr(`„${file.name}” to nie jest zdjęcie.`, `“${file.name}” is not a photo.`, `«${file.name}» — це не фото.`));
         if (file.size > 20 * 1024 * 1024) throw new Error(tr(`Zdjęcie „${file.name}” przekracza 20 MB.`, `The photo “${file.name}” is over 20 MB.`, `Фото «${file.name}» більше за 20 МБ.`));
         const photo = { id: newId(), ...await choosePhoto(file, 320) };
-        setPhotos(prev => [...prev, photo].slice(0, MAX_PHOTOS));
+        setPhotos(prev => [...prev, photo].slice(0, MAX_PHOTOS - sentPhotos.length));
       } catch (err) {
         setPhotoErrors(prev => [...prev, (err as Error).message]);
       } finally {
@@ -1451,10 +1491,11 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
   const changesCount =
     cells.length +
     azimuthNumbers.length +
+    sentPhotos.length +
     photos.length +
     [city, address, stationId, stationName, notes, mastDescription].filter(v => v.trim()).length;
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (approve = false) => {
     setSubmitAttempted(true);
     if (totalErrors > 0) {
       setShowErrorList(true);
@@ -1463,50 +1504,61 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
     setBusy(true);
     setSubmitError('');
     try {
-      await post('/submit', {
-        type: 'NEW_STATION',
-        data: {
-          operator,
-          stationId: stationId.trim(),
-          name: stationName.trim() || undefined,
-          backhaul,
-          city: city.trim(),
-          address: [city.trim(), address.trim()].filter(Boolean).join(', '),
-          province: (country?.code ?? 'PL') === 'PL' ? province : '',
-          lat: mapCenter[0],
-          lng: mapCenter[1],
-          mastType,
-          owner,
-          mastDescription: mastDescription.trim() || undefined,
-          notes: notes.trim() || undefined,
-          editorNote: editorNote.trim() || undefined,
-          azimuths: azimuthNumbers,
-          technologies: RAT_ORDER.filter(t => activeTechs[t]),
-          tac: lteTac ? Number(lteTac) : undefined,
-          rnc: umtsRnc ? Number(umtsRnc) : undefined,
-          photos: await Promise.all(photos.map(async p => ({ imageBase64: await photoDataUrl(p.file) }))),
-          cells: sortCellsByBand(cells.filter(c => !isBlankCell(c))).map(c => ({
-            tech: c.tech,
-            band: c.band,
-            azimuth: String(c.azimuth ?? '') !== '' ? Number(c.azimuth) : undefined,
-            nodeId: c.tech === 'UMTS' ? (umtsRnc ? Number(umtsRnc) : undefined) : c.nodeId ? Number(c.nodeId) : undefined,
-            cellId: c.cellId ? Number(c.cellId) : undefined,
-            // Only the band may be known: missing numbers stay missing, never 0.
-            pci: String(c.pci ?? '').trim() !== '' ? Number(c.pci) : undefined,
-            earfcn: String(c.earfcn ?? '').trim() !== '' ? Number(c.earfcn) : undefined,
-            isIot: Boolean(c.isIot),
-            cellType: c.cellType || 'macro',
-            mode: c.mode,
-            tac: c.tech === 'LTE' && lteTac ? Number(lteTac) : undefined,
-            lac: c.tech === 'UMTS' && umtsLac ? Number(umtsLac) : c.tech === 'GSM' && gsmLac ? Number(gsmLac) : undefined,
-            notes: c.notes?.trim() || undefined,
-          })),
-          sourceTowerId: activeSourceTower?.id || null,
-          // Same mast as this BTMap station: the two are shown as one site.
-          mastTowerId: mastTower?.source === 'BTMAP' ? mastTower.id : null,
-        },
-      });
-      setIsDone(true);
+      // The map rounds its centre to whole pixels: a pin nobody moved keeps the exact place it came with.
+      const [pinLat, pinLng] = sourceTower && metres(sourceTower.lat, sourceTower.lng, mapCenter[0], mapCenter[1]) < 1 ? [sourceTower.lat, sourceTower.lng] : mapCenter;
+      const station = {
+        operator,
+        stationId: stationId.trim(),
+        name: stationName.trim() || undefined,
+        backhaul,
+        city: city.trim(),
+        address: [city.trim(), address.trim()].filter(Boolean).join(', '),
+        province: (country?.code ?? 'PL') === 'PL' ? province : '',
+        lat: pinLat,
+        lng: pinLng,
+        mastType,
+        owner,
+        mastDescription: mastDescription.trim() || undefined,
+        notes: notes.trim() || undefined,
+        editorNote: editorNote.trim() || undefined,
+        azimuths: azimuthNumbers,
+        technologies: RAT_ORDER.filter(t => activeTechs[t]),
+        tac: lteTac ? Number(lteTac) : undefined,
+        rnc: umtsRnc ? Number(umtsRnc) : undefined,
+        photos: [...sentPhotos.map(p => ({ url: p.url })), ...await Promise.all(photos.map(async p => ({ imageBase64: await photoDataUrl(p.file) })))],
+        cells: sortCellsByBand(cells.filter(c => !isBlankCell(c))).map(c => ({
+        tech: c.tech,
+        band: c.band,
+        azimuth: String(c.azimuth ?? '') !== '' ? Number(c.azimuth) : undefined,
+        nodeId: c.tech === 'UMTS' ? (umtsRnc ? Number(umtsRnc) : undefined) : c.nodeId ? Number(c.nodeId) : undefined,
+        cellId: c.cellId ? Number(c.cellId) : undefined,
+        // Only the band may be known: missing numbers stay missing, never 0.
+        pci: String(c.pci ?? '').trim() !== '' ? Number(c.pci) : undefined,
+        earfcn: String(c.earfcn ?? '').trim() !== '' ? Number(c.earfcn) : undefined,
+        isIot: Boolean(c.isIot),
+        cellType: c.cellType || 'macro',
+        mode: c.mode,
+        tac: c.tac ?? (c.tech === 'LTE' && lteTac ? Number(lteTac) : undefined),
+        lac: c.lac ?? (c.tech === 'UMTS' && umtsLac ? Number(umtsLac) : c.tech === 'GSM' && gsmLac ? Number(gsmLac) : undefined),
+        rnc: c.rnc,
+        bsic: c.bsic,
+        bandwidth: c.bandwidth,
+        notes: c.notes?.trim() || undefined,
+        })),
+        sourceTowerId: activeSourceTower?.id || null,
+        // Same mast as this BTMap station: the two are shown as one site.
+        mastTowerId: mastTower?.source === 'BTMAP' ? mastTower.id : null,
+      };
+      if (submission) {
+        const saved = await post<{ data: { photos?: Array<{ url: string; caption?: string | null }> } }>(`/admin/queue/${encodeURIComponent(submission.id)}`, { data: station });
+        // Saved: if the approval fails, trying again must not send the new photos twice.
+        setSentPhotos(saved.data.photos || []);
+        setPhotos([]);
+        if (approve) await post('/admin/moderate', { id: submission.id, action: 'APPROVE' });
+      } else {
+        await post('/submit', { type: 'NEW_STATION', data: station });
+        setIsDone(true);
+      }
       onSuccess();
     } catch (e) {
       setSubmitError((e as Error).message || tf('Nie udało się wysłać zgłoszenia.'));
@@ -1532,7 +1584,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
     );
   }
 
-  const ukeMarker: [number, number] | null = activeSourceTower ? [activeSourceTower.lat, activeSourceTower.lng] : null;
+  const ukeMarker: [number, number] | null = activeSourceTower && !review ? [activeSourceTower.lat, activeSourceTower.lng] : null;
 
   // ---------- Cell table rendering ----------
   const renderBandCell = (cell: CellInput, err?: string) => {
@@ -1762,7 +1814,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
           <nav className="ss-crumbs" aria-label={tf('Ścieżka')}>
             <span>{tf('Baza BTMap')}</span>
             <ChevronRight size={13} />
-            <strong>{isEdit ? `${tf('Edycja stacji')}: ${activeSourceTower?.stationId || activeSourceTower?.address || ''}` : activeSourceTower?.stationId ? `${tf('Zgłoszenie stacji')}: ${activeSourceTower.stationId}` : tf('Nowe zgłoszenie stacji')}</strong>
+            <strong>{review ? `${tr('Poprawianie zgłoszenia', 'Correcting a submission', 'Виправлення заявки')}: ${review.stationId || review.address || ''}` : isEdit ? `${tf('Edycja stacji')}: ${activeSourceTower?.stationId || activeSourceTower?.address || ''}` : activeSourceTower?.stationId ? `${tf('Zgłoszenie stacji')}: ${activeSourceTower.stationId}` : tf('Nowe zgłoszenie stacji')}</strong>
           </nav>
           <div className="ss-topbar-right">
             {totalErrors > 0 && !submitAttempted ? null : totalErrors > 0 ? (
@@ -1817,8 +1869,19 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
           {/* ================= LEFT ================= */}
           <aside className="ss-left">
             <div className="ss-left-scroll">
+              {submission && review && (
+                <section className="ss-card">
+                  <div className="ss-card-head">
+                    <span className="ss-card-title">
+                      <FilePen size={15} /> {review.sourceTowerId ? tr('Zmiana stacji', 'Change of a station', 'Зміна станції') : tf('Nowa stacja')}
+                    </span>
+                    <span className="ss-dim">{submission.userNick} · {formatDate(submission.createdAt)}</span>
+                  </div>
+                  {review.editorNote && <p className="ss-review-note">{review.editorNote}</p>}
+                </section>
+              )}
               {/* Tryb zgłoszenia */}
-              <section className="ss-card">
+              {!review && <section className="ss-card">
                 <div className="ss-card-head">
                   <span className="ss-card-title">
                     <RadioTower size={15} /> {tf('Tryb zgłoszenia')}
@@ -1832,7 +1895,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                     </button>
                   </div>
                 </div>
-              </section>
+              </section>}
 
               {/* Wybór operatora sieci */}
               <section className="ss-card ss-card-operator" style={{ '--current-op-color': opColor } as React.CSSProperties}>
@@ -1894,9 +1957,9 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                   center={mapCenter}
                   showUkeLocations={showUkeLocations}
                   ukeTowers={ukeTowers}
-                  activeTowerId={activeSourceTower?.id || null}
+                  activeTowerId={review ? null : activeSourceTower?.id || null}
                   ukeMarker={ukeMarker}
-                  onSelectUkeTower={handleSelectUkeTower}
+                  onSelectUkeTower={review ? handleSnapToUkeTower : handleSelectUkeTower}
                   dbTowers={dbTowers}
                   mastTowerId={mastTower?.id || null}
                   onSelectMast={handleSelectMast}
@@ -1919,7 +1982,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                     </button>
                   </div>
                 )}
-                {activeSourceTower && (
+                {activeSourceTower && !review && (
                   <div className="ss-uke-selected-banner">
                     <div className="ss-uke-selected-info">
                       <CheckCircle2 size={16} className="ss-uke-selected-icon" />
@@ -2110,7 +2173,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                         <div className="ss-menu" onClick={e => e.stopPropagation()}>
                           <button
                             type="button"
-                            disabled={!activeSourceTower}
+                            disabled={!activeSourceTower || Boolean(review)}
                             onClick={() => {
                               handleLoadUkeSectors();
                               setOpenMenu(null);
@@ -2120,7 +2183,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                           </button>
                           <button
                             type="button"
-                            disabled={!activeSourceTower || loadingSi2pemManual}
+                            disabled={!activeSourceTower || Boolean(review) || loadingSi2pemManual}
                             onClick={() => {
                               void handleLoadSi2pemSectors();
                               setOpenMenu(null);
@@ -2166,7 +2229,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                 </div>
                 {azimuthsOpen && (
                   <div className="ss-card-body">
-                    <div className="ss-sector-import-bar">
+                    {!review && <div className="ss-sector-import-bar">
                       <button
                         type="button"
                         className="ss-btn-import ss-btn-import-uke"
@@ -2190,7 +2253,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                         <span>{loadingSi2pemManual ? tf('Pobieranie SI2PEM…') : tf('Pobierz z SI2PEM')}</span>
                         {pemAntennas.length > 0 && <small>({pemAntennas.length} anten)</small>}
                       </button>
-                    </div>
+                    </div>}
 
                     {sectorNotice && (
                       <div className="ss-sector-notice" role="status">
@@ -2312,9 +2375,9 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                         </>
                       )}
                       <div className="ss-photos-head">
-                        {stationPhotos.length ? tf('Nowe zdjęcia') : tf('Załączniki')} <span className="ss-dim">{photos.length}/{MAX_PHOTOS}</span>
+                        {stationPhotos.length ? tf('Nowe zdjęcia') : tf('Załączniki')} <span className="ss-dim">{sentPhotos.length + photos.length}/{MAX_PHOTOS}</span>
                       </div>
-                      {photos.length === 0 && photosWaiting === 0 ? (
+                      {sentPhotos.length + photos.length + photosWaiting === 0 ? (
                         <div className="ss-photos-empty">
                           <ImageIcon size={26} />
                           <p>{tf('Brak załączonych zdjęć wieży lub anten')}</p>
@@ -2324,6 +2387,14 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                         </div>
                       ) : (
                         <div className="ss-photos-grid">
+                          {sentPhotos.map(p => (
+                            <figure key={p.url}>
+                              <a href={p.url} target="_blank" rel="noreferrer" title={tr('Otwórz w pełnym rozmiarze', 'Open full size', 'Відкрити в повному розмірі')}><img src={p.url} alt={p.caption || tf('Zdjęcie stacji')} /></a>
+                              <button type="button" title={tf('Usuń zdjęcie')} onClick={() => setSentPhotos(prev => prev.filter(other => other !== p))}>
+                                <X size={12} />
+                              </button>
+                            </figure>
+                          ))}
                           {photos.map((p, i) => (
                             <figure key={p.id}>
                               <img src={p.preview} alt={p.file.name} />
@@ -2337,7 +2408,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                               <Loader2 size={18} className="spin" />
                             </figure>
                           ))}
-                          {photos.length + photosWaiting < MAX_PHOTOS && (
+                          {sentPhotos.length + photos.length + photosWaiting < MAX_PHOTOS && (
                             <button type="button" className="ss-photo-add" onClick={() => fileInputRef.current?.click()}>
                               <Plus size={16} /> {tf('Dodaj')}
                             </button>
@@ -2386,21 +2457,32 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
             {/* Sticky footer */}
             <footer className="ss-left-foot">
               <div className="ss-field-row ss-foot-row">
-                <strong>{tf('Komentarz do zgłoszenia')}</strong>
+                <strong>{review ? tr('Zgłoszenie', 'Submission', 'Заявка') : tf('Komentarz do zgłoszenia')}</strong>
                 <em>
                   {cells.length} {tp(cells.length, ['komórka', 'komórki', 'komórek'], ['cell', 'cells'], ['сота', 'соти', 'сот'])} · {changesCount} {tp(changesCount, ['wpis', 'wpisy', 'wpisów'], ['entry', 'entries'], ['запис', 'записи', 'записів'])}
                 </em>
               </div>
-              <textarea
+              {!review && <textarea
                 className="ss-input ss-textarea"
                 rows={2}
                 value={editorNote}
                 onChange={e => setEditorNote(e.target.value)}
                 placeholder={tf('Źródło danych (np. odczyt z NetMonster, obserwacja w terenie)...')}
-              />
-              <button type="button" className="ss-submit" onClick={handleSubmit} disabled={busy || photosWaiting > 0}>
-                {busy ? tf('Przesyłanie zgłoszenia…') : tf('Prześlij do moderacji')} <Send size={14} />
-              </button>
+              />}
+              {review ? (
+                <div className="ss-review-actions">
+                  <button type="button" className="ss-btn" onClick={() => void handleSubmit()} disabled={busy || photosWaiting > 0}>
+                    {tr('Zapisz poprawki', 'Save corrections', 'Зберегти виправлення')}
+                  </button>
+                  <button type="button" className="ss-submit" onClick={() => void handleSubmit(true)} disabled={busy || photosWaiting > 0}>
+                    {busy ? tr('Zapisuję…', 'Saving…', 'Зберігаю…') : tr('Zapisz i zatwierdź', 'Save and approve', 'Зберегти й затвердити')} <Check size={14} />
+                  </button>
+                </div>
+              ) : (
+                <button type="button" className="ss-submit" onClick={() => void handleSubmit()} disabled={busy || photosWaiting > 0}>
+                  {busy ? tf('Przesyłanie zgłoszenia…') : tf('Prześlij do moderacji')} <Send size={14} />
+                </button>
+              )}
             </footer>
           </aside>
 
@@ -2469,7 +2551,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                               className={headerErrors.tac ? 'is-invalid' : ''}
                               inputMode="numeric"
                               value={lteTac}
-                              onChange={e => setLteTac(e.target.value.replace(/\D/g, ''))}
+                              onChange={e => changeArea('LTE', 'tac', setLteTac, e.target.value)}
                             />
                           </label>
                         )}
@@ -2490,7 +2572,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                                 className={headerErrors.umtsLac ? 'is-invalid' : ''}
                                 inputMode="numeric"
                                 value={umtsLac}
-                                onChange={e => setUmtsLac(e.target.value.replace(/\D/g, ''))}
+                                onChange={e => changeArea('UMTS', 'lac', setUmtsLac, e.target.value)}
                               />
                             </label>
                           </>
@@ -2502,7 +2584,7 @@ export default function StationSubmissionDialog({ sourceTower, initialCenter, in
                               className={headerErrors.gsmLac ? 'is-invalid' : ''}
                               inputMode="numeric"
                               value={gsmLac}
-                              onChange={e => setGsmLac(e.target.value.replace(/\D/g, ''))}
+                              onChange={e => changeArea('GSM', 'lac', setGsmLac, e.target.value)}
                             />
                           </label>
                         )}

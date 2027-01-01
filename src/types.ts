@@ -1,6 +1,6 @@
 export type Theme = 'light' | 'dark';
 export type View = 'map' | 'database' | 'stats' | 'kmz' | 'guides' | 'admin' | 'changelog' | 'coverage' | 'logs';
-export interface Band { tech:string; band:string; duplex?:'FDD'|'TDD'|string; status?:string; permit?:string; entryDate?:string; sectors?:number; azimuth?:number; azimuths?:number[]; mode?:'NSA'|'SA'; pci?:number; earfcn?:number; nodeId?:number|null; cellId?:number|null; tac?:number|null; lac?:number|null; addedAt?:string; modifiedAt?:string; isIot?:boolean; cellType?:string; isNew?:boolean; }
+export interface Band { tech:string; band:string; duplex?:'FDD'|'TDD'|string; status?:string; permit?:string; entryDate?:string; sectors?:number; azimuth?:number; azimuths?:number[]; mode?:'NSA'|'SA'; pci?:number; earfcn?:number; nodeId?:number|null; cellId?:number|null; tac?:number|null; lac?:number|null; rnc?:number|null; bsic?:number|null; bandwidth?:number|null; addedAt?:string; modifiedAt?:string; isIot?:boolean; cellType?:string; isNew?:boolean; }
 export interface Operator { name:string; color?:string; bands:Band[]; stationIds?:string[]; ukePermitId?:string; azimuths?:number[]; }
 export interface PemReportSummary { count:number; partial:boolean; checkedAt:string; }
 export interface Tower { id:string; stationId?:string; address:string; province:string; lat:number; lng:number; operators:Operator[]; source:'BTMAP' | 'UKE' | string; country?:string; siteId?:string|null; notes?:string; height?:number; mastType?:string; createdAt?:string; pemReportsByOperator?:Record<string,PemReportSummary>; azimuths?:number[]; azimuthsSource?:'si2pem'|'verified'|'uke'|'station'|'unknown'; isNew?:boolean; nodeLinks?:NodeLink[]; distanceKm?:number; linkedElsewhere?:boolean; }
@@ -16,7 +16,7 @@ export interface Comment { id:string; towerId:string; userNick:string; text:stri
 export interface Photo { id:string; towerId:string; userNick:string; url:string; caption?:string|null; createdAt:string; takenAt?:string|null; isMain?:boolean; status?:string; note?:string; }
 export interface Count { name:string; count:number; }
 export interface Health { status:string; version:string; stats:{ towers:number; btmapTowers?:number; ukeTowers?:number; operators:Count[]; technologies:Count[]; provinces:Count[]; radiolines?:{ total:number; new:number } }; metadata:Record<string,string>; newEntries?:{ referenceDate:string; since:string; year:string }; }
-export interface Submission { id:string; type:string; status:string; createdAt:string; userNick?:string; data?:any; /** What a sent cell is called. */ title?:string; }
+export interface Submission { id:string; type:string; status:string; createdAt:string; userNick?:string; data?:any; /** What was sent: the cell, or the station’s ID and address. */ title?:string; /** Why it was refused, if the moderator said so. */ reason?:string; }
 export interface RadiolineChannel {
   dir: string;
   freqGHz: number;
