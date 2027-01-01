@@ -1,26 +1,56 @@
 # Changelog BTMap
 
-## [Unreleased]
+## v2.2.0 (2027-01-01)
+
+Analizator logów z tras i plików, zdjęcia i komentarze przy stacjach, wspólne maszty, historia komórek, mapa zasięgu według sygnału i technologii oraz język ukraiński.
+
+### Analizator logów
+- **Trasy z aplikacji BTMap Mobile**: mapa w kolorze sygnału, wykres RSRP, RSRQ i SNR, lista komórek, eksport CSV i usuwanie. Trasy widzi tylko ich właściciel po zalogowaniu.
+- **Stacje na trasie**: komórki są dopasowywane do stacji UKE w Polsce i do stacji BTMap w innych krajach. Orange i T-Mobile rozpoznawane są po wspólnych numerach N!. Gdy dopasowanie nie jest pewne, komórka zostaje na liście bez nazwy stacji.
+- **Dwie karty SIM**: trasę można przełączać między operatorami.
+- **Pliki z innych aplikacji**: zamiast trasy można otworzyć plik .ntm (NetMonster, BTMap Mobile), .clf w wersji 3 lub 4 albo .csv (Netmonitor, CellMapper, BTMap). Plik zostaje w przeglądarce; do porównania z bazą trafiają numery komórek i ich położenie, nic nie jest zapisywane.
+- **Porównanie z bazą**: każda komórka z trasy albo pliku ma stan: nowa na znanej stacji (zgadza się eNB lub gNB), nie ma w bazie, inne PCI, inny kanał lub TAC, w bazie. Listę można filtrować według stanu i sortować po każdej kolumnie, a różnice widać jako „w bazie → w logu”.
+- **Zgłoszenia zaznaczonych komórek**: przycisk „Zrób zgłoszenie” wysyła do administracji osobne zgłoszenie dla każdej zaznaczonej komórki. Komórki już zgłoszone nie wysyłają się drugi raz.
+- **Szacowanie położenia stacji** (poza Polską, bo tu położenia są w rejestrze UKE): przy komórce bez stacji w bazie można wskazać na mapie okrąg, w którym stoi maszt, i od razu zacząć dodawanie stacji. Liczone tylko z własnych tras użytkownika, w jego przeglądarce. Trasy z nowej wersji aplikacji zawierają odległość od masztu (Timing Advance): wystarczą już trzy, cztery takie pomiary z różnych miejsc. Z jednej prostej drogi wychodzą dwa miejsca, po jednym z każdej strony.
+- **Kierunki sektorów**: gdy miejsce masztu jest znane do 300 m, mapa pokazuje, dokąd skierowane są jego anteny, razem z możliwym odchyleniem.
 
 ### Mapa zasięgu
 - **Trzy sposoby kolorowania**: sieć (kolor operatora, jak dotąd), siła sygnału w dBm i technologia (2G, 3G, 4G, 4G+, 5G), z legendą. 4G+ pokazuje się tam, gdzie telefon łączył kilka pasm LTE; zapisuje to dopiero nowa wersja aplikacji, więc starsze pomiary są pokazane jako 4G.
 
-### Analizator logów
-- **Pliki z innych aplikacji**: zamiast trasy można otworzyć plik .ntm (NetMonster, BTMap Mobile), .clf w wersji 3 lub 4 albo .csv (Netmonitor, CellMapper, BTMap). Plik zostaje w przeglądarce; do porównania z bazą trafiają numery komórek i ich położenie, nic nie jest zapisywane.
-- **Porównanie z bazą**: każda komórka z trasy albo pliku ma stan: nowa na znanej stacji (zgadza się eNB lub gNB), nie ma w bazie, inne PCI, inny kanał lub TAC, w bazie. Listę można filtrować według stanu i sortować po każdej kolumnie, a różnice widać jako „w bazie → w logu”.
-- **Zgłoszenia zaznaczonych komórek**: przycisk „Zrób zgłoszenie” wysyła do administracji osobne zgłoszenie dla każdej zaznaczonej komórki. Komórki już zgłoszone nie wysyłają się drugi raz.
-- **Szacowanie położenia stacji**: przy komórce bez stacji w bazie można wskazać na mapie okrąg, w którym stoi maszt, i od razu zacząć dodawanie stacji. Liczone tylko z własnych tras użytkownika, w jego przeglądarce. Pomiary ze wszystkich tras są łączone, a miejsca, w których telefon wybrał inną stację tej samej sieci, też się liczą. Trasy z nowej wersji aplikacji zawierają odległość od masztu (Timing Advance): wystarczą już trzy, cztery takie pomiary z różnych miejsc. Z jednej prostej drogi wychodzą dwa miejsca, po jednym z każdej strony.
-- **Kierunki sektorów**: gdy miejsce masztu jest znane do 300 m, mapa pokazuje, dokąd skierowane są jego anteny, razem z możliwym odchyleniem.
-- **Nie w Polsce**: tu położenia stacji są w rejestrze UKE, więc szacowanie się nie pojawia.
+### Karta stacji, zdjęcia i komentarze
+- **Nowy wygląd karty**: logo sieci, adres, konstrukcja i narzędzia na górze, a specyfikacja, azymuty, komentarze i zdjęcia w osobnych zakładkach. Azymuty na tarczy mają kolor operatora i pasma każdego sektora.
+- **Galeria zdjęć**: zdjęcie główne, podpis, miesiąc wykonania odczytany z pliku i podgląd na pełnym ekranie.
+- **Moderacja**: nowe zdjęcia i komentarze, ich zmiany i usunięcia zatwierdza administrator. Do tego czasu widzi je tylko autor.
+
+### Dodawanie stacji
+- **Stacja bez komórek**: wystarczy miejsce i adres, komórki można dodać później. Przy komórce wystarczy samo pasmo.
+- **Do 10 zdjęć** w jednym zgłoszeniu.
+- **ID stacji nadawane automatycznie** tam, gdzie nie ma numeru z rejestru, np. `BT_UA_…`.
+- **Kraj według mapy**: operatorzy, pasma i właściciele konstrukcji dopasowują się do miejsca pinezki. Rumunia i Ukraina mają własne listy właścicieli.
+- **Ikony typów konstrukcji** i nowe typy, m.in. maszt na dachu, wieża budynku i elewacja.
+- **Układ na telefon**: osobne zakładki Stacja i Komórki oraz przycisk wysyłania zawsze na ekranie.
+
+### Wspólne maszty i historia zmian
+- **Jeden maszt, kilka sieci**: stacje na tym samym maszcie mają wspólny znacznik w kolorach operatorów. Łączą się tylko wtedy, gdy autor zgłoszenia wskaże ten maszt.
+- **Historia komórek**: widać dodane, usunięte i zmienione komórki oraz poprzednią i nową wartość każdego pola.
+
+### Język, statystyki i konto
+- **Ukraiński** obok polskiego i angielskiego. Przy pierwszej wizycie strona wybiera język przeglądarki. Formularz stacji jest przetłumaczony na wszystkie trzy języki.
+- **Statystyki krajów** przełączane flagami.
+- **Ranking współtwórców**: trasy, pomiary zasięgu i stacje, tylko dla osób, które wyraziły na to zgodę.
 
 ### Panel administratora
+- **Nowy panel**: przegląd, użytkownicy, decyzje, komentarze, zasięg i synchronizacje.
 - **Komórki z logów w moderacji**: karta z porównaniem wartości z bazy i z logu. Zatwierdzenie zmienia tylko tę jedną komórkę. Gdy żadna stacja nie ma tego numeru, administrator wskazuje ją na liście najbliższych albo dodaje nową.
 - Zgłoszenia można przeglądać według rodzaju, a rozpatrzenie zgłoszenia nie zatrzymuje już serwera na kilka sekund.
 
 ### Poprawki
+- Mapa nie przestaje działać, gdy zapytanie o stacje zostanie przerwane, a po pojedynczym błędzie strona sama się odświeża.
 - Pasma stacji z UKE nie oznaczają się jako zmienione, gdy w stacji zmieniono tylko jedną komórkę.
 - Liczba pasm w karcie stacji liczy pasma, a nie komórki.
-- Formularz stacji: przełącznik „Nowa stacja / Aktualizacja” mieści się w wąskim oknie.
+- Edycja stacji BTMap otwiera formularz w trybie aktualizacji, z jej komórkami i zdjęciami.
+- Mapa zasięgu przyjmuje pomiary z pasma 2 (1900 MHz) z Rumunii.
+- Import radiolinii odczytuje znaki specjalne z wykazu UKE tylko raz.
 
 ## v2.1.0 (2026-12-19)
 
