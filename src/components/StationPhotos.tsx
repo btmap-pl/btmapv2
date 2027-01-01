@@ -4,6 +4,8 @@ import { Camera, ChevronLeft, ChevronRight, ImagePlus, Loader2, Pencil, Star, Tr
 import type { Photo, Tower, User } from '../types';
 import { api, del, post } from '../lib/api';
 import { useI18n, say } from '../lib/i18n';
+import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto } from '../lib/photo';
+import { isHeic } from '../lib/heic';
 import { MAX_PHOTO_BYTES } from '../../shared/uploadLimits';
 
 interface Props {
@@ -31,10 +33,10 @@ function photoMonth(p: Photo, isPl: boolean) {
   return m >= 1 && m <= 12 ? `${(isPl ? MONTHS_PL : MONTHS_EN)[m - 1]} ${ym.slice(0, 4)}` : ym;
 }
 
-/** The month a photo was taken from its EXIF date ("YYYY:MM:DD hh:mm:ss" in the file's first bytes). */
+/** The month a photo was taken from its EXIF date ("YYYY:MM:DD hh:mm:ss"): in the first bytes, in HEIC anywhere. */
 async function exifMonth(file: File): Promise<string | null> {
   try {
-    const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
+    const head = new Uint8Array(await file.slice(0, await isHeic(file) ? file.size : 256 * 1024).arrayBuffer());
     const text = new TextDecoder('latin1').decode(head);
     const match = text.match(/((?:19|20)\d{2}):(0[1-9]|1[0-2]):([0-2]\d|3[01]) [0-2]\d:[0-5]\d:[0-5]\d/);
     return match ? `${match[1]}-${match[2]}` : null;
@@ -61,7 +63,9 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
   const L = say;
   const [photos, setPhotos] = useState<Photo[] | null>(null);
   const [viewer, setViewer] = useState<number | null>(null);
-  const [form, setForm] = useState<{ file?: File; preview?: string; photo?: Photo } | null>(null);
+  /** `original` is the file as it was chosen: a converted photo no longer says when it was taken. */
+  const [form, setForm] = useState<{ file?: File; original?: File; preview?: string; photo?: Photo } | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const towerPath = `/towers/${encodeURIComponent(tower.id)}/photos`;
 
@@ -90,12 +94,20 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
     if (!user) { onRequireAuth(); return; }
     fileInput.current?.click();
   };
-  const onFile = (file?: File) => {
-    if (!file) return;
-    if (!file.type.startsWith('image/')) { onNotice(L('Wybierz plik ze zdjęciem.', 'Choose an image file.')); return; }
-    if (file.size > MAX_PHOTO_BYTES) { onNotice(L('Zdjęcie przekracza 15 MB.', 'The photo is over 15 MB.')); return; }
-    setForm({ file, preview: URL.createObjectURL(file) });
+  const onFile = async (original?: File) => {
     if (fileInput.current) fileInput.current.value = '';
+    if (!original) return;
+    if (!looksLikePhoto(original)) { onNotice(L('Wybierz plik ze zdjęciem.', 'Choose an image file.')); return; }
+    setPreparing(true);
+    try {
+      const { file, preview } = await choosePhoto(original, 960);
+      if (file.size > MAX_PHOTO_BYTES) { onNotice(L('Zdjęcie przekracza 15 MB.', 'The photo is over 15 MB.')); return; }
+      setForm({ file, original, preview });
+    } catch (e) {
+      onNotice((e as Error).message);
+    } finally {
+      setPreparing(false);
+    }
   };
 
   if (photos === null) return variant === 'hero' ? <section className="station-photos is-loading"><div className="sp-hero sp-skeleton" /></section> : <p className="sp-loading">{L('Wczytuję zdjęcia…', 'Loading photos…')}</p>;
@@ -106,7 +118,7 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
 
   return (
     <section className={`station-photos ${variant === 'gallery' ? 'is-gallery' : ''}`} aria-label={L('Zdjęcia stacji', 'Station photos')}>
-      <input ref={fileInput} type="file" accept="image/*" hidden onChange={e => onFile(e.target.files?.[0])} />
+      <input ref={fileInput} type="file" accept={PHOTO_ACCEPT} hidden onChange={e => void onFile(e.target.files?.[0])} />
       {variant === 'hero' && main && (
         <button type="button" className="sp-hero" onClick={() => setViewer(photos.indexOf(main))} aria-label={L('Otwórz zdjęcia stacji', 'Open station photos')}>
           <img src={main.url} alt={main.caption || L('Zdjęcie stacji', 'Station photo')} loading="lazy" />
@@ -121,9 +133,9 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
       {variant === 'gallery' && (
         <>
           <div className="sp-grid">
-            <button type="button" className="sp-card sp-card-add" onClick={pick}>
-              <ImagePlus size={24} />
-              <strong>{L('Dodaj zdjęcie', 'Add photo')}</strong>
+            <button type="button" className="sp-card sp-card-add" onClick={pick} disabled={preparing}>
+              {preparing ? <Loader2 size={24} className="spin" /> : <ImagePlus size={24} />}
+              <strong>{preparing ? L('Przygotowuję zdjęcie…', 'Preparing the photo…', 'Готую фото…') : L('Dodaj zdjęcie', 'Add photo')}</strong>
               <small>{L('Po akceptacji +15 pkt', '+15 pts once approved')}</small>
             </button>
             {photos.map((p, i) => (
@@ -178,10 +190,10 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
       {form && createPortal(
         <PhotoForm
           isPl={isPl}
-          file={form.file}
+          file={form.original}
           preview={form.preview}
           photo={form.photo}
-          onClose={() => { if (form.preview) URL.revokeObjectURL(form.preview); setForm(null); }}
+          onClose={() => setForm(null)}
           onSave={async ({ caption, takenAt, main: makeMain }) => {
             let reply: { note?: string } | undefined;
             if (form.photo) {
@@ -190,7 +202,6 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
               // The main-photo wish travels with the photo and is applied when it is approved.
               reply = await post<Photo & { note?: string }>(towerPath, { imageBase64: await readDataUrl(form.file), caption, takenAt, makeMain });
             }
-            if (form.preview) URL.revokeObjectURL(form.preview);
             setForm(null);
             done(reply, form.photo ? L('Zapisano opis zdjęcia.', 'Photo details saved.') : L('Dodano zdjęcie! (+15 pkt)', 'Photo added! (+15 pts)'));
           }}

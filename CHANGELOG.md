@@ -10,6 +10,7 @@ Aktualizacja bezpieczeństwa.
 ### Poprawki
 - **Strona gotowa dla wyszukiwarek.** Każda zakładka ma własny adres, tytuł i opis (np. `/btmap/stats`), są `sitemap.xml` i `robots.txt`, a nieistniejące adresy zwracają 404. Pozycje menu można otworzyć w nowej karcie, a „wstecz” działa między mapą stacji i mapą zasięgu.
 - **Cieńsze linie na mapie zasięgu.** Zamiast plam szerszych niż 200 m zasięg jest linią mniej więcej szerokości ulicy, na stronie i w aplikacji. Pomiary nadal są zapisywane tylko w kwadratach po około 100 m, więc na zakrętach linia może ścinać róg.
+- **Zdjęcia z iPhone'a (HEIC)** można dodawać w każdej przeglądarce: w zgłoszeniu stacji, w galerii i w komentarzach. Strona zamienia je na JPG. Zdjęcie, którego nie da się otworzyć, nie blokuje już wysłania stacji, a komunikat mówi, które to i co z nim zrobić.
 - Link do btmap.pl udostępniony w mediach społecznościowych pokazuje obrazek mapy.
 - Przyciski kodu źródłowego i zgłaszania błędów na stronie „O bazie stacji” prowadzą pod aktualny adres repozytorium.
 
