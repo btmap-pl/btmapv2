@@ -991,8 +991,8 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #0284c7, #06b6d4);
-  color: #fff;
+  background: var(--accent-soft);
+  color: var(--accent-text);
   font-size: 10.5px;
   font-weight: 800;
   display: flex;

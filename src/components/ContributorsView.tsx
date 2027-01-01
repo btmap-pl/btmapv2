@@ -3,12 +3,13 @@ import { RefreshCw } from 'lucide-react';
 import type { User } from '../types';
 import { api, formatNumber, post } from '../lib/api';
 import { say, useI18n } from '../lib/i18n';
+import { Avatar, UserLink } from './Avatar';
 
 interface Ranking {
   period: 'month' | 'all'; month: string;
-  routes: Array<{ nick: string; meters: number; routes: number; points: number }>;
-  coverage: Array<{ nick: string; samples: number }>;
-  stations: Array<{ nick: string; stations: number }>;
+  routes: Array<{ nick: string; avatar: string | null; meters: number; routes: number; points: number }>;
+  coverage: Array<{ nick: string; avatar: string | null; samples: number }>;
+  stations: Array<{ nick: string; avatar: string | null; stations: number }>;
 }
 
 /** Who records the most routes and coverage measurements, and who adds the most stations. */
@@ -29,13 +30,13 @@ export function ContributorsView({ user, onUserChange, onSignIn }: { user: User 
     try { onUserChange(await post<User>('/my/ranking', { enabled: !user.inRanking })); } catch (e) { setError((e as Error).message); } finally { setSaving(false); }
   };
   const one = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 1 });
-  const list = (title: string, subtitle: string, empty: string, rows: Array<{ nick: string; value: number; label: string; note?: string }>): ReactNode => {
+  const list = (title: string, subtitle: string, empty: string, rows: Array<{ nick: string; avatar?: string | null; value: number; label: string; note?: string }>): ReactNode => {
     const max = Math.max(...rows.map(r => r.value), 1);
     return <article className="gr-card st-card">
       <header className="st-card-head"><div><h2>{title}</h2><p>{subtitle}</p></div></header>
       {rows.length ? <ol className="ct-list">{rows.map((r, i) => <li key={r.nick} className={user?.nick === r.nick ? 'is-me' : ''}>
         <span className="ct-place">{i + 1}</span>
-        <span className="ct-nick">{r.nick}</span>
+        <UserLink nick={r.nick} className="ct-user"><Avatar nick={r.nick} src={r.avatar} className="avatar ct-avatar" /><span className="ct-nick">{r.nick}</span></UserLink>
         <span className="ct-value">{r.label}{r.note && <small>{r.note}</small>}</span>
         <span className="ct-track" aria-hidden="true"><span style={{ width: `${(r.value / max) * 100}%` }} /></span>
       </li>)}</ol> : <p className="ct-empty">{empty}</p>}
@@ -65,13 +66,13 @@ export function ContributorsView({ user, onUserChange, onSignIn }: { user: User 
       {!data ? !error && <div className="gr-loading"><RefreshCw className="spin" size={20} /></div> : <div className="ct-grid">
         {list(say('Zbieracze logów', 'Log collectors', 'Збирачі журналів'), say('Kilometry tras wysłanych z aplikacji', 'Kilometres of routes sent from the app', 'Кілометри маршрутів, надісланих із застосунку'),
           say('Nikt jeszcze nie wysłał trasy w tym okresie.', 'No one has sent a route in this period yet.', 'За цей період ще ніхто не надіслав маршруту.'),
-          data.routes.map(r => ({ nick: r.nick, value: r.meters, label: `${one.format(r.meters / 1000)} km`, note: say(`trasy: ${formatNumber(r.routes)}`, `routes: ${formatNumber(r.routes)}`, `маршрути: ${formatNumber(r.routes)}`) })))}
+          data.routes.map(r => ({ nick: r.nick, avatar: r.avatar, value: r.meters, label: `${one.format(r.meters / 1000)} km`, note: say(`trasy: ${formatNumber(r.routes)}`, `routes: ${formatNumber(r.routes)}`, `маршрути: ${formatNumber(r.routes)}`) })))}
         {list(say('Pomiary zasięgu', 'Coverage measurements', 'Вимірювання покриття'), say('Odczyty sygnału dodane do mapy zasięgu', 'Signal readings added to the coverage map', 'Показники сигналу, додані до мапи покриття'),
           say('Nikt jeszcze nie dołączył z pomiarami w tym okresie.', 'No one has joined with measurements in this period yet.', 'За цей період ще ніхто не приєднався з вимірюваннями.'),
-          data.coverage.map(r => ({ nick: r.nick, value: r.samples, label: formatNumber(r.samples) })))}
+          data.coverage.map(r => ({ nick: r.nick, avatar: r.avatar, value: r.samples, label: formatNumber(r.samples) })))}
         {list(say('Dodane stacje', 'Stations added', 'Додані станції'), say('Zatwierdzone stacje w bazie BTMap', 'Approved stations in the BTMap database', 'Схвалені станції в базі BTMap'),
           say('W tym okresie nie dodano stacji.', 'No stations were added in this period.', 'За цей період станцій не додано.'),
-          data.stations.map(r => ({ nick: r.nick, value: r.stations, label: formatNumber(r.stations) })))}
+          data.stations.map(r => ({ nick: r.nick, avatar: r.avatar, value: r.stations, label: formatNumber(r.stations) })))}
       </div>}
     </section>
   );

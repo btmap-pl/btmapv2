@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
  * waits in the queue until an administrator decides, and an administrator's own changes apply at
  * once. A comment or photo waiting for approval is shown only to its author.
  */
-export const CONTENT_TYPES = ['COMMENT', 'PHOTO', 'PHOTO_EDIT', 'PHOTO_MAIN', 'PHOTO_DELETE', 'COMMENT_DELETE'] as const;
+export const CONTENT_TYPES = ['COMMENT', 'PHOTO', 'PHOTO_EDIT', 'PHOTO_MAIN', 'PHOTO_DELETE', 'COMMENT_DELETE', 'AVATAR'] as const;
 export type ContentType = typeof CONTENT_TYPES[number];
 export const isContentType = (type: unknown): type is ContentType => (CONTENT_TYPES as readonly unknown[]).includes(type);
 
@@ -71,7 +71,7 @@ export function contentModeration(db: DatabaseSync) {
   const enqueue = (type: ContentType, data: Record<string, unknown>, user: Actor) => {
     const id = randomUUID();
     db.prepare('INSERT INTO queue(id,type,data,userNick,createdAt,userId) VALUES(?,?,?,?,?,?)')
-      .run(id, type, JSON.stringify({ ...station(String(data.towerId)), ...data }), user.nick, new Date().toISOString(), user.id);
+      .run(id, type, JSON.stringify({ ...(data.towerId ? station(String(data.towerId)) : {}), ...data }), user.nick, new Date().toISOString(), user.id);
     return id;
   };
 
@@ -113,6 +113,13 @@ export function contentModeration(db: DatabaseSync) {
       case 'COMMENT_DELETE':
         removeComment(d.commentId);
         break;
+      case 'AVATAR': {
+        const user = db.prepare('SELECT avatar FROM users WHERE id=? AND avatarPending=?').get(String(item.userId), d.url) as { avatar: string | null } | undefined;
+        if (!user) break;
+        db.prepare('UPDATE users SET avatar=avatarPending, avatarPending=NULL WHERE id=?').run(String(item.userId));
+        unlinkUpload(user.avatar);
+        break;
+      }
     }
   };
 
@@ -121,6 +128,10 @@ export function contentModeration(db: DatabaseSync) {
     const d = (typeof item.data === 'string' ? JSON.parse(item.data) : item.data) as Record<string, any>;
     if (item.type === 'COMMENT') removeComment(d.commentId);
     if (item.type === 'PHOTO') removePhoto(d.photoId);
+    if (item.type === 'AVATAR') {
+      db.prepare('UPDATE users SET avatarPending=NULL WHERE id=? AND avatarPending=?').run(String(item.userId), d.url);
+      unlinkUpload(d.url);
+    }
   };
 
   return { removePhoto, removeComment, ensureMain, setMain, enqueue, waiting, withdraw, approve, reject, unlinkUpload };

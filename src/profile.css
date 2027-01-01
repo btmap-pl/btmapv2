@@ -1,0 +1,63 @@
+/* Profiles: photos next to nicks, the public profile and the form it is edited in. */
+.has-photo { overflow: hidden; background: var(--surface-alt); }
+.has-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.avatar.up-avatar { flex: none; width: 84px; height: 84px; font-size: 32px; }
+
+.user-link { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.user-link:hover, .user-link:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+
+.up-public { display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 6px; text-align: center; }
+.up-public h3 { max-width: 100%; margin: 6px 0 0; font-size: 19px; overflow-wrap: anywhere; }
+.up-country { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.up-country .country-flag { border-radius: 3px; }
+.up-counts { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; margin: 14px 0 6px; border: 1px solid var(--line); border-radius: 14px; }
+.up-counts div { display: flex; flex-direction: column-reverse; gap: 3px; padding: 13px 6px; }
+.up-counts div + div { border-left: 1px solid var(--line); }
+.up-counts dt { color: var(--muted); font-size: 11px; }
+.up-counts dd { margin: 0; font-size: 18px; font-weight: 700; }
+
+.up-links { display: grid; gap: 2px; width: 100%; margin: 6px 0 0; padding: 0; list-style: none; text-align: left; }
+.up-links a { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; color: var(--text); text-decoration: none; }
+.up-links a:hover, .up-links a:focus-visible { background: var(--surface-hover); }
+.up-links span { flex: 1; min-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.up-links small { color: var(--muted); font-size: 11px; }
+.up-links svg { flex: none; }
+
+/* The account window */
+.profile-identity > div { flex: 1; min-width: 0; }
+.profile-identity h3, .profile-identity p { overflow: hidden; text-overflow: ellipsis; }
+.up-own { display: grid; gap: 8px; margin: -8px 0 22px; }
+.up-own .up-links { margin: 0; }
+.up-own-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* Editing */
+.up-editor .form-stack { margin-top: 20px; }
+.up-photo { display: flex; align-items: center; gap: 18px; padding-top: 6px; }
+.up-photo > div { flex: 1; min-width: 0; }
+.up-photo p { margin: 8px 0 0; font-size: 12px; line-height: 1.45; }
+.up-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.up-save { justify-content: space-between; }
+.up-hint { margin: 0; font-size: 12px; line-height: 1.5; }
+.up-select { position: relative; display: block; }
+.up-select select { appearance: none; padding-right: 38px; }
+.up-select svg { position: absolute; top: 50%; right: 13px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.up-socials { min-width: 0; margin: 0; padding: 0; border: 0; }
+.up-socials legend { margin-bottom: 8px; padding: 0; font-size: 11px; font-weight: 700; }
+.up-socials > div + div { margin-top: 6px; }
+.up-socials label { display: grid; grid-template-columns: 17px 76px minmax(0, 1fr); align-items: center; gap: 10px; padding-left: 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
+.up-socials label:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.up-socials label.is-wrong { border-color: var(--danger); }
+.up-socials input { width: 100%; border: 0; background: none; font-size: 12px; }
+.up-socials input:focus { outline: 0; }
+.up-socials small { display: block; margin: 5px 2px 0; color: var(--danger); font-size: 11px; }
+
+.up-crop { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.up-crop-box { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 50%; box-sizing: content-box; background: var(--surface-alt); cursor: grab; touch-action: none; }
+.up-crop-box:active { cursor: grabbing; }
+.up-crop-box:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.up-crop-box img { position: absolute; top: 0; left: 0; max-width: none; user-select: none; }
+.up-zoom { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 260px; font-size: 12px; }
+.up-zoom input { flex: 1; min-width: 0; padding: 0; accent-color: var(--accent); }
+.up-crop .up-actions { justify-content: center; }
+
+@media (max-width: 640px) { .up-socials input { font-size: 16px; } }

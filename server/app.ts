@@ -32,10 +32,12 @@ import { matchTrackStations, heardAt } from './trackStations.ts';
 import { describeCell, diffCells, stampCells } from '../shared/cellStamps.ts';
 import { ensureGoogleSchema, googleAccount, googleKeys as defaultGoogleKeys, verifyGoogleIdToken, type GoogleKeyProvider } from './googleAuth.ts';
 import { contentModeration, ensureContentSchema, isContentType } from './content.ts';
+import { AUTHOR_PHOTO, ensureProfileSchema, registerProfileRoutes, shownProfile } from './profile.ts';
+import { cleanNick } from '../shared/profile.ts';
 import { registerAdminRoutes, type SyncJobs } from './admin.ts';
 
 type User = { id: string; email: string; nick: string; role: string; points: number; level: number };
-const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level, inRanking:Boolean(user.inRanking) });
+const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level, inRanking:Boolean(user.inRanking), ...shownProfile(user), avatarPending:user.avatarPending??null });
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 const text = (value: unknown, max = 500) => typeof value === 'string' ? value.trim().slice(0,max) : '';
 /** The released version, read from package.json so it is stated in one place. */
@@ -128,8 +130,8 @@ export function createApp(
   const areaLimit = limiter(30,600000);
   app.get('/api/auth/me',(req,res)=>{ const user=currentUser(req); res.json(user?publicUser(user):null); });
   app.post('/api/auth/register',rateLimit,async(req,res)=>{
-    const email=text(req.body.email,254).toLowerCase(), nick=text(req.body.nick,40), password=text(req.body.password,128);
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || nick.length<2 || password.length<10) return res.status(400).json({error:'Podaj poprawny e-mail, nazwę (min. 2 znaki) i hasło (min. 10 znaków).'});
+    const email=text(req.body.email,254).toLowerCase(), nick=cleanNick(text(req.body.nick,40)), password=text(req.body.password,128);
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !nick || password.length<10) return res.status(400).json({error:'Podaj poprawny e-mail, nazwę (min. 2 znaki) i hasło (min. 10 znaków).'});
     if(db.prepare('SELECT id FROM users WHERE email=? COLLATE NOCASE').get(email)) return res.status(409).json({error:'Ten adres e-mail ma już konto.'});
     if(db.prepare('SELECT id FROM users WHERE nick=? COLLATE NOCASE').get(nick)) return res.status(409).json({error:'Ta nazwa użytkownika jest już zajęta.'});
     const id=randomUUID(), hash=await bcrypt.hash(password,12);
@@ -446,13 +448,14 @@ export function createApp(
   // Station Comments & Field Photos. What users add, edit or delete waits for an administrator
   // (server/content.ts); a waiting comment or photo is shown only to its author.
   ensureContentSchema(db);
+  ensureProfileSchema(db);
   const content = contentModeration(db);
   const isAdminUser = (res: Response) => res.locals.user.role === 'ADMIN';
   const viewerNick = (req: Request) => String(currentUser(req)?.nick ?? '');
   const actor = (res: Response) => ({ id: String(res.locals.user.id), nick: String(res.locals.user.nick) });
 
   /** Saves an uploaded image as WebP under data/uploads; returns its URL, or an error for the client. */
-  const storeImage = async (imageBase64: string, id: string): Promise<{ url: string } | { error: string }> => {
+  const storeImage = async (imageBase64: string, id: string, square?: number): Promise<{ url: string } | { error: string }> => {
     const raw = imageBase64.match(/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/)?.[1] ?? imageBase64;
     const buffer = Buffer.from(raw, 'base64');
     if (buffer.length > MAX_PHOTO_BYTES) return { error: 'Zdjęcie przekracza dopuszczalny rozmiar 15 MB.' };
@@ -461,7 +464,12 @@ export function createApp(
     const filePath = resolve(uploadsDir, `${id}.webp`);
     try {
       // Auto-orient from EXIF, downscale phone-camera sizes, compress to WebP.
-      await sharp(buffer).rotate().resize({ width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82, effort: 4 }).toFile(filePath);
+      const upright = sharp(buffer).rotate();
+      // A profile photo is small and square; finer colour edges cost it little.
+      await (square
+        ? upright.resize({ width: square, height: square, fit: 'cover' }).webp({ quality: 84, effort: 6, smartSubsample: true })
+        : upright.resize({ width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82, effort: 4 })
+      ).toFile(filePath);
     } catch {
       // Not an image, or a format the decoder cannot read: the sender's problem, not a server fault.
       try { unlinkSync(filePath); } catch { /* nothing was written */ }
@@ -479,7 +487,7 @@ export function createApp(
   const PENDING_NOTE = 'Czeka na akceptację administratora.';
 
   app.get('/api/towers/:id/comments', (req, res) => {
-    res.json(db.prepare("SELECT * FROM comments WHERE towerId=? AND (status='APPROVED' OR userNick=?) ORDER BY createdAt DESC LIMIT 200").all(String(req.params.id), viewerNick(req)));
+    res.json(db.prepare(`SELECT c.*, ${AUTHOR_PHOTO} FROM comments c WHERE c.towerId=? AND (c.status='APPROVED' OR c.userNick=?) ORDER BY c.createdAt DESC LIMIT 200`).all(String(req.params.id), viewerNick(req)));
   });
 
   app.post('/api/towers/:id/comments', requireUser, commentLimit, async (req, res) => {
@@ -534,10 +542,11 @@ export function createApp(
 
   // ---- Station photos: a gallery with one main photo, a caption and the month it was taken ----
   app.get('/api/towers/:id/photos', (req, res) => res.json(
-    db.prepare("SELECT * FROM photos WHERE towerId=? AND (status='APPROVED' OR userNick=?) ORDER BY status='APPROVED' DESC, isMain DESC, COALESCE(takenAt, substr(createdAt,1,7)) DESC, createdAt DESC")
+    db.prepare(`SELECT c.*, ${AUTHOR_PHOTO} FROM photos c WHERE c.towerId=? AND (c.status='APPROVED' OR c.userNick=?) ORDER BY c.status='APPROVED' DESC, c.isMain DESC, COALESCE(c.takenAt, substr(c.createdAt,1,7)) DESC, c.createdAt DESC`)
       .all(String(req.params.id), viewerNick(req))
       .map(p => ({ ...p, isMain: Boolean(p.isMain) })),
   ));
+  registerProfileRoutes(app, db, { requireUser, limit: limiter(30, 3600000, byAccount), publicUser, storeImage, content, log, newId: randomUUID });
   /** "YYYY-MM", not in the future; '' clears it, anything else is invalid (undefined). */
   const takenMonth = (value: unknown): string | null | undefined => {
     if (value === null || value === '') return null;

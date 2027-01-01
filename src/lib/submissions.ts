@@ -7,6 +7,7 @@ const CONTENT:Record<string,()=>string>={
   PHOTO_EDIT:()=>say('Zmiana opisu zdjęcia','Photo caption change','Зміна опису фото'),
   PHOTO_MAIN:()=>say('Zmiana zdjęcia głównego','Main photo change','Зміна головного фото'),
   PHOTO_DELETE:()=>say('Usunięcie zdjęcia','Photo deletion','Видалення фото'),
+  AVATAR:()=>say('Zdjęcie profilowe','Profile photo','Фото профілю'),
   COMMENT_DELETE:()=>say('Usunięcie komentarza','Comment deletion','Видалення коментаря'),
 };
 export const contentLabel=(type:string)=>CONTENT[type]?.();

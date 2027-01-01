@@ -80,7 +80,7 @@ test('the ranking lists only users who asked for it, and coverage stays without 
     await guest('POST', '/coverage', {samples: [sample]});
     const all = (await guest('GET', '/contributors?period=all')).body;
     assert.deepEqual(all.routes.map((r: any) => [r.nick, r.routes]), [['Zapalony', 1]]);
-    assert.deepEqual(all.coverage, [{nick: 'Zapalony', samples: 2}]);
+    assert.deepEqual(all.coverage, [{nick: 'Zapalony', avatar: null, samples: 2}]);
     // Nothing at all is kept about a user who is not listed.
     assert.equal((db.prepare('SELECT COUNT(*) AS n FROM coverage_contributions').get() as {n: number}).n, 1);
     assert.deepEqual((db.prepare('PRAGMA table_info(coverage_contributions)').all() as Array<{name: string}>).map(c => c.name), ['userId', 'month', 'samples']);

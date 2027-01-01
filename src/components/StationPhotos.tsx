@@ -7,6 +7,7 @@ import { useI18n, say } from '../lib/i18n';
 import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto } from '../lib/photo';
 import { isHeic } from '../lib/heic';
 import { MAX_PHOTO_BYTES } from '../../shared/uploadLimits';
+import { Avatar, UserLink } from './Avatar';
 
 interface Props {
   tower: Tower;
@@ -251,8 +252,10 @@ function PhotoViewer({ photos, index, isPl, canEdit, signedIn, onSignIn, onIndex
       <div className="sp-viewer-info" onClick={e => e.stopPropagation()}>
         {p.caption && <p>{p.caption}</p>}
         <div className="sp-viewer-meta">
-          <span className="sp-avatar">{p.userNick.slice(0, 1).toUpperCase()}</span>
-          <span>@{p.userNick}</span>
+          <UserLink nick={p.userNick}>
+            <Avatar nick={p.userNick} src={p.userAvatar} className="sp-avatar" />
+            <span>@{p.userNick}</span>
+          </UserLink>
           <span className="sp-sep">·</span>
           <Camera size={15} />
           <span>{photoMonth(p, isPl)}</span>

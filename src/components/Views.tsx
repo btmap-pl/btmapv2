@@ -185,7 +185,7 @@ const monthLabel=(ym?:string|null)=>{ if(!ym) return '—'; const m=Number(ym.sl
 function ContentChange({item}:{item:Submission}){
   const d=item.data||{};
   const image=d.url||d.photoUrl;
-  return <div className="moderation-content">
+  return <div className={`moderation-content${item.type==='AVATAR'?' is-avatar':''}`}>
     {image&&<a href={image} target="_blank" rel="noreferrer" className={item.type==='PHOTO_DELETE'?'is-removed':''}><img src={image} alt="Zdjęcie ze zgłoszenia"/></a>}
     <div>
       {item.type==='COMMENT'&&<p className="moderation-quote">{d.text||<em>(bez treści)</em>}</p>}
@@ -273,8 +273,10 @@ export function ModerationQueue({onUpdate,onAddStation,stamp=0}:{onUpdate:()=>vo
         <span>{contentLabel(item.type) ?? (item.type==='REPORT' ? t.profileReportItem : item.type==='NEW_STATION' ? t.profileNewStationItem : item.type==='NODE_LINK' ? 'Przypisanie gNB/eNB' : t.profileOlderItem)}</span>
         <span>{formatDate(item.createdAt)}</span>
       </div>
+      {item.type==='AVATAR'?<h2>{item.userNick}</h2>:<>
       <h2>{item.data?.address || t.dbNoAddress} {item.data?.stationId ? `(${item.data.stationId})` : ''}</h2>
       <p>{item.userNick} · {item.data?.lat}, {item.data?.lng}</p>
+      </>}
       {!contentLabel(item.type)&&<p>{item.type==='NEW_STATION'?`${item.data?.operator} · Maszt: ${item.data?.mastType || '—'} · Komórki: ${item.data?.cells?.length || 0}`:item.type==='NODE_LINK'?`${item.data?.operator} · ${item.data?.tech==='LTE'?'eNB':'gNB'} ${item.data?.nodeId} → stacja ${item.data?.stationId || item.data?.towerId}`:(item.data?.operators?.map((op:any)=>op.name).join(' · ') || '—')}</p>}
       <p>{item.data?.notes}</p>
       {item.data?.editorNote&&<p>{say('Komentarz autora','Author’s comment','Коментар автора')}: {item.data.editorNote}</p>}

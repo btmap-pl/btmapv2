@@ -173,11 +173,11 @@ export function contributors(db: DatabaseSync, period: 'month' | 'all') {
   const rows = (sql: string, ...args: Array<string | number>) => db.prepare(sql).all(...args) as Array<Record<string, string | number>>;
   return {
     period, month,
-    routes: rows(`SELECT u.nick, SUM(t.meters) AS meters, COUNT(*) AS routes, SUM(t.points) AS points FROM tracks t JOIN users u ON u.id=t.userId
+    routes: rows(`SELECT u.nick, u.avatar, SUM(t.meters) AS meters, COUNT(*) AS routes, SUM(t.points) AS points FROM tracks t JOIN users u ON u.id=t.userId
       WHERE ${listed} AND t.startedAt>=? GROUP BY u.id ORDER BY meters DESC, u.nick LIMIT 20`, since ? Date.parse(since) : 0),
-    coverage: rows(`SELECT u.nick, SUM(c.samples) AS samples FROM coverage_contributions c JOIN users u ON u.id=c.userId
+    coverage: rows(`SELECT u.nick, u.avatar, SUM(c.samples) AS samples FROM coverage_contributions c JOIN users u ON u.id=c.userId
       WHERE ${listed} AND c.month>=? GROUP BY u.id ORDER BY samples DESC, u.nick LIMIT 20`, period === 'month' ? month : ''),
-    stations: rows(`SELECT u.nick, COUNT(*) AS stations FROM towers t JOIN users u ON u.nick=t.addedBy
+    stations: rows(`SELECT u.nick, u.avatar, COUNT(*) AS stations FROM towers t JOIN users u ON u.nick=t.addedBy
       WHERE t.source='BTMAP' AND t.status='APPROVED' AND COALESCE(u.role,'USER')<>'BLOCKED' AND COALESCE(t.createdAt,'')>=?
       GROUP BY u.id ORDER BY stations DESC, u.nick LIMIT 20`, since),
   };
