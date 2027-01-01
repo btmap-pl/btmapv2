@@ -8,6 +8,7 @@ Aktualizacja bezpieczeństwa.
 - **Zaktualizowane biblioteki serwera i narzędzi** ze znanymi lukami. Najważniejsza z nich (`body-parser`) pozwalała obciążyć serwer odpowiednio przygotowanym zapytaniem.
 
 ### Poprawki
+- **Strona gotowa dla wyszukiwarek.** Każda zakładka ma własny adres, tytuł i opis (np. `/btmap/stats`), są `sitemap.xml` i `robots.txt`, a nieistniejące adresy zwracają 404. Pozycje menu można otworzyć w nowej karcie, a „wstecz” działa między mapą stacji i mapą zasięgu.
 - Link do btmap.pl udostępniony w mediach społecznościowych pokazuje obrazek mapy.
 - Przyciski kodu źródłowego i zgłaszania błędów na stronie „O bazie stacji” prowadzą pod aktualny adres repozytorium.
 
