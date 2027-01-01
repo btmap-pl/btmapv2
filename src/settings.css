@@ -5,6 +5,7 @@
 
 .modal.modal-wide:has(.st-shell) {
   width: 600px;
+  max-width: calc(100vw - 28px);
   padding: 20px 22px 18px;
 }
 
@@ -266,7 +267,7 @@
 /* ---------- Marker shape cards ---------- */
 .st-shapes {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -479,6 +480,10 @@
     flex-direction: column;
     align-items: center;
     gap: 1px;
+    text-align: center;
+  }
+  .st-segment-main, .st-segment-sub {
+    white-space: normal;
   }
 }
 
@@ -586,6 +591,46 @@
 .bts-badge.is-contrast {
   border: 1.5px solid #09090b;
 }
+
+/* Signs: the logo on a pointed tile, the number and bands on a plate below the mast */
+.bts-sign-leaflet-icon { background: none !important; border: 0 !important; overflow: visible !important; }
+.bts-sign { --sign-state: #2fae66; --sign-ink: #fff; position: absolute; font-family: Manrope, system-ui, sans-serif; color: var(--text); cursor: pointer; }
+.bts-sign.is-uke { --sign-state: #d8d9de; --sign-ink: #17181b; }
+.bts-sign.is-wait { --sign-state: #efb02e; --sign-ink: #1d1500; }
+.bts-sign.is-log { --sign-state: #e5484d; }
+.bts-sign-head { position: absolute; left: 0; top: 0; display: grid; justify-items: center; transform: translate(-50%, -100%); transform-origin: 50% 100%; transition: transform .16s ease; }
+.bts-sign:hover .bts-sign-head { transform: translate(-50%, -100%) scale(1.06); }
+.bts-sign.is-selected .bts-sign-head { transform: translate(-50%, -100%) scale(1.18); }
+.bts-sign-tile { position: relative; display: flex; gap: 3px; padding: 3px; border: 1px solid #08090b; border-radius: calc(var(--side) * .38); background: var(--frame); }
+.bts-sign-tile > img, .bts-sign-tile > .bts-sign-letter, .bts-sign-glyph { display: grid; place-items: center; width: var(--side); height: var(--side); max-width: none; border-radius: calc(var(--side) * .28); }
+.bts-sign-letter { color: #fff; font-size: calc(var(--side) * .5); font-weight: 800; }
+.bts-sign-glyph { color: var(--sign-ink); }
+.bts-sign-glyph svg { width: 78%; height: 78%; stroke-width: 2.1; }
+.bts-sign-head > i { width: 14px; height: 8px; margin-top: -1.5px; background: var(--frame); clip-path: polygon(0 0, 100% 0, 56% 92%, 50% 100%, 44% 92%); }
+.bts-sign-flag, .bts-sign-count { position: absolute; top: -8px; right: -8px; display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid #08090b; border-radius: 7px; background: var(--sign-state); color: var(--sign-ink); font-size: 10.5px; font-weight: 800; }
+.bts-sign-count { background: #f4f4f5; color: #121315; }
+.bts-sign-flag svg { width: 12px; height: 12px; stroke-width: 3; }
+.bts-sign-plate { position: absolute; left: 0; top: 5px; display: grid; gap: 4px; justify-items: center; padding: 5px 8px 6px; border: 1px solid color-mix(in srgb, var(--text) 22%, var(--surface)); border-radius: 10px; background: var(--surface); white-space: nowrap; transform: translateX(-50%); }
+.bts-sign-plate.is-hidden { visibility: hidden; }
+.bts-sign-plate b { font-size: 13px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.bts-sign-plate.is-many { justify-items: start; }
+.bts-sign-row { display: flex; align-items: center; gap: 6px; }
+.bts-sign-row > img, .bts-sign-row > .bts-sign-letter { display: grid; place-items: center; width: 15px; height: 15px; border-radius: 4px; font-size: 9px; }
+.bts-sign-row b { min-width: 46px; }
+.bts-sign-row.is-other { opacity: .55; }
+.bts-sign-bands { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; width: max-content; max-width: 168px; }
+.bts-sign-bands em { padding: 0 5px; border-radius: 5px; background: color-mix(in srgb, var(--text) 13%, var(--surface)); color: var(--text); font-size: 10.5px; font-style: normal; font-weight: 700; line-height: 16px; }
+.bts-sign-bands em.is-5g { background: var(--text); color: var(--surface); }
+.bts-sign-state { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; line-height: 1.2; }
+.bts-sign-state svg { width: 12px; height: 12px; stroke-width: 2.6; }
+.bts-sign.is-wait .bts-sign-plate { border: 1px dashed var(--sign-state); }
+.bts-sign.is-log .bts-sign-plate { border-color: var(--sign-state); }
+.bts-sign.is-wait .bts-sign-state { color: color-mix(in srgb, var(--sign-state) 70%, var(--text)); }
+.bts-sign.is-log .bts-sign-state { color: color-mix(in srgb, var(--sign-state) 62%, var(--text)); }
+.bts-sign.is-contrast .bts-sign-plate, .bts-sign.is-selected .bts-sign-plate { border-color: var(--text); }
+.st-pv-sign { left: 50%; top: 29px; cursor: inherit; }
+.st-pv-sign .bts-sign-plate { top: 2px; padding: 2px 4px; border-radius: 6px; }
+.st-pv-sign .bts-sign-bands em { padding: 0 3px; font-size: 8px; line-height: 11px; }
 
 /* One mast shared by several operators: a split marker. */
 .bts-site-dot {
