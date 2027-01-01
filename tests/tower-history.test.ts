@@ -1,7 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {openDatabase} from '../server/database.ts';
+import {openDatabase as open} from '../server/database.ts';
+import {ensureContentSchema} from '../server/content.ts';
 import {getTowerHistory, UNKNOWN_DATE} from '../server/towerHistory.ts';
+
+/** The database as the server has it: the app adds the approval state of comments when it starts. */
+const openDatabase = (path: string) => { const db = open(path); ensureContentSchema(db); return db; };
 
 test('the timeline lists only changes made in the BTMap database, with unknown dates said so', () => {
   const db = openDatabase(':memory:');
@@ -39,5 +43,19 @@ test('a UKE registry station has no BTMap timeline', () => {
   try {
     db.prepare("INSERT INTO towers(id,stationId,address,province,lat,lng,operators,source,addedBy,status,createdAt) VALUES('UKE_x','WAW0001','Warszawa','Mazowieckie',52.2,21.0,'[]','UKE','AutoSync BIP UKE','APPROVED','2026-11-13T10:00:00.000Z')").run();
     assert.deepEqual(getTowerHistory(db, 'UKE_x')!.events, []);
+  } finally { db.close(); }
+});
+
+test('a comment shows in the history only once it is approved', () => {
+  const db = openDatabase(':memory:');
+  try {
+    db.prepare("INSERT INTO towers(id,stationId,address,province,lat,lng,operators,source,addedBy,status,createdAt) VALUES('BTMAP_x','WAW0001','Warszawa','Mazowieckie',52.2,21.0,'[]','BTMAP','Anna','APPROVED','2027-01-01T08:00:00.000Z')").run();
+    const add = db.prepare("INSERT INTO comments(id,towerId,userNick,text,photoUrl,createdAt,status) VALUES(?,'BTMAP_x','Tester','Opis',?,'2027-02-03T10:15:00.000Z',?)");
+    add.run('ok', null, 'APPROVED'); add.run('waits', null, 'PENDING'); add.run('photo', '/api/uploads/waits.webp', 'PENDING');
+    const shown = () => getTowerHistory(db, 'BTMAP_x')!;
+    assert.deepEqual(shown().events.map(e => e.id).filter(id => id.startsWith('comment-')), ['comment-ok']);
+    assert.ok(!JSON.stringify(shown()).includes('waits'));
+    db.prepare("UPDATE comments SET status='APPROVED' WHERE id='waits'").run();
+    assert.equal(shown().events.filter(e => e.id.startsWith('comment-')).length, 2);
   } finally { db.close(); }
 });

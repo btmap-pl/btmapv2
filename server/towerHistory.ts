@@ -476,9 +476,9 @@ export function getTowerHistory(db: DatabaseSync, towerId: string) {
     });
   }
 
-  // Include user comments and photo uploads into BTMap timeline
+  // Comments and their photos are part of the timeline once they are approved.
   const comments = db
-    .prepare('SELECT id, userNick, text, photoUrl, createdAt FROM comments WHERE towerId = ? ORDER BY createdAt DESC')
+    .prepare("SELECT id, userNick, text, photoUrl, createdAt FROM comments WHERE towerId = ? AND status='APPROVED' ORDER BY createdAt DESC")
     .all(towerId) as unknown as Array<{ id: string; userNick: string; text: string; photoUrl: string | null; createdAt: string }>;
 
   for (const c of comments) {
