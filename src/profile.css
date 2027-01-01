@@ -37,6 +37,9 @@
 .up-photo p { margin: 8px 0 0; font-size: 12px; line-height: 1.45; }
 .up-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .up-save { justify-content: space-between; }
+.up-check { display: grid; grid-template-columns: 17px 1fr; gap: 10px; align-items: start; font-size: 13px; line-height: 1.4; cursor: pointer; }
+.up-check input { margin: 1px 0 0; }
+.up-check small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
 .up-hint { margin: 0; font-size: 12px; line-height: 1.5; }
 .up-select { position: relative; display: block; }
 .up-select select { appearance: none; padding-right: 38px; }

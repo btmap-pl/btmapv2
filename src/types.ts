@@ -11,7 +11,7 @@ export interface NodeLinkSuggestion { towerId:string; operator?:string; tech:'5G
 export interface Filters { operators:string[]; techs:string[]; bands:string[]; province:string; source?:'ALL'|'BTMAP'|'UKE'; modes5g?:('NSA'|'SA')[]; onlyNew?:boolean; }
 export interface TowerResult { items:Tower[]; total:number; limit:number; hasMore:boolean; }
 export interface Bounds { minLat:number; maxLat:number; minLng:number; maxLng:number; zoom:number; }
-export interface User { id:string; email:string; nick:string; role:string; points:number; level:number; inRanking?:boolean; avatar?:string|null; /** A photo waiting for approval, seen only by its owner. */ avatarPending?:string|null; country?:string|null; links?:Record<string,string>; }
+export interface User { id:string; email:string; nick:string; role:string; points:number; level:number; inRanking?:boolean; /** Named at the stations their phone measured. */ showHelp?:boolean; avatar?:string|null; /** A photo waiting for approval, seen only by its owner. */ avatarPending?:string|null; country?:string|null; links?:Record<string,string>; }
 /** What anyone sees about a user. */
 export interface PublicProfile { nick:string; avatar:string|null; country:string|null; links:Record<string,string>; stations:number; photos:number; comments:number; }
 export interface Comment { id:string; towerId:string; userNick:string; userAvatar?:string|null; text:string; photoUrl?:string; createdAt:string; status?:string; note?:string; }

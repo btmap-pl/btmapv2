@@ -2,7 +2,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import { countryAt, countryByMcc, networksOf, operatorByMnc, type Country } from '../shared/countries.ts';
 import { bandOfChannel } from '../shared/radioBands.ts';
 import type { StampableCell } from '../shared/cellStamps.ts';
-import { cellPart, matchTrackStations, sharedMast, type CellStation } from './trackStations.ts';
+import { cellPart } from './cellNumbers.ts';
+import { matchTrackStations, sharedMast, type CellStation } from './trackStations.ts';
 import type { TrackPoint } from './tracks.ts';
 
 /**
