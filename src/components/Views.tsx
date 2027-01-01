@@ -9,7 +9,7 @@ import {contentLabel} from '../lib/submissions';
 import {CellSubmission} from './CellSubmission';
 import {RejectReason} from './RejectReason';
 import StationSubmissionDialog from './StationSubmissionDialog';
-import type {StationDraft} from './RouteDetails';
+import type {StationDraft} from '../lib/routeDraft';
 
 export function DatabaseView({result,loading,error,query,onQuery,page,onPage,onSelect,onRetry,onOpenCreateStation,source}:{result:TowerResult;loading:boolean;error:string;query:string;onQuery:(q:string)=>void;page:number;onPage:(p:number)=>void;onSelect:(t:Tower)=>void;onRetry:()=>void;onOpenCreateStation?:()=>void;source?:'ALL'|'BTMAP'|'UKE'}){
   const {t} = useI18n();

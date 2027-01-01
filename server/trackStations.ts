@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { countryAt, countryByMcc, networksOf, operatorByMnc, type Country } from '../shared/countries.ts';
+import type { ElsewhereAt, HeardAt } from '../shared/routeStations.ts';
 import { stationNumber } from './cellNumbers.ts';
 import { eachSim, type TrackPoint } from './tracks.ts';
 
@@ -257,10 +258,6 @@ export function matchTrackStations(db: DatabaseSync, track: TrackPoint[], chosen
   return result;
 }
 
-/** Where a cell of the station was heard: [lat, lng, dBm, cell, distance in metres or null, PCI or null]. */
-export type HeardAt = [number, number, number, number, number | null, number | null];
-/** Where the phone used other stations of the same network instead, one per ~150 m: [lat, lng, dBm]. */
-export type ElsewhereAt = [number, number, number];
 const ELSEWHERE_NEAR = 0.06, ELSEWHERE_STEP = 0.0015;
 
 /** What the user's routes say about one station: all of its cells, and the places around where it was not the one in use. */

@@ -199,6 +199,8 @@ interface Props {
   /** What is already known about a new station, e.g. from the log analyser. */
   initialOperator?: string | null;
   initialNotes?: string;
+  /** The source station is a draft made from the user's own route; this says so in the form. */
+  draftHint?: string;
   /** A waiting submission opened by a moderator: the form holds what its author sent and saves it back to the queue. */
   submission?: Submission | null;
   /** The station whose mast that submission was put on. */
@@ -742,7 +744,7 @@ function OwnerSelect({ value, options, onChange, groups = OWNER_GROUPS, mark = (
   );
 }
 
-export default function StationSubmissionDialog({ sourceTower: openedTower, initialCenter, initialOperator: knownOperator, initialNotes, submission, submissionMast, onClose, onSuccess }: Props) {
+export default function StationSubmissionDialog({ sourceTower: openedTower, initialCenter, initialOperator: knownOperator, initialNotes, draftHint, submission, submissionMast, onClose, onSuccess }: Props) {
   const { lang } = useI18n();
   const sourceTower = useMemo(() => (submission ? submittedStation(submission) : openedTower), [submission, openedTower]);
   /** What the author of a submission under review sent; undefined when the form is for a submission of one's own. */
@@ -760,6 +762,10 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
   // With the canvas renderer a click on a marker also reaches the map; that click must not undo the pick.
   const mastPickedAt = useRef(0);
   const [mapBounds, setMapBounds] = useState<{ minLat: number; maxLat: number; minLng: number; maxLng: number } | null>(null);
+
+  const fromRoute = activeSourceTower?.source === 'SUBMISSION' && !review;
+  /** A station of a registry or of BTMap, which a draft is not. */
+  const listedTower = fromRoute ? null : activeSourceTower;
 
   const initialOperator = useMemo(
     () => (activeSourceTower?.operators?.[0]?.name ? operatorName(activeSourceTower.operators[0].name) : knownOperator || 'Plus'),
@@ -1022,7 +1028,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
 
   // Quick metadata check for SI2PEM reports (fast JSON, no heavy background PDF download)
   useEffect(() => {
-    if (!activeSourceTower || review) {
+    if (!activeSourceTower || review || fromRoute) {
       setPemStatus('idle');
       return;
     }
@@ -1264,6 +1270,9 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
     }
   };
 
+  // A draft from a route knows the place and not its address.
+  useEffect(() => { if (fromRoute) void autoAddress(); }, []);
+
   /** The TAC or LAC typed for a technology replaces the ones its cells came with. */
   const changeArea = (tech: RatTech, key: 'tac' | 'lac', set: (value: string) => void, value: string) => {
     set(value.replace(/\D/g, ''));
@@ -1335,11 +1344,11 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
   const [sectorNotice, setSectorNotice] = useState<string | null>(null);
 
   const handleLoadUkeSectors = () => {
-    if (!activeSourceTower) {
+    if (!listedTower) {
       setSectorNotice(tf('Najpierw wybierz stację z mapy lub wykazu UKE.'));
       return;
     }
-    const angles = ukeAzimuths.length > 0 ? ukeAzimuths : (activeSourceTower.azimuths || []);
+    const angles = ukeAzimuths.length > 0 ? ukeAzimuths : (listedTower.azimuths || []);
     if (!angles.length) {
       setSectorNotice(tf('Dla tej stacji nie ma znanych azymutów (brak w pozwoleniach UKE i w raportach SI2PEM). Wpisz je ręcznie na podstawie obserwacji w terenie.'));
       return;
@@ -1350,25 +1359,25 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
       freqs: sectors[i]?.freqs?.length ? sectors[i].freqs : [...ukeUniqueFreqs],
     }));
     applySectorsAndSyncCells(ukeSectors);
-    setSectorNotice(`${tf('Wczytano')} ${ukeSectors.length} ${tp(ukeSectors.length, ['sektor', 'sektory', 'sektorów'], ['sector', 'sectors'], ['сектор', 'сектори', 'секторів'])} ${ukeAzimuths.length > 0 || activeSourceTower.azimuthsSource === 'uke' ? tf('z pozwoleń UKE') : activeSourceTower.azimuthsSource === 'si2pem' ? tf('z raportu SI2PEM') : tf('z danych stacji')} (${angles.join('°, ')}°).`);
+    setSectorNotice(`${tf('Wczytano')} ${ukeSectors.length} ${tp(ukeSectors.length, ['sektor', 'sektory', 'sektorów'], ['sector', 'sectors'], ['сектор', 'сектори', 'секторів'])} ${ukeAzimuths.length > 0 || listedTower.azimuthsSource === 'uke' ? tf('z pozwoleń UKE') : listedTower.azimuthsSource === 'si2pem' ? tf('z raportu SI2PEM') : tf('z danych stacji')} (${angles.join('°, ')}°).`);
   };
 
   const handleLoadSi2pemSectors = async () => {
-    if (!activeSourceTower) {
+    if (!listedTower) {
       setSectorNotice(tf('Najpierw wybierz stację z mapy lub wykazu UKE, aby pobrać dane SI2PEM.'));
       return;
     }
     setLoadingSi2pemManual(true);
     setSectorNotice('Pobieranie sprawozdania pomiarowego z bazy SI2PEM…');
     try {
-      const res = await loadPemReports(activeSourceTower, operator);
+      const res = await loadPemReports(listedTower, operator);
       const pdfEntry = res?.reports?.find(r => r.kind === 'pdf');
       if (!pdfEntry) {
         setLoadingSi2pemManual(false);
         setSectorNotice(tf('Brak sprawozdania pomiarowego PDF w rejestrze SI2PEM dla tej stacji.'));
         return;
       }
-      const parsed = await loadPemPdf(activeSourceTower, operator, pdfEntry);
+      const parsed = await loadPemPdf(listedTower, operator, pdfEntry);
       const ants = parsed?.antennas || [];
       setPemAntennas(ants);
       const pemSec = sectorsFromPemAntennas(ants, ukeUniqueFreqs);
@@ -1584,7 +1593,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
     );
   }
 
-  const ukeMarker: [number, number] | null = activeSourceTower && !review ? [activeSourceTower.lat, activeSourceTower.lng] : null;
+  const ukeMarker: [number, number] | null = activeSourceTower && !review && !fromRoute ? [activeSourceTower.lat, activeSourceTower.lng] : null;
 
   // ---------- Cell table rendering ----------
   const renderBandCell = (cell: CellInput, err?: string) => {
@@ -1982,7 +1991,18 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
                     </button>
                   </div>
                 )}
-                {activeSourceTower && !review && (
+                {fromRoute && (
+                  <div className="ss-uke-selected-banner">
+                    <div className="ss-uke-selected-info">
+                      <CheckCircle2 size={16} className="ss-uke-selected-icon" />
+                      <div>
+                        <strong>{tr('Wypełnione z twojej trasy', 'Filled in from your route', 'Заповнено з вашого маршруту')}</strong>
+                        <span>{draftHint}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {activeSourceTower && !review && !fromRoute && (
                   <div className="ss-uke-selected-banner">
                     <div className="ss-uke-selected-info">
                       <CheckCircle2 size={16} className="ss-uke-selected-icon" />
@@ -2173,7 +2193,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
                         <div className="ss-menu" onClick={e => e.stopPropagation()}>
                           <button
                             type="button"
-                            disabled={!activeSourceTower || Boolean(review)}
+                            disabled={!listedTower || Boolean(review)}
                             onClick={() => {
                               handleLoadUkeSectors();
                               setOpenMenu(null);
@@ -2183,7 +2203,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
                           </button>
                           <button
                             type="button"
-                            disabled={!activeSourceTower || Boolean(review) || loadingSi2pemManual}
+                            disabled={!listedTower || Boolean(review) || loadingSi2pemManual}
                             onClick={() => {
                               void handleLoadSi2pemSectors();
                               setOpenMenu(null);
@@ -2234,7 +2254,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
                         type="button"
                         className="ss-btn-import ss-btn-import-uke"
                         onClick={handleLoadUkeSectors}
-                        disabled={!activeSourceTower}
+                        disabled={!listedTower}
                         title={tf('Wczytaj azymuty i sektory z pozwolenia radiowego UKE')}
                       >
                         <RadioTower size={14} />
@@ -2246,7 +2266,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
                         type="button"
                         className="ss-btn-import ss-btn-import-si2pem"
                         onClick={handleLoadSi2pemSectors}
-                        disabled={!activeSourceTower || loadingSi2pemManual}
+                        disabled={!listedTower || loadingSi2pemManual}
                         title={tf('Pobierz oficjalny raport pomiarowy SI2PEM i odczytaj azymuty anten')}
                       >
                         {loadingSi2pemManual ? <RefreshCw size={14} className="ss-spin" /> : <FilePen size={14} />}

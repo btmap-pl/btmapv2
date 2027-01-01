@@ -45,6 +45,7 @@ import type { PemPlan } from '../../shared/pemPlans';
 import { operatorName } from '../../shared/operators';
 import { getBtsPinIcon, getBtsBadgeIcon, getSiteIcon } from './pinIcons';
 import { carriersOf, declutterSigns, getSignIcon } from './signIcon';
+import { OwnStations, type OwnStationsProps } from './OwnStations';
 import { DEFAULT_SETTINGS, MAP_VIEW_KEY, startPlace, type AppSettings } from '../lib/settings';
 
 function MapEvents({
@@ -1508,6 +1509,7 @@ export default function MapView({
   highlightedSector,
   settings,
   coverageUrl,
+  own,
 }: {
   theme: Theme;
   basemap: BasemapId;
@@ -1534,11 +1536,13 @@ export default function MapView({
   settings?: AppSettings;
   /** Tile URL of the crowdsourced coverage layer, or undefined when it is off. */
   coverageUrl?: string;
+  /** Stations only the signed-in user sees. */
+  own?: OwnStationsProps;
 }) {
   const markers = items.slice(0, 1000);
   const visible = useMemo(() => {
     let list = markers;
-    if (selected && !list.some(t => t.id === selected.id)) {
+    if (selected && !selected.waiting && !list.some(t => t.id === selected.id)) {
       list = [...list.slice(0, 999), selected];
     }
     if (highlightedSector && !list.some(t => t.id === highlightedSector.towerId)) {
@@ -1617,6 +1621,7 @@ export default function MapView({
         renderer={canvasRenderer}
         settings={settings}
       />
+      {own && <OwnStations {...own} theme={theme} renderer={canvasRenderer} settings={settings} neighbours={visible} />}
       <PemPlanMarkers items={pemPlans} />
 
       {/* User GPS location */}

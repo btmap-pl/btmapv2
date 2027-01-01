@@ -1,9 +1,9 @@
 import { COUNTRIES, countryByMcc, operatorByMnc } from '../../shared/countries.ts';
 
 type SimReading = [rat: string | null, dbm: number | null, band: string | null, cell: string | null, rsrq: number | null, snr: number | null, plmn: string | null];
-type OtherReading = [...reading: SimReading, distance?: number | null];
-/** A point of a route, as stored by the server (server/tracks.ts); then the phone's other SIMs and the distance from the mast by timing advance. */
-export type TrackPoint = [time: number, lat: number, lng: number, ...reading: SimReading, others?: OtherReading[] | null, distance?: number | null];
+type OtherReading = [...reading: SimReading, distance?: number | null, area?: number | null];
+/** A point of a route, as stored by the server (server/tracks.ts); then the phone's other SIMs, the distance from the mast by timing advance and the TAC or LAC. */
+export type TrackPoint = [time: number, lat: number, lng: number, ...reading: SimReading, others?: OtherReading[] | null, distance?: number | null, area?: number | null];
 
 /** A cell's station: from the UKE registry in Poland, from BTMap elsewhere (server/trackStations.ts). */
 export interface CellStation { kind: 'exact' | 'likely'; id: string; stationId: string | null; address: string; lat: number; lng: number; source: 'UKE' | 'BTMAP'; /** The other N! operator, when the mast is registered as its station. */ host?: string }

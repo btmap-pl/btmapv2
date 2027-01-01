@@ -28,6 +28,7 @@ import {askedOfTrack, btmapId, cellSubmission, checkCells, cleanAsked, storedCel
 import {cleanNodeLinkRequest, resolveNodeLink, saveNodeLink, withNodeLinks, getNearestTowers} from './nodeLinks.ts';
 import { countryAt } from '../shared/countries.ts';
 import { addTracks, contributors, countCoverage, deleteAllTracks, deleteTrack, ensureTrackSchema, getTrack, listTracks, recentTracks, trackOfNetwork } from './tracks.ts';
+import {routeStations, waitingStations} from './routeStations.ts';
 import { matchTrackStations, heardAt } from './trackStations.ts';
 import { describeCell, diffCells, stampCells } from '../shared/cellStamps.ts';
 import { ensureGoogleSchema, googleAccount, googleKeys as defaultGoogleKeys, verifyGoogleIdToken, type GoogleKeyProvider } from './googleAuth.ts';
@@ -197,6 +198,10 @@ export function createApp(
   app.get('/api/tracks/heard',requireUser,(req,res)=>{try{
     res.json(heardAt(recentTracks(db,String(res.locals.user.id)),text(req.query.cell,40),text(req.query.plmn,6)||null));
   }catch(e){serverError(res,e,'Błąd odczytu pomiarów stacji.');}});
+  // Stations of the user's own routes that BTMap does not have yet; ?station= asks for one, e.g. 25503|73310.
+  app.get('/api/my/route-stations',requireUser,limiter(240,3600000,byAccount),(req,res)=>{try{
+    res.json(routeStations(db,String(res.locals.user.id),text(req.query.station,20)||undefined));
+  }catch(e){serverError(res,e,'Błąd odczytu stacji z tras.');}});
   app.get('/api/tracks/:id',requireUser,(req,res)=>{const track=getTrack(db,String(res.locals.user.id),String(req.params.id));if(!track)return res.status(404).json({error:'Nie znaleziono trasy.'});res.json(track);});
   // The stations of the route's cells; ?plmn= picks a SIM's network, ?operator= names one the route does not know.
   app.get('/api/tracks/:id/stations',requireUser,(req,res)=>{try{
@@ -946,6 +951,8 @@ export function createApp(
       const title=r.type==='CELL'?describeCell(d.cell):[d.stationId,d.address].filter(Boolean).join(' · ');
       return {...r,...(title?{title}:{}),...(reason?{reason}:{})};
     })));
+  // New stations on the map before anyone has checked them: for their author and the administration.
+  app.get('/api/waiting-stations',requireUser,(_req,res)=>{try{res.json({items:waitingStations(db,res.locals.user,res.locals.user.role==='ADMIN')});}catch(e){serverError(res,e,'Błąd odczytu zgłoszeń.');}});
   app.use('/api/admin',requireAdmin);
   app.get('/api/admin/queue',(_req,res)=>{
     const items=db.prepare("SELECT * FROM queue WHERE status='PENDING' ORDER BY createdAt,rowid").all().map(r=>({...r,data:JSON.parse(String(r.data))})) as Array<Record<string,any>>;
