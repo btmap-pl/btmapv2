@@ -53,6 +53,20 @@ export function readSettings(): AppSettings {
   }
 }
 
+export const MAP_VIEW_KEY = 'btmap.mapCenter';
+export interface MapPlace { center: [number, number]; zoom: number }
+
+/** Where the map opens: the place it was left at, if the user wants that remembered, else Warsaw. */
+export function startPlace(settings?: Pick<AppSettings, 'rememberMapLocation'>): MapPlace {
+  try {
+    const saved = settings?.rememberMapLocation ? JSON.parse(localStorage.getItem(MAP_VIEW_KEY) || 'null') : null;
+    if (saved && [saved.lat, saved.lng, saved.zoom].every(Number.isFinite)) return { center: [saved.lat, saved.lng], zoom: saved.zoom };
+  } catch {
+    // unreadable: start afresh
+  }
+  return { center: [52.2305, 21.0084], zoom: 12 };
+}
+
 export function saveSettings(settings: AppSettings): void {
   try {
     localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));

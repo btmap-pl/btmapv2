@@ -38,14 +38,14 @@ import BaseLayer from './BaseLayer';
 import type { BasemapId } from '../lib/basemaps';
 import 'leaflet/dist/leaflet.css';
 import type { Bounds, Radioline, RadiolineChannel, Theme, Tower } from '../types';
-import { operatorColor, readStored, saveStored } from '../lib/constants';
+import { operatorColor, saveStored } from '../lib/constants';
 import { MAP_STATION_LIMIT, MAP_RADIOLINE_LIMIT } from '../../shared/mapLimits';
 import PemPlanMarkers from './PemPlanMarkers';
 import type { PemPlan } from '../../shared/pemPlans';
 import { operatorName } from '../../shared/operators';
 import { getBtsPinIcon, getBtsBadgeIcon, getSiteIcon } from './pinIcons';
 import { carriersOf, declutterSigns, getSignIcon } from './signIcon';
-import { DEFAULT_SETTINGS, type AppSettings } from '../lib/settings';
+import { DEFAULT_SETTINGS, MAP_VIEW_KEY, startPlace, type AppSettings } from '../lib/settings';
 
 function MapEvents({
   onBounds,
@@ -71,7 +71,7 @@ function MapEvents({
       zoom: z,
     });
     if (rememberLocation) {
-      saveStored('btmap.mapCenter', { lat: c.lat, lng: c.lng, zoom: z });
+      saveStored(MAP_VIEW_KEY, { lat: c.lat, lng: c.lng, zoom: z });
     }
   };
   useMapEvents({
@@ -1567,15 +1567,7 @@ export default function MapView({
   }, [terrainStation, terrainAzimuth]);
 
   // Initial center & zoom from storage if rememberLocation is enabled
-  const initialView = useMemo(() => {
-    if (settings?.rememberMapLocation) {
-      const saved = readStored<{ lat: number; lng: number; zoom: number } | null>('btmap.mapCenter', null);
-      if (saved && Number.isFinite(saved.lat) && Number.isFinite(saved.lng) && Number.isFinite(saved.zoom)) {
-        return { center: [saved.lat, saved.lng] as [number, number], zoom: saved.zoom };
-      }
-    }
-    return { center: [52.2305, 21.0084] as [number, number], zoom: 12 };
-  }, []);
+  const initialView = useMemo(() => startPlace(settings), []);
 
   return (
     <MapContainer

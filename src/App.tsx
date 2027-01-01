@@ -32,7 +32,7 @@ import {getStoredBasemap} from './lib/basemaps';
 import type {BasemapId} from './lib/basemaps';
 import type {Bounds,Filters,Health,NodeLinkSuggestion,Theme,Tower,View} from './types';
 import {I18nProvider, LANGS, detectLang, setSayLang, translations, type Lang, say } from './lib/i18n';
-import {AppSettings, DEFAULT_SETTINGS, formatCoordinates, readSettings, saveSettings} from './lib/settings';
+import {AppSettings, DEFAULT_SETTINGS, formatCoordinates, readSettings, saveSettings, startPlace} from './lib/settings';
 import {COUNTRIES,countryAt} from '../shared/countries';
 import {pageAt,pageById} from '../shared/pages';
 
@@ -197,7 +197,7 @@ export default function App(){
     : t.radiolinesActive;
   const mapFrame=useRef<HTMLDivElement>(null);
   const pendingPlace=useRef<[number,number]|null>(null);
-  const lastView=useRef<{center:[number,number];zoom:number}>({center:[52.2305,21.0084],zoom:12});
+  const lastView=useRef(startPlace(settings));
   const mapReady=useCallback((instance:L.Map)=>{
     instance.setView(pendingPlace.current||lastView.current.center,pendingPlace.current?14:lastView.current.zoom);
     pendingPlace.current=null;setMap(instance);
