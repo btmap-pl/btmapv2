@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { openDatabase } from '../server/database.ts';
 import { createApp } from '../server/app.ts';
 import { bySector, placeOf, type RouteStations } from '../shared/routeStations.ts';
+import { routeStations } from '../server/routeStations.ts';
 import { drives } from './fixtures/drive.ts';
 
 async function setup() {
@@ -66,6 +67,17 @@ test('nothing is estimated in Poland, from a few readings, or for a station BTMa
     assert.deepEqual(await list(), []);
     // Asked for by its number it still comes, for the log analyser.
     assert.equal((await driver('GET', `/my/route-stations?station=${encodeURIComponent('25501|73310')}`)).body.items[0].node, 73310);
+  } finally { end(); }
+});
+
+test('with more routes than are read at once, the stations of the newest routes are still shown', async () => {
+  const { db, register, end } = await setup();
+  try {
+    const driver = await register('Kierowca'), day = 86_400_000;
+    for (const [i, node] of [73310, 73400, 73500].entries()) assert.equal((await driver('POST', '/tracks', { trips: drives({ ...MAST, node, lat: 49.0151 + i * .03 }, start - (3 - i) * day) })).status, 201);
+    const user = String((db.prepare("SELECT id FROM users WHERE nick='Kierowca'").get() as { id: string }).id), one = (db.prepare('SELECT SUM(points) AS n FROM tracks').get() as { n: number }).n / 3;
+    assert.deepEqual(routeStations(db, user, undefined, { stations: 1, points: one }).items.map(i => i.node), [73500]);
+    assert.equal(routeStations(db, user, undefined, { stations: 2, points: one * 3 }).items.length, 2);
   } finally { end(); }
 });
 

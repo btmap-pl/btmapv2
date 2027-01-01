@@ -15,7 +15,8 @@ import { eachSim, type TrackPoint } from './tracks.ts';
  */
 /** Fewer readings than this never give a place. */
 const MIN_READINGS = 3;
-const MAX_STATIONS = 200, MAX_POINTS = 150_000;
+/** The newest routes are read up to this many points, and of the stations on them those heard most often are given. */
+const LIMITS = { stations: 200, points: 150_000 };
 /** Squares the readings are averaged in, degrees: about 30 m and 150 m. */
 const FINE = 0.0003, COARSE = 0.0015;
 
@@ -51,7 +52,7 @@ interface Found { plmn: string; node: number; operator: string; country: Country
 interface Gathered { tacs: Map<number, number>; cells: Map<number, { radio: Map<string, number>; band: string | null; dbm: number }>; squares: Map<string, { lat: number; lng: number; dbm: number; n: number; ta: number[]; cell: number; pci: number | null }> }
 
 /** [only] asks for one station ("25503|73310"), also when BTMap has it. */
-export function routeStations(db: DatabaseSync, userId: string, only?: string): RouteStations {
+export function routeStations(db: DatabaseSync, userId: string, only?: string, limits = LIMITS): RouteStations {
   const empty: RouteStations = { items: [], others: {} };
   const rows = db.prepare(`SELECT plmn, node, COUNT(*) AS routes, SUM(points) AS readings FROM track_nodes WHERE userId=? AND node LIKE 'LTE:%'
     GROUP BY plmn, node HAVING readings>=? ORDER BY readings DESC`).all(userId, MIN_READINGS) as Array<{ plmn: string; node: string; routes: number }>;
@@ -61,13 +62,13 @@ export function routeStations(db: DatabaseSync, userId: string, only?: string): 
   });
   // Nearly every route is Polish: nothing more to read then.
   if (!wanted.length) return empty;
-  if (!only) { const known = knownStations(db, userId); wanted = wanted.filter(w => !known.has(`${w.operator}|${w.node}`)).slice(0, MAX_STATIONS); }
+  if (!only) { const known = knownStations(db, userId); wanted = wanted.filter(w => !known.has(`${w.operator}|${w.node}`)); }
   if (!wanted.length) return empty;
 
   const byKey = new Map<string, Gathered>(wanted.map(w => [`${w.plmn}|${w.node}`, { tacs: new Map(), cells: new Map(), squares: new Map() }]));
   const networks = new Set(wanted.map(w => w.plmn)), others = new Map<string, { plmn: string; node: number; lat: number; lng: number; dbm: number; n: number }>();
   const tracks = db.prepare(`SELECT points, data FROM tracks WHERE userId=? AND id IN (SELECT trackId FROM track_nodes WHERE userId=? AND plmn IN (${[...networks].map(() => '?').join(',')})) ORDER BY startedAt DESC`);
-  let left = MAX_POINTS;
+  let left = limits.points;
   for (const row of tracks.iterate(userId, userId, ...networks) as Iterable<{ points: number; data: Uint8Array }>) {
     if ((left -= row.points) < 0) break;
     for (const point of JSON.parse(inflateSync(row.data).toString('utf8')) as TrackPoint[]) for (const p of eachSim(point)) {
@@ -102,7 +103,7 @@ export function routeStations(db: DatabaseSync, userId: string, only?: string): 
     const points = [...g.squares.values()].map((s): HeardAt => [round(s.lat / s.n), round(s.lng / s.n), Math.round(s.dbm / s.n), s.cell, s.ta.length ? s.ta.sort((a, b) => a - b)[s.ta.length >> 1] : null, pciOf.get(s.cell) ?? null]);
     // A foreign network heard from Poland, by the border, is still a foreign station; its place is checked in the browser.
     return [{ ...w, tac: mostFrequent(g.tacs), cells, points }];
-  });
+  }).slice(0, limits.stations);
   const boxes = items.map(i => ({ plmn: i.plmn, south: Math.min(...i.points.map(p => p[0])), north: Math.max(...i.points.map(p => p[0])), west: Math.min(...i.points.map(p => p[1])), east: Math.max(...i.points.map(p => p[1])) }));
   const near: RouteStations['others'] = {};
   for (const o of others.values()) {
