@@ -21,7 +21,7 @@ test('the newest release is the version of the site', () => {
 });
 
 test('a release is shown in the chosen language, in English where there is no Ukrainian text', () => {
-  const [latest, older] = releases;
+  const [latest] = releases, older = releases.find(r => !ukrainian[r.version])!;
   assert.equal(releaseIn(latest, 'pl'), latest);
   assert.equal(releaseIn(latest, 'uk').title, ukrainian[latest.version].title);
   assert.equal(releaseIn(older, 'uk').title, english[older.version].title);

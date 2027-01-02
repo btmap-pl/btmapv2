@@ -1,7 +1,7 @@
 {
   "name": "BTMap — mapa stacji bazowych",
   "short_name": "BTMap",
-  "description": "Mapa stacji bazowych, zasięgu i radiolinii w Polsce, Rumunii i na Ukrainie.",
+  "description": "Mapa stacji bazowych, zasięgu i radiolinii w Polsce, Rumunii, Egipcie i na Ukrainie.",
   "lang": "pl",
   "start_url": "/",
   "scope": "/",

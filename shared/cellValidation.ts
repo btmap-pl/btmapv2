@@ -1,5 +1,5 @@
 import { operatorName } from './operators.ts';
-import { countryAt, ROMANIAN_OPERATORS, UKRAINIAN_OPERATORS, type Country, type CountryOperator } from './countries.ts';
+import { countryAt, EGYPTIAN_OPERATORS, ROMANIAN_OPERATORS, UKRAINIAN_OPERATORS, type Country, type CountryCode, type CountryOperator } from './countries.ts';
 
 export type RatTech = '5G' | 'LTE' | 'UMTS' | 'GSM';
 
@@ -345,14 +345,29 @@ export const UKRAINIAN_BAND_PLAN: BandAllocation[] = [
   } as BandAllocation,
 ].sort((a, b) => a.tech.localeCompare(b.tech) || a.freqMhz - b.freqMhz);
 
-const isRomanianOperator = (name: string) => ROMANIAN_OPERATORS.some(op => op.name === name);
-const isUkrainianOperator = (name: string) => UKRAINIAN_OPERATORS.some(op => op.name === name);
+/**
+ * Egypt: LTE on 1800 everywhere, 700, 900, 2100 and 2600 TDD (B41) beside it; 5G on 2600 (n41), and the
+ * NTRA's roadmap for 2026-2030 lists 3500 as well; UMTS on 2100, GSM on 900 and 1800. Part of it comes
+ * from people who measure there, so the plan leans towards letting a band in: 3G on 900 is here
+ * unconfirmed. No LTE 800. A cell only has to be inside its band.
+ */
+const EG_BANDS = ['b28', 'b8', 'b3', 'b1', 'B8', 'B1', 'GSM900', 'GSM1800', 'n78'];
+const EG_RANGES = (min: number, max: number) => Object.fromEntries(EGYPTIAN_OPERATORS.map(op => [op.name, { min, max }]));
+export const EGYPTIAN_BAND_PLAN: BandAllocation[] = [
+  ...communityBandPlan(EGYPTIAN_OPERATORS).filter(b => EG_BANDS.includes(b.bandCode)),
+  { tech: 'LTE', bandCode: 'b41', freqMhz: 2600, label: '2600 TDD (b41)', channelType: 'EARFCN', duplex: 'TDD', operatorRanges: EG_RANGES(39650, 41589) } as BandAllocation,
+  { tech: '5G', bandCode: 'n41', freqMhz: 2600, label: '2600 TDD (n41)', channelType: 'NR-ARFCN', duplex: 'TDD', operatorRanges: EG_RANGES(499200, 537999) } as BandAllocation,
+].sort((a, b) => a.tech.localeCompare(b.tech) || a.freqMhz - b.freqMhz);
+
+const BAND_PLANS: Record<CountryCode, BandAllocation[]> = { PL: POLISH_BAND_PLAN, RO: ROMANIAN_BAND_PLAN, UA: UKRAINIAN_BAND_PLAN, EG: EGYPTIAN_BAND_PLAN };
+const PLAN_WHERE = new Map([[ROMANIAN_BAND_PLAN, 'w Rumunii'], [UKRAINIAN_BAND_PLAN, 'na Ukrainie'], [EGYPTIAN_BAND_PLAN, 'w Egipcie']]);
+const isOneOf = (operators: CountryOperator[], name: string) => operators.some(op => op.name === name);
 
 /** Band plan of the country an operator (or a place) belongs to. */
 export function bandPlanFor(operatorInput: string, country?: Country | null): BandAllocation[] {
-  if (country) return country.code === 'RO' ? ROMANIAN_BAND_PLAN : country.code === 'UA' ? UKRAINIAN_BAND_PLAN : POLISH_BAND_PLAN;
+  if (country) return BAND_PLANS[country.code];
   const name = operatorName(operatorInput);
-  return isRomanianOperator(name) ? ROMANIAN_BAND_PLAN : isUkrainianOperator(name) ? UKRAINIAN_BAND_PLAN : POLISH_BAND_PLAN;
+  return BAND_PLANS[isOneOf(ROMANIAN_OPERATORS, name) ? 'RO' : isOneOf(UKRAINIAN_OPERATORS, name) ? 'UA' : isOneOf(EGYPTIAN_OPERATORS, name) ? 'EG' : 'PL'];
 }
 
 export function findBandAllocation(tech: string, bandStr: string, plan: BandAllocation[] = POLISH_BAND_PLAN): BandAllocation | undefined {
@@ -384,6 +399,12 @@ export function findBandAllocation(tech: string, bandStr: string, plan: BandAllo
     if (regex.test(raw)) {
       return b;
     }
+  }
+
+  // n38 lies inside n41 and a phone may report either, so a country's plan has one of them for both.
+  if (normalizedTech === '5G' && /\bn(38|41)\b/.test(raw)) {
+    const shared = candidatesByTech.find(b => b.bandCode === 'n38' || b.bandCode === 'n41');
+    if (shared) return shared;
   }
 
   // 4. Match pure frequency if only one band of that tech has that freq
@@ -431,7 +452,7 @@ export function validateCell(cell: CellInput, rawOperator: string, country?: Cou
   const errors: Record<string, string> = {};
   const op = operatorName(rawOperator);
   const plan = bandPlanFor(rawOperator, country);
-  const where = plan === ROMANIAN_BAND_PLAN ? 'w Rumunii' : plan === UKRAINIAN_BAND_PLAN ? 'na Ukrainie' : 'w Polsce';
+  const where = PLAN_WHERE.get(plan) ?? 'w Polsce';
   const tech = (cell.tech?.toUpperCase() === 'NR' ? '5G' : cell.tech) as RatTech;
 
   if (!tech || !['5G', 'LTE', 'UMTS', 'GSM'].includes(tech)) {
@@ -603,7 +624,7 @@ export function validateStationSubmission(submission: StationSubmissionInput): S
   }
   const country = countryAt(submission.lat, submission.lng);
   if (!country) {
-    stationErrors.lat = 'Stacja musi leżeć w Polsce (szer. 49-55, dł. 14-24,5) lub w Rumunii (szer. 43,6-48,3, dł. 20,2-29,8).';
+    stationErrors.lat = 'Stacja musi leżeć w Polsce, w Rumunii, na Ukrainie albo w Egipcie.';
     totalErrors++;
   } else {
     const op = operatorName(submission.operator || '');

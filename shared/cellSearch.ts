@@ -2,6 +2,7 @@
  * Precision Cellular Network Identifier Parser & Calculator for BTMap v2
  * Supports NetMonster, Netmode, Samsung ServiceMode (*#0011#), FieldTest, CellMapper
  */
+import { COUNTRIES, countryByMcc, operatorByMnc } from './countries.ts';
 
 export interface ParsedCellId {
   isCellIdQuery: boolean;
@@ -18,7 +19,7 @@ export interface ParsedCellId {
   arfcn?: number;               // (E/NR-)ARFCN when given, e.g. "ARFCN 639072"
   arfcnMhz?: number;            // downlink frequency of that ARFCN, e.g. 3585.08
   bands?: string[];             // UKE band labels the ARFCN falls into, e.g. ["3500", "3600"]
-  mnc?: string;                 // Polish MNC from a "260 06" / "26006" prefix
+  mnc?: string;                 // MNC from a "260 06" / "26006" prefix
   operator?: string;            // operator derived from the MNC, e.g. "Play"
   /**
    * A bare cell identity ("14510115", "CI 14510115") is the same number for an LTE cell and for a 5G cell
@@ -30,29 +31,8 @@ export interface ParsedCellId {
   stationIdCandidate?: string;  // e.g. "24102"
 }
 
-/** Polish MNCs (MCC 260) of the operators BTMap tracks. */
-const POLISH_MNC_OPERATORS: Record<string, string> = {
-  '01': 'Plus',
-  '02': 'T-Mobile',
-  '03': 'Orange',
-  '06': 'Play',
-};
-
-/** Romanian MNCs (MCC 226); stations there come from the community. */
-const ROMANIAN_MNC_OPERATORS: Record<string, string> = {
-  '01': 'Vodafone RO',
-  '03': 'Telekom RO',
-  '05': 'Digi RO',
-  '10': 'Orange RO',
-};
-
-/** Ukrainian MNCs (MCC 255); stations there come from the community. */
-const UKRAINIAN_MNC_OPERATORS: Record<string, string> = {
-  '01': 'Vodafone UA',
-  '03': 'Kyivstar',
-  '06': 'lifecell',
-  '07': 'Vodafone UA', // 3Mob: virtual operator on Vodafone
-};
+/** A network code in front of an identifier: "260 06 24102", "60202-...", "plmn: 22610 ...", for the countries the map covers. */
+const PLMN_PREFIX = new RegExp(`^(?:plmn\\s*[:=]?\\s*)?(${Object.values(COUNTRIES).map(c => c.mcc).join('|')})[\\s-]?(\\d\\d)[\\s\\/:,;-]+(?=\\D*\\d{4})`, 'i');
 
 /** UKE band label of a downlink frequency (Polish allocations). C-band is listed as 3500 or 3600 MHz. */
 const DOWNLINK_BANDS: Array<{ min: number; max: number; bands: string[] }> = [
@@ -157,9 +137,9 @@ export function parseCellSearch(input: string | null | undefined): ParsedCellId 
 
   // 0. Context: PLMN prefix ("260 06", "26006-"), ARFCN and tech words decide the operator and LTE vs 5G.
   // The prefix is only taken when an identifier of 4+ digits follows, so "26006" or "26006:35" stay node IDs.
-  const plmnMatch = raw.match(/^(?:plmn\s*[:=]?\s*)?(260|226|255)[\s-]?(\d\d)[\s\/:,;-]+(?=\D*\d{4})/i);
+  const plmnMatch = raw.match(PLMN_PREFIX);
   const mnc = plmnMatch ? plmnMatch[2] : undefined;
-  const mncOperators = plmnMatch?.[1] === '226' ? ROMANIAN_MNC_OPERATORS : plmnMatch?.[1] === '255' ? UKRAINIAN_MNC_OPERATORS : POLISH_MNC_OPERATORS;
+  const named = plmnMatch ? operatorByMnc(countryByMcc(Number(plmnMatch[1]))!, Number(mnc)) : 'Inne';
   const body = plmnMatch ? raw.slice(plmnMatch[0].length) : raw;
 
   const tokens = body.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -172,7 +152,7 @@ export function parseCellSearch(input: string | null | undefined): ParsedCellId 
   // The ARFCN gives the band, and in C-band also the operator (each holds its own 100 MHz block).
   const arfcnMhz = arfcn !== undefined && !/^u$/i.test(arfcnMatch?.[1] ?? '') ? arfcnToMhz(arfcn, arfcnIsNr) : null;
   const arfcnBands = bandsForMhz(arfcnMhz);
-  const operator = (mnc ? mncOperators[mnc] : undefined) ?? (arfcnIsNr ? cBandOperator(arfcnMhz) : undefined);
+  const operator = (named === 'Inne' ? undefined : named) ?? (arfcnIsNr ? cBandOperator(arfcnMhz) : undefined);
 
   // 1. Check for explicit keywords: eNB, eNodeB, gNB, gNodeB, ECI, NCI, CID, LCID, RNC, TAC, PCI
   const gnbCidMatch = body.match(/(?:\b|_)(?:gnb|gnodeb)(?:[:_\s]*cid)?\s*[:=]?\s*(\d{4,8})\s*[:\/-]\s*(\d{1,4})/i);

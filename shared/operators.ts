@@ -16,6 +16,10 @@ const FOREIGN_OPERATORS = [
   { name: 'Kyivstar', color: '#00a3e0' },
   { name: 'Vodafone UA', color: '#e60000' },
   { name: 'lifecell', color: '#f5b800' },
+  { name: 'Vodafone EG', color: '#e60000' },
+  { name: 'Orange EG', color: '#ff7900' },
+  { name: 'Etisalat EG', color: '#7ab800' },
+  { name: 'WE', color: '#8a4fd0' },
 ] as const;
 
 export function operatorName(value: string) {
