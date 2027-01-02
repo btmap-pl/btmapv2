@@ -561,7 +561,6 @@ export const ukInline: Record<string, string> = {
   'All': 'Усі',
   'Microwave links': 'Радіорелейні лінії',
   // Station photos
-  '+15 pts once approved': '+15 балів після схвалення',
   'Cancel': 'Скасувати',
   'Caption': 'Опис',
   'Choose an image file.': 'Виберіть файл зображення.',
@@ -577,7 +576,6 @@ export const ukInline: Record<string, string> = {
   'New station photo': 'Нове фото станції',
   'Next': 'Наступне',
   'Open station photos': 'Відкрити фото станції',
-  'Photo added! (+15 pts)': 'Фото додано! (+15 балів)',
   'Photo deleted.': 'Фото видалено.',
   'Photo details': 'Опис фото',
   'Photo details saved.': 'Опис фото збережено.',

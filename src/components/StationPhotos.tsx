@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Camera, ChevronLeft, ChevronRight, ImagePlus, Loader2, Pencil, Star, Trash2, X } from 'lucide-react';
 import type { Photo, Tower, User } from '../types';
 import { api, del, post } from '../lib/api';
 import { useI18n, say } from '../lib/i18n';
-import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto, photoDataUrl } from '../lib/photo';
-import { monthLabel, monthNames } from '../lib/photoDate';
+import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto } from '../lib/photo';
+import { MAX_PHOTOS_AT_ONCE, photoCount, sentNote } from '../lib/photoBatch';
+import { monthLabel } from '../lib/photoDate';
+import { useEscape } from '../lib/useEscape';
 import { MAX_PHOTO_BYTES } from '../../shared/uploadLimits';
 import { Avatar, UserLink } from './Avatar';
+import { MonthField, PhotoUpload, thisMonth, type NewPhoto } from './PhotoUpload';
 
 interface Props {
   tower: Tower;
@@ -27,8 +30,8 @@ const photoMonth = (p: Photo) => monthLabel(p.takenAt || p.createdAt.slice(0, 7)
 
 /**
  * Photos of a BTMap station: the main one large, the others as thumbnails, a full-screen viewer
- * with the caption, author, month taken and the main-photo star, and adding with a caption and
- * the month taken. Authors and administrators edit, delete or promote photos.
+ * with the caption, author, month taken and the main-photo star, and adding up to ten at once, each
+ * with a caption and the month taken. Authors and administrators edit, delete or promote photos.
  */
 export default function StationPhotos({ tower, user, onRequireAuth, onNotice, variant = 'gallery' }: Props) {
   const { lang } = useI18n();
@@ -36,8 +39,14 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
   const L = say;
   const [photos, setPhotos] = useState<Photo[] | null>(null);
   const [viewer, setViewer] = useState<number | null>(null);
-  const [form, setForm] = useState<{ file?: File; preview?: string; takenAt?: string | null; photo?: Photo } | null>(null);
-  const [preparing, setPreparing] = useState(false);
+  /** The photo whose caption and month are being changed. */
+  const [editing, setEditing] = useState<Photo | null>(null);
+  const [chosen, setChosen] = useState<NewPhoto[]>([]);
+  /** Chosen files still being read, and those left out. */
+  const [waiting, setWaiting] = useState(0);
+  const [problems, setProblems] = useState<string[]>([]);
+  /** Goes up when the form is closed, so that files still being read are dropped. */
+  const round = useRef(0), lastId = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const towerPath = `/towers/${encodeURIComponent(tower.id)}/photos`;
 
@@ -66,20 +75,36 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
     if (!user) { onRequireAuth(); return; }
     fileInput.current?.click();
   };
-  const onFile = async (original?: File) => {
+  const closeUpload = useCallback(() => { round.current++; setChosen([]); setWaiting(0); setProblems([]); }, []);
+  useEffect(() => closeUpload, [closeUpload, tower.id]);
+  const onFiles = async (list: FileList | null) => {
+    const all = Array.from(list ?? []), files = all.slice(0, MAX_PHOTOS_AT_ONCE - chosen.length - waiting), now = round.current;
     if (fileInput.current) fileInput.current.value = '';
-    if (!original) return;
-    if (!looksLikePhoto(original)) { onNotice(L('Wybierz plik ze zdjęciem.', 'Choose an image file.')); return; }
-    setPreparing(true);
-    try {
-      const { file, preview, takenAt } = await choosePhoto(original, 960);
-      if (file.size > MAX_PHOTO_BYTES) { onNotice(L('Zdjęcie przekracza 15 MB.', 'The photo is over 15 MB.')); return; }
-      setForm({ file, preview, takenAt });
-    } catch (e) {
-      onNotice((e as Error).message);
-    } finally {
-      setPreparing(false);
+    if (!files.length) return;
+    const left = all.length - files.length, refused: string[] = [];
+    const tooMany = left ? [L(`Naraz można dodać ${MAX_PHOTOS_AT_ONCE} zdjęć. Pominięto: ${left}.`, `Up to ${MAX_PHOTOS_AT_ONCE} photos can be added at once. Left out: ${left}.`, `За раз можна додати ${MAX_PHOTOS_AT_ONCE} фото. Пропущено: ${left}.`)] : [];
+    setProblems(tooMany); setWaiting(n => n + files.length);
+    let ready = chosen.length;
+    // One at a time: a converted phone photo takes up to 200 MB of memory for a moment.
+    for (const original of files) {
+      try {
+        if (!looksLikePhoto(original)) throw new Error(L(`„${original.name}” to nie jest zdjęcie.`, `“${original.name}” is not a photo.`, `«${original.name}» — це не фото.`));
+        const { file, preview, takenAt } = await choosePhoto(original, 960);
+        if (round.current !== now) return;
+        if (file.size > MAX_PHOTO_BYTES) throw new Error(L(`Zdjęcie „${original.name}” przekracza 15 MB.`, `The photo “${original.name}” is over 15 MB.`, `Фото «${original.name}» більше за 15 МБ.`));
+        ready++;
+        // Without a month in the file, the day it was saved is a start; the author corrects it.
+        const photo = { id: ++lastId.current, file, preview, caption: '', month: takenAt ?? thisMonth(new Date(file.lastModified || Date.now())), fromFile: Boolean(takenAt) };
+        setChosen(before => [...before, photo]);
+      } catch (e) {
+        if (round.current !== now) return;
+        refused.push((e as Error).message);
+        setProblems([...tooMany, ...refused]);
+      }
+      setWaiting(n => n - 1);
     }
+    // No photo opened, so there is no form to say it in.
+    if (!ready) { onNotice(refused.join(' ')); setProblems([]); }
   };
 
   if (photos === null) return variant === 'hero' ? <section className="station-photos is-loading"><div className="sp-hero sp-skeleton" /></section> : <p className="sp-loading">{L('Wczytuję zdjęcia…', 'Loading photos…')}</p>;
@@ -90,7 +115,7 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
 
   return (
     <section className={`station-photos ${variant === 'gallery' ? 'is-gallery' : ''}`} aria-label={L('Zdjęcia stacji', 'Station photos')}>
-      <input ref={fileInput} type="file" accept={PHOTO_ACCEPT} hidden onChange={e => void onFile(e.target.files?.[0])} />
+      <input ref={fileInput} type="file" accept={PHOTO_ACCEPT} multiple hidden onChange={e => void onFiles(e.target.files)} />
       {variant === 'hero' && main && (
         <button type="button" className="sp-hero" onClick={() => setViewer(photos.indexOf(main))} aria-label={L('Otwórz zdjęcia stacji', 'Open station photos')}>
           <img src={main.url} alt={main.caption || L('Zdjęcie stacji', 'Station photo')} loading="lazy" />
@@ -99,16 +124,17 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
             {main.caption && <strong>{main.caption}</strong>}
             <small>@{main.userNick} · {photoMonth(main)}</small>
           </span>
-          {published.length > 1 && <span className="sp-hero-count">{L(`${published.length} zdjęć`, `${published.length} photos`)}</span>}
+          {published.length > 1 && <span className="sp-hero-count">{photoCount(published.length)}</span>}
         </button>
       )}
       {variant === 'gallery' && (
         <>
           <div className="sp-grid">
-            <button type="button" className="sp-card sp-card-add" onClick={pick} disabled={preparing}>
-              {preparing ? <Loader2 size={24} className="spin" /> : <ImagePlus size={24} />}
-              <strong>{preparing ? L('Przygotowuję zdjęcie…', 'Preparing the photo…', 'Готую фото…') : L('Dodaj zdjęcie', 'Add photo')}</strong>
-              <small>{L('Po akceptacji +15 pkt', '+15 pts once approved')}</small>
+            <button type="button" className="sp-card sp-card-add" onClick={pick} disabled={waiting > 0}>
+              {waiting ? <Loader2 size={24} className="spin" /> : <ImagePlus size={24} />}
+              <strong>{waiting ? L('Przygotowuję zdjęcia…', 'Preparing the photos…', 'Готую фото…') : L('Dodaj zdjęcia', 'Add photos', 'Додати фото')}</strong>
+              <small>{L(`Do ${MAX_PHOTOS_AT_ONCE} naraz`, `Up to ${MAX_PHOTOS_AT_ONCE} at once`, `До ${MAX_PHOTOS_AT_ONCE} за раз`)}</small>
+              <small>{L('Po akceptacji +15 pkt za każde', '+15 pts each once approved', '+15 балів за кожне після схвалення')}</small>
             </button>
             {photos.map((p, i) => (
               <button type="button" key={p.id} className={`sp-card ${p.status === 'PENDING' ? 'is-pending' : ''}`} onClick={() => setViewer(i)} title={p.caption || undefined}>
@@ -148,7 +174,7 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
           onSignIn={onRequireAuth}
           onIndex={setViewer}
           onClose={() => setViewer(null)}
-          onEdit={p => setForm({ photo: p })}
+          onEdit={setEditing}
           onMain={async p => { setViewer(null); await setMain(p); }}
           onDelete={async p => {
             if (!window.confirm(L('Usunąć to zdjęcie na stałe?', 'Delete this photo for good?'))) return;
@@ -159,23 +185,31 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
         document.body,
       )}
 
-      {form && createPortal(
+      {chosen.length > 0 && createPortal(
+        <PhotoUpload
+          towerPath={towerPath}
+          photos={chosen}
+          waiting={waiting}
+          problems={problems}
+          onChange={setChosen}
+          onAddMore={pick}
+          onClose={closeUpload}
+          onSent={(count, pending, all) => {
+            if (all) { closeUpload(); onNotice(sentNote(count, pending)); }
+            announce(tower.id);
+          }}
+        />,
+        document.body,
+      )}
+
+      {editing && createPortal(
         <PhotoForm
-          file={form.file}
-          takenAt={form.takenAt}
-          preview={form.preview}
-          photo={form.photo}
-          onClose={() => setForm(null)}
-          onSave={async ({ caption, takenAt, main: makeMain }) => {
-            let reply: { note?: string } | undefined;
-            if (form.photo) {
-              reply = await post<{ note?: string }>(`${towerPath}/${encodeURIComponent(form.photo.id)}`, { caption, takenAt });
-            } else if (form.file) {
-              // The main-photo wish travels with the photo and is applied when it is approved.
-              reply = await post<Photo & { note?: string }>(towerPath, { imageBase64: await photoDataUrl(form.file), caption, takenAt, makeMain });
-            }
-            setForm(null);
-            done(reply, form.photo ? L('Zapisano opis zdjęcia.', 'Photo details saved.') : L('Dodano zdjęcie! (+15 pkt)', 'Photo added! (+15 pts)'));
+          photo={editing}
+          onClose={() => setEditing(null)}
+          onSave={async changes => {
+            const reply = await post<{ note?: string }>(`${towerPath}/${encodeURIComponent(editing.id)}`, changes);
+            setEditing(null);
+            done(reply, L('Zapisano opis zdjęcia.', 'Photo details saved.'));
           }}
         />,
         document.body,
@@ -192,10 +226,12 @@ function PhotoViewer({ photos, index, isPl, canEdit, signedIn, onSignIn, onIndex
   const p = photos[index];
   const prev = () => onIndex((index - 1 + photos.length) % photos.length);
   const next = () => onIndex((index + 1) % photos.length);
+  useEscape(onClose);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      else if (e.key === 'ArrowLeft') prev();
+      // The arrows belong to a caption being written over the photo.
+      if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key === 'ArrowLeft') prev();
       else if (e.key === 'ArrowRight') next();
     };
     window.addEventListener('keydown', onKey);
@@ -242,72 +278,42 @@ function PhotoViewer({ photos, index, isPl, canEdit, signedIn, onSignIn, onIndex
   );
 }
 
-function PhotoForm({ file, preview, takenAt, photo, onClose, onSave }: {
-  file?: File; preview?: string; /** The month read from the file. */ takenAt?: string | null; photo?: Photo; onClose: () => void;
-  onSave: (v: { caption: string; takenAt: string; main: boolean }) => Promise<void>;
+/** Changes the caption and the month of a photo that is on the station already. */
+function PhotoForm({ photo, onClose, onSave }: {
+  photo: Photo; onClose: () => void; onSave: (v: { caption: string; takenAt: string }) => Promise<void>;
 }) {
   const L = say;
-  const now = new Date();
-  const [caption, setCaption] = useState(photo?.caption || '');
-  // Without a month in the file, the day it was saved is a start; the author corrects it.
-  const saved = file?.lastModified ? new Date(file.lastModified) : now, known = photo?.takenAt || takenAt;
-  const [year, setYear] = useState(Number(known?.slice(0, 4)) || saved.getFullYear());
-  const [month, setMonth] = useState(Number(known?.slice(5, 7)) || saved.getMonth() + 1);
-  const [fromFile, setFromFile] = useState(Boolean(takenAt));
-  const [main, setMain] = useState(false);
+  const [caption, setCaption] = useState(photo.caption || '');
+  const [month, setMonth] = useState(photo.takenAt || thisMonth());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
-  const years = useMemo(() => Array.from({ length: now.getFullYear() - 1999 }, (_, i) => now.getFullYear() - i), [now.getFullYear()]);
-  const future = year > now.getFullYear() || (year === now.getFullYear() && month > now.getMonth() + 1);
+  useEscape(() => { if (!busy) onClose(); });
 
   const save = async () => {
     setBusy(true); setError('');
-    try { await onSave({ caption: caption.trim(), takenAt: `${year}-${String(month).padStart(2, '0')}`, main }); }
-    catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    try { await onSave({ caption: caption.trim(), takenAt: month }); }
+    catch (e) { setError((e as Error).message); setBusy(false); }
   };
 
   return (
-    <div className="sp-form-backdrop" role="dialog" aria-modal="true" aria-label={L('Zdjęcie stacji', 'Station photo')} onClick={() => { if (!busy) onClose(); }}>
+    <div className="sp-form-backdrop" role="dialog" aria-modal="true" aria-label={L('Opis zdjęcia', 'Photo details')} onClick={() => { if (!busy) onClose(); }}>
       <div className="sp-form" onClick={e => e.stopPropagation()}>
         <header>
-          <h3>{photo ? L('Opis zdjęcia', 'Photo details') : L('Nowe zdjęcie stacji', 'New station photo')}</h3>
+          <h3>{L('Opis zdjęcia', 'Photo details')}</h3>
           <button type="button" onClick={onClose} disabled={busy} aria-label={L('Zamknij', 'Close')}><X size={18} /></button>
         </header>
-        <img className="sp-form-preview" src={preview || photo?.url} alt="" />
+        <img className="sp-form-preview" src={photo.url} alt="" />
         <label className="sp-field">
           <span>{L('Opis', 'Caption')}</span>
           <textarea value={caption} maxLength={500} rows={2} onChange={e => setCaption(e.target.value)} placeholder={L('np. wieża przed dowieszeniem Plusa', 'e.g. the mast before Plus was added')} />
         </label>
-        <div className="sp-field">
-          <span><Camera size={14} /> {L('Kiedy zrobione', 'When it was taken')} {fromFile && <em>{L('z pliku', 'from the file')}</em>}</span>
-          <div className="sp-date">
-            <select value={month} onChange={e => { setMonth(Number(e.target.value)); setFromFile(false); }}>
-              {monthNames().map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-            </select>
-            <select value={year} onChange={e => { setYear(Number(e.target.value)); setFromFile(false); }}>
-              {years.map(y => <option key={y} value={y}>{y}</option>)}
-            </select>
-          </div>
-          {future && <small className="sp-error">{L('Ta data jest w przyszłości.', 'This date is in the future.')}</small>}
-        </div>
-        {!photo && (
-          <label className="sp-switch">
-            <input type="checkbox" checked={main} onChange={e => setMain(e.target.checked)} />
-            <span><strong>{L('Zdjęcie główne', 'Main photo')}</strong><small>{L('Pokazywane jako pierwsze na karcie stacji', 'Shown first on the station card')}</small></span>
-          </label>
-        )}
+        <MonthField month={month} onChange={setMonth} />
         {error && <p className="sp-error">{error}</p>}
         <footer>
           <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>{L('Anuluj', 'Cancel')}</button>
-          <button type="button" className="primary-button" onClick={save} disabled={busy || future}>
+          <button type="button" className="primary-button" onClick={save} disabled={busy || month > thisMonth()}>
             {busy ? <Loader2 size={16} className="spin" /> : null}
-            {photo ? L('Zapisz', 'Save') : L('Dodaj zdjęcie', 'Add photo')}
+            {L('Zapisz', 'Save')}
           </button>
         </footer>
       </div>

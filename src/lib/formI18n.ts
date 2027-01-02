@@ -236,7 +236,7 @@ export function tr(pl: string, en: string, uk: string): string {
 }
 
 /** Slavic plural forms: one, few (2-4), many. */
-function slavic(n: number, [one, few, many]: [string, string, string], ukRules: boolean) {
+export function slavic(n: number, [one, few, many]: [string, string, string], ukRules: boolean) {
   const d = n % 10, t = n % 100;
   if (ukRules ? d === 1 && t !== 11 : n === 1) return one;
   if (d >= 2 && d <= 4 && (t < 12 || t > 14)) return few;

@@ -18,8 +18,25 @@ export interface ChangelogRelease {
 
 export const releases: ChangelogRelease[] = [
   {
-    version: '2.3.2',
+    version: '2.3.3',
     isLatest: true,
+    from: '2027-01-02',
+    to: '2027-01-02',
+    title: 'Do 10 zdjęć naraz',
+    summary: 'W zakładce „Zdjęcia” na karcie stacji można dodać kilka zdjęć za jednym razem, na przykład tej samej wieży z różnych stron.',
+    sections: [
+      {
+        id: 'zdjecia',
+        title: 'Zdjęcia stacji',
+        items: [
+          'Do stacji można wybrać i wysłać do 10 zdjęć naraz. Każde ma własny opis i miesiąc, a to, co wspólne, da się wpisać raz dla wszystkich.',
+          'Gdy w trakcie wysyłania zerwie się połączenie, wysłane zdjęcia zostają, a resztę można wysłać ponownie bez wybierania od nowa.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '2.3.2',
     from: '2027-01-02',
     to: '2027-01-02',
     title: 'Punkt stacji rusza się tylko po kliknięciu',

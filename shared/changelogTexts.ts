@@ -9,6 +9,16 @@ export interface ReleaseText {
 }
 
 export const english: Record<string, ReleaseText> = {
+  '2.3.3': {
+    title: 'Up to 10 photos at once',
+    summary: 'The Photos tab of a station takes several photos at once, for example of the same mast from different sides.',
+    sections: [
+      { title: 'Station photos', items: [
+        'Up to 10 photos can be chosen and sent to a station at once. Each has its own caption and month, and what they share can be entered once for all of them.',
+        'If the connection breaks while sending, the sent photos stay and the rest can be sent again without choosing them anew.',
+      ] },
+    ],
+  },
   '2.3.2': {
     title: 'The station’s point moves only when you click',
     summary: 'In the station form the small map and the station’s point are now independent: move the map freely, and the station stays where it was put.',
@@ -288,6 +298,16 @@ export const english: Record<string, ReleaseText> = {
 };
 
 export const ukrainian: Record<string, ReleaseText> = {
+  '2.3.3': {
+    title: 'До 10 фото за раз',
+    summary: 'У вкладці «Фото» на картці станції можна додати кілька фото за раз, наприклад тієї самої вежі з різних боків.',
+    sections: [
+      { title: 'Фото станції', items: [
+        'До станції можна вибрати й надіслати до 10 фото за раз. Кожне має власний опис і місяць, а спільне можна вписати один раз для всіх.',
+        'Якщо під час надсилання зникне зв’язок, надіслані фото залишаться, а решту можна надіслати ще раз, не вибираючи заново.',
+      ] },
+    ],
+  },
   '2.3.2': {
     title: 'Точка станції рухається лише після натискання',
     summary: 'У формі станції мала мапа й точка станції тепер незалежні: мапу можна вільно пересувати, а станція залишається там, де її поставили.',

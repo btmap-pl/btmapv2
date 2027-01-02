@@ -1,5 +1,19 @@
 # Changelog BTMap
 
+## v2.3.3 (2027-01-02)
+
+Do 10 zdjęć naraz w zakładce „Zdjęcia”.
+
+### Nowe
+- W zakładce „Zdjęcia” na karcie stacji można wybrać i wysłać do 10 zdjęć za jednym razem. Każde ma własny opis i miesiąc, a to, co wspólne, da się wpisać raz dla wszystkich.
+
+### Zmiany
+- Gdy w trakcie wysyłania zerwie się połączenie, wysłane zdjęcia zostają, a resztę można wysłać ponownie bez wybierania od nowa.
+- Limit wysyłania zdjęć jest osobny od limitu komentarzy i wynosi 60 zdjęć na 10 minut.
+
+### Poprawki
+- Klawisz Escape w formularzu zdjęcia i w podglądzie zamyka tylko to okno, a nie także kartę stacji pod spodem.
+
 ## v2.3.2 (2027-01-02)
 
 Punkt stacji rusza się tylko po kliknięciu.
