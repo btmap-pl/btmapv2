@@ -4,8 +4,8 @@ import { Camera, ChevronLeft, ChevronRight, ImagePlus, Loader2, Pencil, Star, Tr
 import type { Photo, Tower, User } from '../types';
 import { api, del, post } from '../lib/api';
 import { useI18n, say } from '../lib/i18n';
-import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto } from '../lib/photo';
-import { isHeic } from '../lib/heic';
+import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto, photoDataUrl } from '../lib/photo';
+import { monthLabel, monthNames } from '../lib/photoDate';
 import { MAX_PHOTO_BYTES } from '../../shared/uploadLimits';
 import { Avatar, UserLink } from './Avatar';
 
@@ -22,36 +22,8 @@ interface Props {
 const PHOTOS_CHANGED = 'btmap:photos-changed';
 const announce = (towerId: string) => window.dispatchEvent(new CustomEvent(PHOTOS_CHANGED, { detail: towerId }));
 
-const MONTHS_PL = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
-const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const MONTHS_FULL_PL = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
-const MONTHS_FULL_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-/** "sie 2026" from "2026-08"; the upload month when the author gave none. */
-function photoMonth(p: Photo, isPl: boolean) {
-  const ym = p.takenAt || p.createdAt.slice(0, 7);
-  const m = Number(ym.slice(5, 7));
-  return m >= 1 && m <= 12 ? `${(isPl ? MONTHS_PL : MONTHS_EN)[m - 1]} ${ym.slice(0, 4)}` : ym;
-}
-
-/** The month a photo was taken from its EXIF date ("YYYY:MM:DD hh:mm:ss"): in the first bytes, in HEIC anywhere. */
-async function exifMonth(file: File): Promise<string | null> {
-  try {
-    const head = new Uint8Array(await file.slice(0, await isHeic(file) ? file.size : 256 * 1024).arrayBuffer());
-    const text = new TextDecoder('latin1').decode(head);
-    const match = text.match(/((?:19|20)\d{2}):(0[1-9]|1[0-2]):([0-2]\d|3[01]) [0-2]\d:[0-5]\d:[0-5]\d/);
-    return match ? `${match[1]}-${match[2]}` : null;
-  } catch {
-    return null;
-  }
-}
-
-const readDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(reader.result as string);
-  reader.onerror = reject;
-  reader.readAsDataURL(file);
-});
+/** The month a photo was taken; the upload month when the author gave none. */
+const photoMonth = (p: Photo) => monthLabel(p.takenAt || p.createdAt.slice(0, 7));
 
 /**
  * Photos of a BTMap station: the main one large, the others as thumbnails, a full-screen viewer
@@ -64,8 +36,7 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
   const L = say;
   const [photos, setPhotos] = useState<Photo[] | null>(null);
   const [viewer, setViewer] = useState<number | null>(null);
-  /** `original` is the file as it was chosen: a converted photo no longer says when it was taken. */
-  const [form, setForm] = useState<{ file?: File; original?: File; preview?: string; photo?: Photo } | null>(null);
+  const [form, setForm] = useState<{ file?: File; preview?: string; takenAt?: string | null; photo?: Photo } | null>(null);
   const [preparing, setPreparing] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const towerPath = `/towers/${encodeURIComponent(tower.id)}/photos`;
@@ -101,9 +72,9 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
     if (!looksLikePhoto(original)) { onNotice(L('Wybierz plik ze zdjęciem.', 'Choose an image file.')); return; }
     setPreparing(true);
     try {
-      const { file, preview } = await choosePhoto(original, 960);
+      const { file, preview, takenAt } = await choosePhoto(original, 960);
       if (file.size > MAX_PHOTO_BYTES) { onNotice(L('Zdjęcie przekracza 15 MB.', 'The photo is over 15 MB.')); return; }
-      setForm({ file, original, preview });
+      setForm({ file, preview, takenAt });
     } catch (e) {
       onNotice((e as Error).message);
     } finally {
@@ -126,7 +97,7 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
           <span className="sp-hero-shade" />
           <span className="sp-hero-info">
             {main.caption && <strong>{main.caption}</strong>}
-            <small>@{main.userNick} · {photoMonth(main, isPl)}</small>
+            <small>@{main.userNick} · {photoMonth(main)}</small>
           </span>
           {published.length > 1 && <span className="sp-hero-count">{L(`${published.length} zdjęć`, `${published.length} photos`)}</span>}
         </button>
@@ -157,7 +128,7 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
                 {p.status === 'PENDING' && <span className="sp-badge sp-badge-pending">{L('Czeka na akceptację', 'Awaiting approval')}</span>}
                 <span className="sp-card-info">
                   {p.caption && <strong>{p.caption}</strong>}
-                  <small>@{p.userNick} · {photoMonth(p, isPl)}</small>
+                  <small>@{p.userNick} · {photoMonth(p)}</small>
                 </span>
               </button>
             ))}
@@ -190,8 +161,8 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
 
       {form && createPortal(
         <PhotoForm
-          isPl={isPl}
-          file={form.original}
+          file={form.file}
+          takenAt={form.takenAt}
           preview={form.preview}
           photo={form.photo}
           onClose={() => setForm(null)}
@@ -201,7 +172,7 @@ export default function StationPhotos({ tower, user, onRequireAuth, onNotice, va
               reply = await post<{ note?: string }>(`${towerPath}/${encodeURIComponent(form.photo.id)}`, { caption, takenAt });
             } else if (form.file) {
               // The main-photo wish travels with the photo and is applied when it is approved.
-              reply = await post<Photo & { note?: string }>(towerPath, { imageBase64: await readDataUrl(form.file), caption, takenAt, makeMain });
+              reply = await post<Photo & { note?: string }>(towerPath, { imageBase64: await photoDataUrl(form.file), caption, takenAt, makeMain });
             }
             setForm(null);
             done(reply, form.photo ? L('Zapisano opis zdjęcia.', 'Photo details saved.') : L('Dodano zdjęcie! (+15 pkt)', 'Photo added! (+15 pts)'));
@@ -258,7 +229,7 @@ function PhotoViewer({ photos, index, isPl, canEdit, signedIn, onSignIn, onIndex
           </UserLink>
           <span className="sp-sep">·</span>
           <Camera size={15} />
-          <span>{photoMonth(p, isPl)}</span>
+          <span>{photoMonth(p)}</span>
           <span className="sp-sep">·</span>
           {p.status === 'PENDING'
             ? <span className="sp-main is-muted">{L('Czeka na akceptację administratora', 'Awaiting approval')}</span>
@@ -271,29 +242,21 @@ function PhotoViewer({ photos, index, isPl, canEdit, signedIn, onSignIn, onIndex
   );
 }
 
-function PhotoForm({ isPl, file, preview, photo, onClose, onSave }: {
-  isPl: boolean; file?: File; preview?: string; photo?: Photo; onClose: () => void;
+function PhotoForm({ file, preview, takenAt, photo, onClose, onSave }: {
+  file?: File; preview?: string; /** The month read from the file. */ takenAt?: string | null; photo?: Photo; onClose: () => void;
   onSave: (v: { caption: string; takenAt: string; main: boolean }) => Promise<void>;
 }) {
   const L = say;
   const now = new Date();
   const [caption, setCaption] = useState(photo?.caption || '');
-  const [year, setYear] = useState(Number(photo?.takenAt?.slice(0, 4)) || now.getFullYear());
-  const [month, setMonth] = useState(Number(photo?.takenAt?.slice(5, 7)) || now.getMonth() + 1);
-  const [fromFile, setFromFile] = useState(false);
+  // Without a month in the file, the day it was saved is a start; the author corrects it.
+  const saved = file?.lastModified ? new Date(file.lastModified) : now, known = photo?.takenAt || takenAt;
+  const [year, setYear] = useState(Number(known?.slice(0, 4)) || saved.getFullYear());
+  const [month, setMonth] = useState(Number(known?.slice(5, 7)) || saved.getMonth() + 1);
+  const [fromFile, setFromFile] = useState(Boolean(takenAt));
   const [main, setMain] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => {
-    if (!file) return;
-    let active = true;
-    exifMonth(file).then(ym => {
-      if (!active) return;
-      if (ym) { setYear(Number(ym.slice(0, 4))); setMonth(Number(ym.slice(5, 7))); setFromFile(true); }
-      else if (file.lastModified) { const d = new Date(file.lastModified); setYear(d.getFullYear()); setMonth(d.getMonth() + 1); }
-    });
-    return () => { active = false; };
-  }, [file]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
     window.addEventListener('keydown', onKey);
@@ -325,7 +288,7 @@ function PhotoForm({ isPl, file, preview, photo, onClose, onSave }: {
           <span><Camera size={14} /> {L('Kiedy zrobione', 'When it was taken')} {fromFile && <em>{L('z pliku', 'from the file')}</em>}</span>
           <div className="sp-date">
             <select value={month} onChange={e => { setMonth(Number(e.target.value)); setFromFile(false); }}>
-              {(isPl ? MONTHS_FULL_PL : MONTHS_FULL_EN).map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+              {monthNames().map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
             </select>
             <select value={year} onChange={e => { setYear(Number(e.target.value)); setFromFile(false); }}>
               {years.map(y => <option key={y} value={y}>{y}</option>)}

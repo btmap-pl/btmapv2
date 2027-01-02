@@ -134,7 +134,8 @@ test('the administrator’s things are neither shown to a moderator nor decided 
 test('an approved station is published and can be undone for ten minutes, without a trace on the map', async () => {
   const s = await service();
   try {
-    const id = await send(s.author, 1, {photos: [{imageBase64: await s.photo('#cc6633')}]}), {rev, photos: [{url}]} = await s.item(id);
+    const id = await send(s.author, 1, {photos: [{imageBase64: await s.photo('#cc6633'), takenAt: '2026-08'}]}), {rev, photos: [{url, takenAt}]} = await s.item(id);
+    assert.equal(takenAt, '2026-08', 'the month read from the photo goes with it');
     assert.equal((await s.mod('POST', '/mod/decide', {id, rev: 'inna', action: 'APPROVE'})).body.code, 'changed');
     const r = await s.mod('POST', '/mod/decide', {id, rev, action: 'APPROVE'});
     assert.deepEqual([r.status, r.body.used, r.body.decision.action, r.body.decision.author], [200, 1, 'APPROVE', 'Autor']);
@@ -159,7 +160,7 @@ test('an approved station is published and can be undone for ten minutes, withou
     const again = await s.decide(id, 'APPROVE'); assert.equal(again.status, 200);
     const [back] = await find(); assert.equal(back.id, tower.id); assert.equal(s.points(), 10);
     assert.equal((await s.author('GET', `/towers/${tower.id}/comments`)).body.length, 1);
-    assert.deepEqual((await s.author('GET', `/towers/${tower.id}/photos`)).body.map((p: any) => [p.url, p.status, Boolean(p.isMain)]), [[url, 'APPROVED', true]]);
+    assert.deepEqual((await s.author('GET', `/towers/${tower.id}/photos`)).body.map((p: any) => [p.url, p.status, Boolean(p.isMain), p.takenAt]), [[url, 'APPROVED', true, '2026-08']]);
     assert.equal((s.db.prepare("SELECT COUNT(*) AS n FROM tower_history WHERE towerId=? AND changeType='CREATED'").get(tower.id) as any).n, 1);
 
     s.db.prepare('UPDATE moderator_decisions SET createdAt=? WHERE id=?').run(new Date(Date.now() - 11 * 60_000).toISOString(), again.body.decision.id);
