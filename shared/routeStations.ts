@@ -21,6 +21,8 @@ export interface RouteStation {
   /** Where its cells were heard, one entry per cell and about 30 m. */
   points: HeardAt[];
 }
+/** A station of other users' routes, as moderators get it: its place, never the measurements or whose they are. */
+export interface SharedStation extends Omit<RouteStation, 'routes' | 'points'> { estimate: Estimate }
 /** [others]: where the phone used other stations of the same network, with their numbers. */
 export interface RouteStations { items: RouteStation[]; others: Record<string, Array<[...ElsewhereAt, number]>> }
 

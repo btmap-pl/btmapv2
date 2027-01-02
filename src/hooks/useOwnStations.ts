@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import type { Tower, User } from '../types';
 import type { Estimate } from '../../shared/locate';
-import type { RouteStation, RouteStations } from '../../shared/routeStations';
-import { countryAt } from '../../shared/countries';
+import type { RouteStation, RouteStations, SharedStation } from '../../shared/routeStations';
+import { countryAt, type CountryCode } from '../../shared/countries';
 import type { Worked } from '../lib/estimate.worker';
 
 /** A station the user's phone used on their routes, missing from BTMap, and where it probably stands. */
-export interface FoundStation extends RouteStation { id: string; estimate: Estimate }
+export interface FoundStation extends RouteStation { id: string; estimate: Estimate; /** From the routes of other users, who let moderators see it; without routes and measurements. */ shared?: boolean }
 const NONE: never[] = [];
 
 /**
@@ -48,4 +48,34 @@ export function useOwnStations(user: User | null, onMap: boolean, abroad: boolea
     return () => { abort.abort(); worker?.terminate(); };
   }, [id, onMap, abroad, stamp]);
   return { found, waiting };
+}
+
+/**
+ * Stations of everybody's routes that BTMap does not have: how many each country has, for anyone, and
+ * for moderators and the administration the stations of users who agreed to it.
+ */
+export function useFoundStations(user: User | null, onMap: boolean, abroad: boolean, stamp: number): { shared: FoundStation[]; counts: Partial<Record<CountryCode, number>> } {
+  const [shared, setShared] = useState<FoundStation[]>(NONE), [counts, setCounts] = useState<Partial<Record<CountryCode, number>>>({});
+  const id = user?.id, sees = user?.role === 'ADMIN' || (user?.role === 'MODERATOR' && !user.modSuspended);
+  useEffect(() => {
+    if (!onMap || !abroad) return;
+    const abort = new AbortController();
+    api<{ countries: Partial<Record<CountryCode, number>> }>('/found-stations/count', { signal: abort.signal }).then(r => setCounts(r.countries)).catch(() => { /* the map works without it */ });
+    return () => abort.abort();
+  }, [onMap, abroad, stamp]);
+  useEffect(() => { setShared(NONE); }, [id, sees]);
+  useEffect(() => {
+    if (!sees || !onMap || !abroad) return;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The server works the places out one by one: the rest is asked for a little later, each time less often.
+    const ask = (after: number) => api<{ items: SharedStation[]; pending: number }>('/found-stations', { signal: abort.signal }).then(r => {
+      if (abort.signal.aborted) return;
+      setShared(r.items.map(s => ({ ...s, id: `${s.plmn}|${s.node}`, routes: 0, points: [], shared: true })));
+      if (r.pending) timer = setTimeout(() => void ask(Math.min(after * 1.6, 60)), after * 1000);
+    }).catch(() => { /* the map works without them */ });
+    void ask(2);
+    return () => { clearTimeout(timer); abort.abort(); };
+  }, [id, sees, onMap, abroad, stamp]);
+  return { shared, counts };
 }

@@ -1,8 +1,9 @@
 import {Fragment} from 'react';
-import {Check,ChevronDown,Compass,Database,FileText,Layers,Radio} from 'lucide-react';
-import type {Filters as FilterState} from '../types';
+import {Check,ChevronDown,CircleCheck,CircleDashed,Compass,Database,FileText,Layers,Radio} from 'lucide-react';
+import type {Filters as FilterState,StationState} from '../types';
 import {COUNTRIES,type Country} from '../../shared/countries';
-import {useI18n} from '../lib/i18n';
+import {formatNumber} from '../lib/api';
+import {say,useI18n} from '../lib/i18n';
 
 const technologies=[
   {value:'5G',generation:'5G',label:'NR'},
@@ -27,6 +28,10 @@ export default function Filters({
   onlyNewRadiolines,
   onOnlyNewRadiolinesChange,
   country=COUNTRIES.PL,
+  states=[],
+  onStatesChange,
+  toAdd,
+  viewer,
 }:{
   filters:FilterState;
   onChange:(f:FilterState)=>void;
@@ -42,6 +47,13 @@ export default function Filters({
   onOnlyNewRadiolinesChange?:(enabled:boolean)=>void;
   /** Country in the middle of the map: its operators, bands and regions are offered. */
   country?:Country;
+  /** Confirmed and unconfirmed stations on the map; none chosen means both. */
+  states?:StationState[];
+  onStatesChange?:(states:StationState[])=>void;
+  /** Stations of all users' routes in this country that the database does not have yet. */
+  toAdd?:number;
+  /** Whose unconfirmed stations the map can show. */
+  viewer?:'guest'|'user'|'moderator'|'admin';
 }){
   const {t} = useI18n();
   // The 5G mode is only recorded for BTMap cells, so the switch exists only for that source with 5G NR selected.
@@ -78,6 +90,15 @@ export default function Filters({
     </div>
   </div>;
 
+  const abroad = !country.registry;
+  const unconfirmedNote = viewer === 'guest'
+    ? say('Niepotwierdzone stacje widać po zalogowaniu: twoje zgłoszenia i stacje z twoich tras.', 'Unconfirmed stations are shown after you sign in: your submissions and the stations of your routes.', 'Непідтверджені станції видно після входу: ваші заявки та станції з ваших маршрутів.')
+    : viewer === 'admin'
+      ? abroad ? say('Niepotwierdzone to zgłoszenia, które czekają na akceptację, stacje z twoich tras i z tras osób, które się na to zgodziły.', 'Unconfirmed are submissions waiting for approval, the stations of your routes and those of people who agreed to it.', 'Непідтверджені: заявки, що очікують на схвалення, станції з ваших маршрутів і з маршрутів тих, хто на це погодився.')
+        : say('Niepotwierdzone to zgłoszenia, które czekają na akceptację.', 'Unconfirmed are submissions waiting for approval.', 'Непідтверджені: заявки, що очікують на схвалення.')
+      : !abroad ? say('Niepotwierdzone to twoje zgłoszenia, które czekają na akceptację.', 'Unconfirmed are your submissions waiting for approval.', 'Непідтверджені: ваші заявки, що очікують на схвалення.')
+        : viewer === 'moderator' ? say('Niepotwierdzone to twoje zgłoszenia, które czekają na akceptację, stacje z twoich tras i z tras osób, które się na to zgodziły.', 'Unconfirmed are your submissions waiting for approval, the stations of your routes and those of people who agreed to it.', 'Непідтверджені: ваші заявки, що очікують на схвалення, станції з ваших маршрутів і з маршрутів тих, хто на це погодився.')
+          : say('Niepotwierdzone to twoje zgłoszenia, które czekają na akceptację, i stacje z twoich tras.', 'Unconfirmed are your submissions waiting for approval and the stations of your routes.', 'Непідтверджені: ваші заявки, що очікують на схвалення, і станції з ваших маршрутів.');
   // Layers and choices backed by Polish sources are offered only where they have data.
   const showPem = Boolean(onPemChange) && country.features.pem;
   const showRadiolines = Boolean(onRadiolinesChange) && country.features.radiolines;
@@ -114,6 +135,19 @@ export default function Filters({
         )}
       </fieldset>
     )}
+    {onStatesChange && <fieldset className="filter-group">
+      <legend>{say('Stan stacji', 'Station state', 'Стан станції')} <span>{states.length ? t.filterSelectedCount(states.length) : t.filterAll}</span></legend>
+      <div className="filter-options state-filters">
+        {([['confirmed', say('Potwierdzone', 'Confirmed', 'Підтверджені'), CircleCheck], ['unconfirmed', say('Niepotwierdzone', 'Unconfirmed', 'Непідтверджені'), CircleDashed]] as const).map(([state, label, Icon]) => {
+          const selected = states.includes(state);
+          return <button type="button" key={state} className={`filter-option ${selected ? 'is-selected' : ''}`} aria-pressed={selected} onClick={() => onStatesChange(selected ? states.filter(s => s !== state) : [...states, state])}>
+            <Icon size={14} aria-hidden="true" /><span>{label}</span>
+          </button>;
+        })}
+      </div>
+      <p className="filter-note">{unconfirmedNote}</p>
+      {abroad && !!toAdd && <p className="filter-note">{say('Na trasach wszystkich użytkowników, a jeszcze nie w bazie', 'On the routes of all users but not in the database yet', 'На маршрутах усіх користувачів, але ще не в базі')} ({say(country.name.pl, country.name.en)}): <b>{formatNumber(toAdd)}</b></p>}
+    </fieldset>}
     {country.registry && <fieldset className="filter-group">
       <legend>{t.filterSource} <span>{filters.source === 'BTMAP' ? t.filterSourceDb : filters.source === 'UKE' ? t.filterSourceUke : t.filterSourceAll}</span></legend>
       <div className="filter-options source-filters">
@@ -157,7 +191,7 @@ export default function Filters({
           const selected=filters.operators.includes(operator.name);
           return <button type="button" key={operator.name} className={`filter-option operator-filter ${selected?'is-selected':''}`} aria-pressed={selected} onClick={()=>toggle('operators',operator.name)}>
             <span className="filter-operator-symbol" aria-hidden="true">{selected?<Check size={12} strokeWidth={3}/>:<i style={{background:operator.color}}/>}</span>
-            <span>{operator.name}</span>
+            <span>{operator.name==='Inne'?say('Inne','Other','Інші'):operator.name}</span>
           </button>;
         })}
       </div>

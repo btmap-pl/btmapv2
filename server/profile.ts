@@ -80,6 +80,8 @@ export function registerProfileRoutes(app: Express, db: DatabaseSync, { requireU
     }
     // Being named at the stations their phone measured tells where they were: only when they turn it on.
     if (typeof body.showHelp === 'boolean') changes.showHelp = body.showHelp ? 1 : 0;
+    // The same goes for stations of their routes that moderators see.
+    if (typeof body.shareFound === 'boolean') changes.shareFound = body.shareFound ? 1 : 0;
     db.exec('BEGIN');
     try {
       for (const [column, value] of Object.entries(changes)) db.prepare(`UPDATE users SET ${column}=? WHERE id=?`).run(value, id);

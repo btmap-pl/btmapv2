@@ -44,6 +44,8 @@ export function ensureTrackSchema(db: DatabaseSync) {
   const columns = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
   if (!columns.some(c => c.name === 'inRanking')) db.exec('ALTER TABLE users ADD COLUMN inRanking INTEGER NOT NULL DEFAULT 0');
   if (!columns.some(c => c.name === 'showHelp')) db.exec('ALTER TABLE users ADD COLUMN showHelp INTEGER NOT NULL DEFAULT 0');
+  // So is showing moderators the stations of their routes that BTMap does not have yet.
+  if (!columns.some(c => c.name === 'shareFound')) db.exec('ALTER TABLE users ADD COLUMN shareFound INTEGER NOT NULL DEFAULT 0');
 }
 
 /** Notes which stations (by number) each new route used, so a station's routes are found without reading them all. */

@@ -1,12 +1,12 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { MAP_STATION_LIMIT } from '../shared/mapLimits.ts';
 import { COMMUNITY_OPERATORS } from '../shared/countries.ts';
+import { MAJOR_OPERATORS } from '../shared/stationFilter.ts';
 import { withAzimuths } from './azimuths.ts';
 import { parseCellSearch, type ParsedCellId } from '../shared/cellSearch.ts';
 import { isNewBand, newEntryWindow, type NewEntryWindow } from '../shared/newEntries.ts';
 
 // Named operators of every country; "Inne" means none of them.
-const majorOperators = ['Orange', 'T-Mobile', 'Play', 'Plus', 'PKP PLK', ...COMMUNITY_OPERATORS.map(op => op.name)];
 
 /**
  * Which stations belong to the UKE registry view: those imported from the registry, and community
@@ -140,7 +140,7 @@ export function towerWhere(query: Record<string, unknown>, window: NewEntryWindo
       const known = operators.filter(x => x !== 'Inne');
       const choices: string[] = [];
       if (known.length) { choices.push(`json_extract(op.value, '$.name') IN (${known.map(() => '?').join(',')})`); params.push(...known); }
-      if (operators.includes('Inne')) { choices.push(`json_extract(op.value, '$.name') NOT IN (${majorOperators.map(() => '?').join(',')})`); params.push(...majorOperators); }
+      if (operators.includes('Inne')) { choices.push(`json_extract(op.value, '$.name') NOT IN (${MAJOR_OPERATORS.map(() => '?').join(',')})`); params.push(...MAJOR_OPERATORS); }
       opClauses.push(`(${choices.join(' OR ')})`);
     }
     const bandClauses: string[] = [];

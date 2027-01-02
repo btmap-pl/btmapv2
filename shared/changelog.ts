@@ -30,6 +30,8 @@ export const releases: ChangelogRelease[] = [
         title: 'Stacje z twoich tras',
         items: [
           'Stacje z twoich tras, których nie ma jeszcze w bazie, są na głównej mapie na czerwono, w oszacowanym miejscu. Widzisz je tylko ty i możesz je wyłączyć.',
+          'Jeśli się na to zgodzisz, takie stacje zobaczą też moderatorzy: miejsce i komórki, bez twojego nicku i tras. Zgodę włączysz i wyłączysz w profilu.',
+          'Na mapie i w filtrach każdy widzi, ile stacji z tras wszystkich użytkowników w danym kraju czeka na dodanie.',
           'Po kliknięciu widać, jak dokładne jest to miejsce, kierunki sektorów i komórki.',
           '„Dodaj tę stację” otwiera zwykły formularz, już wypełniony: operator, miejsce, adres, komórki i azymuty. Zostaje wybrać konstrukcję i ewentualnie coś poprawić.',
           'W Polsce nic nie jest szacowane, bo miejsca stacji są w rejestrze UKE.',
@@ -39,6 +41,8 @@ export const releases: ChangelogRelease[] = [
         id: 'mapa-i-panel',
         title: 'Mapa i panel stacji',
         items: [
+          'Wybór operatora z logo w menu nad językiem, a na telefonie nad mapą. Jedno kliknięcie zostawia stacje jednej sieci.',
+          'Filtr „Potwierdzone” i „Niepotwierdzone”. Można zaznaczyć jedno albo oba.',
           'Nowy znacznik do wyboru w Ustawieniach: logo sieci, numer stacji i jej pasma. Przy kilku sieciach na jednym maszcie każda ma swój wiersz.',
           'Stacja wysłana do sprawdzenia jest na mapie ze znakiem „Czeka na akceptację”. Widzisz ją od razu, a po akceptacji wszyscy.',
           'W panelu stacji widać, kto ją dodał, kto dopisał komórki, a kto zdjęcia. Osoby, których telefon ją zmierzył, są na liście tylko wtedy, gdy się na to zgodziły.',

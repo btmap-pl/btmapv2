@@ -14,13 +14,13 @@ import { eachSim, type TrackPoint } from './tracks.ts';
  * their coordinates: in Poland UKE does, so there is nothing to estimate.
  */
 /** Fewer readings than this never give a place. */
-const MIN_READINGS = 3;
+export const MIN_READINGS = 3;
 /** The newest routes are read up to this many points, and of the stations on them those heard most often are given. */
 const LIMITS = { stations: 200, points: 150_000 };
 /** Squares the readings are averaged in, degrees: about 30 m and 150 m. */
 const FINE = 0.0003, COARSE = 0.0015;
 
-const networkOf = (plmn: string) => {
+export const networkOf = (plmn: string) => {
   const country = countryByMcc(Number(plmn.slice(0, 3))), operator = country && operatorByMnc(country, Number(plmn.slice(3)));
   return country && operator && !country.registry ? { country, operator } : null;
 };
@@ -34,14 +34,14 @@ function numbersOf(operator: unknown, stationIds: unknown[], cells: unknown): st
   for (const id of stationIds) { const n = String(id ?? '').match(/^BT_[A-Z]{2}_(\d+)$/)?.[1]; if (n) nodes.push(Number(n)); }
   return nodes.map(n => `${operator}|${n}`);
 }
-/** Stations there is no need to add: in BTMap, linked to a station there, or sent by this user and waiting. */
-function knownStations(db: DatabaseSync, userId: string): Set<string> {
+/** Stations there is no need to add: in BTMap, linked to a station there, or sent by this user (null: by anybody) and waiting. */
+export function knownStations(db: DatabaseSync, userId: string | null): Set<string> {
   const known = new Set<string>(), parse = (v: unknown) => { try { return JSON.parse(String(v || 'null')); } catch { return null; } };
   for (const row of db.prepare("SELECT stationId, operators FROM towers WHERE status='APPROVED' AND source<>'UKE'").all() as Array<{ stationId: string | null; operators: string }>) {
     for (const op of parse(row.operators) ?? []) for (const key of numbersOf(op?.name, [row.stationId, ...(op?.stationIds ?? [])], op?.bands)) known.add(key);
   }
   for (const l of db.prepare("SELECT operator, nodeId FROM node_links WHERE tech='LTE'").all() as Array<{ operator: string; nodeId: number }>) known.add(`${l.operator}|${l.nodeId}`);
-  for (const q of db.prepare("SELECT data FROM queue WHERE type='NEW_STATION' AND status='PENDING' AND userId=?").all(userId) as Array<{ data: string }>) {
+  for (const q of db.prepare(`SELECT data FROM queue WHERE type='NEW_STATION' AND status='PENDING' ${userId === null ? '' : 'AND userId=?'}`).all(...(userId === null ? [] : [userId])) as Array<{ data: string }>) {
     const d = parse(q.data);
     for (const key of numbersOf(d?.operator, [d?.stationId], d?.cells)) known.add(key);
   }
