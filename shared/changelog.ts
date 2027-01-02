@@ -18,8 +18,26 @@ export interface ChangelogRelease {
 
 export const releases: ChangelogRelease[] = [
   {
-    version: '2.3.1',
+    version: '2.3.2',
     isLatest: true,
+    from: '2027-01-02',
+    to: '2027-01-02',
+    title: 'Punkt stacji rusza się tylko po kliknięciu',
+    summary: 'W formularzu stacji mała mapa i punkt stacji są teraz od siebie niezależne: mapę można dowolnie przesuwać, a stacja zostaje tam, gdzie ją postawiono.',
+    sections: [
+      {
+        id: 'formularz',
+        title: 'Formularz stacji',
+        items: [
+          'Punkt stacji zmienia miejsce tylko po kliknięciu na mapie. Przeciąganie i przybliżanie mapy już go nie przestawia, a podwójne kliknięcie tylko przybliża.',
+          'Przycisk z celownikiem pokazuje punkt stacji, gdy mapa odjechała dalej.',
+          'Pod mapą jest podpowiedź, co zrobić, a po kliknięciu poza obsługiwanymi krajami informacja, dlaczego stacji nie można tam postawić.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '2.3.1',
     from: '2027-01-02',
     to: '2027-01-02',
     title: 'Egipt na mapie i poprawki zdjęć',

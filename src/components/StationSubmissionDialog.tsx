@@ -223,78 +223,83 @@ const submittedStation = ({ data }: Submission): Tower => ({
 });
 
 function MapController({
-  center,
+  station,
   onPick,
   onBoundsChange,
-  onCenter,
 }: {
-  center: [number, number];
+  station: [number, number];
   onPick: (lat: number, lng: number) => void;
-  onBoundsChange?: (bounds: { minLat: number; maxLat: number; minLng: number; maxLng: number }) => void;
-  /** The map's centre after the user moved it: the pin sits there. */
-  onCenter: (lat: number, lng: number) => void;
+  onBoundsChange: (bounds: { minLat: number; maxLat: number; minLng: number; maxLng: number }) => void;
 }) {
   const map = useMap();
-  const lastCenterRef = useRef<[number, number]>(center);
-  /** The user is moving the map. Only that moves the station: zooming looks at it from another height. */
-  const moved = useRef(false);
+  /** The middle of what the user looks at. Moving or zooming the map changes only this, never the station. */
+  const view = useRef<[number, number]>(station);
+  const dragged = useRef(false);
+  const click = useRef(0);
+  useEffect(() => () => clearTimeout(click.current), []);
 
-  // A map in a hidden tab (phones) has no size; once shown again it must measure itself, or its
-  // centre (and so the country) comes out wrong.
+  // A map in a hidden tab (phones) has no size; once shown again it must measure itself, or it
+  // comes out somewhere else.
   useEffect(() => {
     const el = map.getContainer();
     const observer = new ResizeObserver(() => {
       if (!el.clientWidth || !el.clientHeight) return;
       map.invalidateSize({ pan: false });
-      map.setView(lastCenterRef.current, map.getZoom(), { animate: false });
+      map.setView(view.current, map.getZoom(), { animate: false });
     });
     observer.observe(el);
     return () => observer.disconnect();
   }, [map]);
 
+  // A place given elsewhere in the form (coordinates, a registry entry) is shown when it is out of sight.
   useEffect(() => {
-    const dist = Math.hypot(center[0] - lastCenterRef.current[0], center[1] - lastCenterRef.current[1]);
-    if (dist > 1e-7) {
-      lastCenterRef.current = center;
-      map.setView(center, map.getZoom(), { animate: false });
-    }
-  }, [center[0], center[1], map]);
+    const el = map.getContainer();
+    if (el.clientWidth && el.clientHeight && map.getBounds().contains(station)) return;
+    view.current = station;
+    map.setView(station, map.getZoom(), { animate: false });
+  }, [station[0], station[1], map]);
 
   useMapEvents({
-    dragstart: () => { moved.current = true; },
-    keydown: e => { if (e.originalEvent.key.startsWith('Arrow')) moved.current = true; },
+    dragstart: () => { dragged.current = true; },
+    keydown: e => { if (e.originalEvent.key.startsWith('Arrow')) dragged.current = true; },
+    // Only a click puts the station somewhere; a double click is for zooming.
     click: e => {
-      lastCenterRef.current = [e.latlng.lat, e.latlng.lng];
-      onPick(e.latlng.lat, e.latlng.lng);
-      // The pin is the map's centre: a tap brings that point to the middle.
-      map.panTo(e.latlng, { animate: true });
+      clearTimeout(click.current);
+      click.current = window.setTimeout(() => onPick(e.latlng.lat, e.latlng.lng), 230);
     },
+    dblclick: () => clearTimeout(click.current),
     moveend: () => {
       const el = map.getContainer();
-      if (el.clientWidth && el.clientHeight) {
-        if (moved.current) {
-          const c = map.getCenter();
-          lastCenterRef.current = [c.lat, c.lng];
-          onCenter(c.lat, c.lng);
-        } else if (map.latLngToContainerPoint(lastCenterRef.current).distanceTo(map.getSize().divideBy(2)) >= 2) {
-          // Two fingers never zoom exactly around the middle: back to the same place.
-          map.setView(lastCenterRef.current, map.getZoom(), { animate: false });
+      if (!el.clientWidth || !el.clientHeight) return;
+      if (dragged.current) {
+        const c = map.getCenter();
+        view.current = [c.lat, c.lng];
+        dragged.current = false;
+      } else {
+        // Every zoom rounds the middle to a pixel, which seen from afar is kilometres: back to the same place.
+        const off = map.latLngToContainerPoint(view.current).subtract(map.getSize().divideBy(2)).trunc();
+        if (off.x || off.y) {
+          map.panBy(off, { animate: false });
           return;
         }
       }
-      moved.current = false;
-      if (onBoundsChange) {
-        const b = map.getBounds();
-        onBoundsChange({
-          minLat: b.getSouth(),
-          maxLat: b.getNorth(),
-          minLng: b.getWest(),
-          maxLng: b.getEast(),
-        });
-      }
+      const b = map.getBounds();
+      onBoundsChange({
+        minLat: b.getSouth(),
+        maxLat: b.getNorth(),
+        minLng: b.getWest(),
+        maxLng: b.getEast(),
+      });
     },
   });
-  return null;
+  return (
+    <MapButtons
+      onShowStation={() => {
+        view.current = station;
+        map.setView(station, Math.max(map.getZoom(), 16), { animate: false });
+      }}
+    />
+  );
 }
 
 interface MiniMapProps {
@@ -302,7 +307,6 @@ interface MiniMapProps {
   showUkeLocations: boolean;
   ukeTowers: Tower[];
   activeTowerId: string | null;
-  ukeMarker: [number, number] | null;
   onSelectUkeTower: (t: Tower) => void;
   /** Stations already in the BTMap database: picking one puts the new station on that mast. */
   dbTowers: Tower[];
@@ -310,7 +314,6 @@ interface MiniMapProps {
   onSelectMast: (t: Tower) => void;
   onPickLocation: (lat: number, lng: number) => void;
   onBoundsChange: (bounds: { minLat: number; maxLat: number; minLng: number; maxLng: number }) => void;
-  onCenter: (lat: number, lng: number) => void;
 }
 
 const NO_TOWERS: Tower[] = [];
@@ -406,14 +409,12 @@ const SubmissionMiniMap = React.memo(function SubmissionMiniMap({
   showUkeLocations,
   ukeTowers,
   activeTowerId,
-  ukeMarker,
   onSelectUkeTower,
   dbTowers,
   mastTowerId,
   onSelectMast,
   onPickLocation,
   onBoundsChange,
-  onCenter,
 }: MiniMapProps) {
   // Above the other stations, and letting clicks through to them.
   const pinLayer = useMemo(() => L.svg({ pane: 'markerPane' }), []);
@@ -450,8 +451,7 @@ const SubmissionMiniMap = React.memo(function SubmissionMiniMap({
           interactive={false}
           pathOptions={{ color: '#ffffff', weight: 2, fillColor: '#0ea5e9', fillOpacity: 1 }}
         />
-        <MapController center={center} onPick={onPickLocation} onBoundsChange={onBoundsChange} onCenter={onCenter} />
-        <MapButtons center={ukeMarker} onCenter={onCenter} />
+        <MapController station={center} onPick={onPickLocation} onBoundsChange={onBoundsChange} />
       </MapContainer>
       <div className="ss-map-attr">{tf('BTMap · zobrazowanie Esri World Imagery')}</div>
     </div>
@@ -807,6 +807,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
   const [mastTower, setMastTower] = useState<Tower | null>(submissionMast || null);
   // With the canvas renderer a click on a marker also reaches the map; that click must not undo the pick.
   const mastPickedAt = useRef(0);
+  const [pickedOutside, setPickedOutside] = useState(false);
   const [mapBounds, setMapBounds] = useState<{ minLat: number; maxLat: number; minLng: number; maxLng: number } | null>(null);
 
   const fromRoute = activeSourceTower?.source === 'SUBMISSION' && !review;
@@ -1233,6 +1234,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
   }, []);
 
   const handleSelectUkeTower = useCallback((tower: Tower) => {
+    mastPickedAt.current = Date.now();
     setActiveSourceTower(tower);
     // The permit's own coordinates replace those of a mast picked before.
     setMastTower(null);
@@ -1271,27 +1273,22 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
     setActiveSourceTower(null);
   };
 
-  // The pin is the centre of the map: moving the map moves it, so the country (and with it the
-  // operators, bands and validation) is the one the station was put in. Zooming leaves it in place.
   const metres = (a: number, b: number, c: number, d: number) =>
     Math.hypot((a - c) * 111_320, (b - d) * 111_320 * Math.cos((a * Math.PI) / 180));
-  const followCenter = useCallback((a: number, b: number) => {
-    if (!countryAt(a, b)) return; // outside the supported countries: the pin stays where it was
+  useEffect(() => setPickedOutside(false), [mapCenter]);
+  /** The user clicked the map. Nothing else there moves the station. */
+  const pickLocation = useCallback((a: number, b: number) => {
+    if (Date.now() - mastPickedAt.current < 400) return;
+    const supported = !!countryAt(a, b);
+    setPickedOutside(!supported);
+    if (!supported) return; // the station stays where it was
     setLat(a.toFixed(6));
     setLng(b.toFixed(6));
-    setMapCenter(prev => (Math.abs(prev[0] - a) < 1e-7 && Math.abs(prev[1] - b) < 1e-7 ? prev : [a, b]));
-    // A picked mast or UKE entry stays picked while the pin is on it.
-    setMastTower(m => (m && metres(m.lat, m.lng, a, b) > 40 ? null : m));
+    setMapCenter([a, b]);
+    // A pin moved by hand is no longer on the picked mast; a UKE entry stays picked while the pin is on it.
+    setMastTower(null);
     setActiveSourceTower(t => (t && t.source !== 'BTMAP' && t.source !== 'SUBMISSION' && metres(t.lat, t.lng, a, b) > 40 ? null : t));
   }, []);
-
-  const pickLocation = (a: number, b: number) => {
-    if (Date.now() - mastPickedAt.current < 400) return;
-    setLat(a.toFixed(6));
-    setLng(b.toFixed(6));
-    // A pin moved by hand is no longer on the picked mast.
-    setMastTower(null);
-  };
 
   const autoAddress = async () => {
     setGeoBusy(true);
@@ -1638,8 +1635,6 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
       </div>
     );
   }
-
-  const ukeMarker: [number, number] | null = activeSourceTower && !review && !fromRoute ? [activeSourceTower.lat, activeSourceTower.lng] : null;
 
   // ---------- Cell table rendering ----------
   const renderBandCell = (cell: CellInput, err?: string) => {
@@ -2013,15 +2008,16 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
                   showUkeLocations={showUkeLocations}
                   ukeTowers={ukeTowers}
                   activeTowerId={review ? null : activeSourceTower?.id || null}
-                  ukeMarker={ukeMarker}
                   onSelectUkeTower={review ? handleSnapToUkeTower : handleSelectUkeTower}
                   dbTowers={dbTowers}
                   mastTowerId={mastTower?.id || null}
                   onSelectMast={handleSelectMast}
                   onPickLocation={pickLocation}
                   onBoundsChange={setMapBounds}
-                  onCenter={followCenter}
                 />
+                <p className={`ss-map-hint${pickedOutside ? ' is-error' : ''}`} role="status">
+                  {pickedOutside ? tf('Stacja musi leżeć w Polsce, w Rumunii, na Ukrainie albo w Egipcie.') : tf('Kliknij na mapie miejsce, w którym stoi stacja.')}
+                </p>
 
                 {mastTower && (
                   <div className="ss-uke-selected-banner ss-mast-banner">
@@ -2729,7 +2725,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
   );
 }
 
-function MapButtons({ center, onCenter }: { center: [number, number] | null; onCenter: MiniMapProps['onCenter'] }) {
+function MapButtons({ onShowStation }: { onShowStation: () => void }) {
   const map = useMap();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -2748,14 +2744,10 @@ function MapButtons({ center, onCenter }: { center: [number, number] | null; onC
       </button>
       <button
         type="button"
-        aria-label={tf('Wyśrodkuj na lokalizacji UKE')}
+        aria-label={tf('Pokaż punkt stacji')}
+        title={tf('Pokaż punkt stacji')}
         className="ss-map-locate"
-        disabled={!center}
-        onClick={() => {
-          if (!center) return;
-          map.setZoom(17, { animate: false });
-          onCenter(center[0], center[1]);
-        }}
+        onClick={onShowStation}
       >
         <Locate size={15} />
       </button>
