@@ -10,6 +10,7 @@ import { say, useI18n } from '../lib/i18n';
 import { bandCode } from '../../shared/radioBands';
 import { bySector, type RouteCell } from '../../shared/routeStations';
 import { carriersOf, declutterSigns, getSignIcon, stateName, type Carrier } from './signIcon';
+import { dotScale } from '../lib/dots';
 import { OperatorTile } from './StationSheetParts';
 import { away } from './RouteDetails';
 
@@ -31,8 +32,14 @@ const SAME_MAST = 12;
 const codeOf = (c: RouteCell) => bandCode('LTE', c.band, c.earfcn);
 const order = (a: string, b: string) => Number(a.slice(1)) - Number(b.slice(1));
 const bandsOf = (cells: RouteCell[]) => [...new Set(cells.map(codeOf).filter((b): b is string => !!b))].sort(order);
-const dot = (state: 'log' | 'wait' | 'log is-users') => L.divIcon({ className: 'bts-sign-leaflet-icon', html: `<span class="own-dot is-${state}"></span>`, iconSize: [0, 0] });
-const DOT = { log: dot('log'), wait: dot('wait'), users: dot('log is-users') };
+const DOT_LOOK = { log: 'is-log', wait: 'is-wait', users: 'is-log is-users' };
+/** One icon per look and size: a new one would make the map build every marker again. */
+const dots = new Map<string, L.DivIcon>();
+function dot(state: keyof typeof DOT_LOOK, zoom: number): L.DivIcon {
+  const side = Math.round(18 * dotScale(zoom)), key = state + side;
+  if (!dots.has(key)) dots.set(key, L.divIcon({ className: 'bts-sign-leaflet-icon', html: `<span class="own-dot ${DOT_LOOK[state]}" style="--dot:${side}px"></span>`, iconSize: [0, 0] }));
+  return dots.get(key)!;
+}
 const stateOf = (s: FoundStation) => (s.shared ? 'users' : 'log');
 
 /** Directions of the sectors around the mast, drawn in pixels: [ring] is the circle's radius there. */
@@ -81,7 +88,7 @@ export function OwnStations({ found, waiting, picked, sector, onPick, selected, 
     {found.map(s => {
       const on = picked?.id === s.id, carrier: Carrier = { name: s.operator, number: String(s.node), bands: bandsOf(s.cells) };
       return <Marker key={s.id} position={[s.estimate.lat, s.estimate.lng]} zIndexOffset={on ? 1200 : 400} alt={`${s.operator} ${s.node}, ${stateName(stateOf(s))}`}
-        icon={zoom < DOTS_BELOW ? DOT[stateOf(s)] : getSignIcon([carrier], stateOf(s), settings, { selected: on, plate: plate && !on, small })}
+        icon={zoom < DOTS_BELOW ? dot(stateOf(s), zoom) : getSignIcon([carrier], stateOf(s), settings, { selected: on, plate: plate && !on, small })}
         eventHandlers={{ click: e => { L.DomEvent.stopPropagation(e); onPick(s); } }}>
         {!on && <Tooltip direction="top"><strong>{s.operator} {s.node}</strong><br />{stateName(stateOf(s))}, {say('do', 'within', 'до')} {away(s.estimate.radiusM)}</Tooltip>}
       </Marker>;
@@ -89,7 +96,7 @@ export function OwnStations({ found, waiting, picked, sector, onPick, selected, 
     {masts.map(group => {
       const head = group[0], at = group.findIndex(t => t.id === selected), carriers = group.flatMap(carriersOf);
       return <Fragment key={head.id}><Marker position={[head.lat, head.lng]} zIndexOffset={at >= 0 ? 1200 : 300} alt={`${carriers.map(c => `${c.name} ${c.number}`).join(', ')}, ${stateName('wait')}`}
-        icon={zoom < DOTS_BELOW ? DOT.wait : getSignIcon(carriers, 'wait', settings, { selected: at >= 0, row: group.length > 1 ? at : -1, plate, small, aside: signs ? beside.get(head.id) : Math.min(1, beside.get(head.id) ?? 0) })}
+        icon={zoom < DOTS_BELOW ? dot('wait', zoom) : getSignIcon(carriers, 'wait', settings, { selected: at >= 0, row: group.length > 1 ? at : -1, plate, small, aside: signs ? beside.get(head.id) : Math.min(1, beside.get(head.id) ?? 0) })}
         eventHandlers={{ click: e => { L.DomEvent.stopPropagation(e); onSelect(group[(at + 1) % group.length]); } }}>
         <Tooltip direction="top"><strong>{head.address}</strong><br />{stateName('wait')}{head.waiting && !head.waiting.mine ? ` · ${head.waiting.nick}` : ''}</Tooltip>
       </Marker></Fragment>;
