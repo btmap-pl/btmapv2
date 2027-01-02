@@ -51,7 +51,7 @@ import {
   bandPlanFor,
   POLISH_BAND_PLAN,
 } from '../../shared/cellValidation';
-import { COUNTRIES, countryAt } from '../../shared/countries';
+import { COUNTRIES, countryAt, type CountryCode } from '../../shared/countries';
 import { CountryFlag } from './CountryFlag';
 import { operatorLogo } from './StationSheetParts';
 import { splitAddress } from '../../shared/address';
@@ -86,7 +86,7 @@ const MAST_TYPES = [
 
 /** Structure owners, grouped as they are shown in the owner list: the companies of the station's country. */
 type OwnerGroup = { label: string; options: string[] };
-const OWNER_GROUPS_BY_COUNTRY: Record<'PL' | 'RO' | 'UA', OwnerGroup[]> = {
+const OWNER_GROUPS_BY_COUNTRY: Record<CountryCode, OwnerGroup[]> = {
   PL: [
     { label: '', options: ['Nieznany'] },
     { label: 'Operatorzy sieci', options: ['Orange', 'T-Mobile', 'Play', 'Plus'] },
@@ -107,6 +107,10 @@ const OWNER_GROUPS_BY_COUNTRY: Record<'PL' | 'RO' | 'UA', OwnerGroup[]> = {
     { label: 'Firmy wieżowe', options: ['Ukrainian Tower Company'] },
     { label: 'Telekomunikacja i kolej', options: ['Ukrtelecom', 'Ukrzaliznytsia'] },
     { label: 'Energetyka', options: ['Ukrenergo'] },
+  ],
+  EG: [
+    { label: '', options: ['Nieznany'] },
+    { label: 'Operatorzy sieci', options: ['Vodafone EG', 'Orange EG', 'Etisalat EG', 'WE'] },
   ],
   // Companies only: what the structure is (building, church tower, chimney…) belongs in "Konstrukcja".
 };
@@ -1115,7 +1119,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
   useEffect(() => {
     if (country && !countryOperators.some(o => o.name === operator)) setOperator(countryOperators[0].name);
   }, [country, countryOperators, operator]);
-  const ownerGroups = OWNER_GROUPS_BY_COUNTRY[(country?.code ?? 'PL') as 'PL' | 'RO' | 'UA'] ?? OWNER_GROUPS;
+  const ownerGroups = OWNER_GROUPS_BY_COUNTRY[country?.code ?? 'PL'];
   const countryOwners = useMemo(() => ownerGroups.flatMap(g => g.options), [ownerGroups]);
   // Another country's company is not offered: the owner is cleared when the station moves across a border.
   useEffect(() => {
@@ -1127,7 +1131,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
   // derived from its position. An ID typed by hand, taken from UKE or already stored is kept;
   // an edited station that has none gets one too.
   const firstEnb = cells.find(c => c.tech === 'LTE' && String(c.nodeId ?? '').trim())?.nodeId;
-  const isAutoId = /^BT_(PL|RO|UA)_\d+$/.test(stationId.trim());
+  const isAutoId = /^BT_[A-Z]{2}_\d+$/.test(stationId.trim());
   useEffect(() => {
     if (!country) return;
     // Kept: an ID typed by hand or from UKE, and the one the edited station already has.
@@ -1519,7 +1523,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
     const e: Record<string, string> = {};
     const a = mapCenter[0];
     const b = mapCenter[1];
-    if (!countryAt(a, b)) e.lat = tf('Stacja musi leżeć w Polsce, w Rumunii albo na Ukrainie.');
+    if (!countryAt(a, b)) e.lat = tf('Stacja musi leżeć w Polsce, w Rumunii, na Ukrainie albo w Egipcie.');
     if (!city.trim()) e.city = tf('Podaj miejscowość.');
     if (!stationId.trim()) e.stationId = tf('Podaj identyfikator stacji.');
     if (sectors.some(s => s.azimuth.trim() !== '' && !azimuthValid(Number(s.azimuth)))) e.azimuths = tf('Azymut musi mieścić się w zakresie 0-359°.');

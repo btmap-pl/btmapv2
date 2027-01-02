@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { deflateSync } from 'node:zlib';
 import { SIGNAL_LEVELS, SIGNAL_OFFSET, TECH_LEVELS, type CoverageStyle } from '../shared/coverage.ts';
-import { COUNTRIES, countryByMcc, networksOf, operatorByMnc, type Country, type CountryCode } from '../shared/countries.ts';
+import { COUNTRIES, countryByMcc, countryCode, networksOf, operatorByMnc, type CountryCode } from '../shared/countries.ts';
 
 /**
  * Crowdsourced coverage: the mobile app sends anonymous measurements (position, network, band,
@@ -16,9 +16,8 @@ export const GRID_LAT = 0.001;
 export const GRID_LNG = 0.0016;
 
 /** Networks with a coverage layer, per country, with their map colours. */
-const COVERAGE_COUNTRIES: Country[] = [COUNTRIES.PL, COUNTRIES.RO, COUNTRIES.UA];
 const COVERAGE_COLORS: Record<string, string> = { Plus: '#13a04c', 'T-Mobile': '#e20074', Orange: '#ff7900', Play: '#8c6ec8' };
-export const COVERAGE_NETWORKS: Array<{ operator: string; country: CountryCode; color: string }> = COVERAGE_COUNTRIES.flatMap(c =>
+export const COVERAGE_NETWORKS: Array<{ operator: string; country: CountryCode; color: string }> = Object.values(COUNTRIES).flatMap(c =>
   networksOf(c).map(op => ({ operator: op.name, country: c.code, color: COVERAGE_COLORS[op.name] ?? op.color })),
 );
 export const COVERAGE_OPERATORS = COVERAGE_NETWORKS.map(n => n.operator);
@@ -72,7 +71,7 @@ export function addCoverage(db: DatabaseSync, body: unknown): number {
       // A covered country's network, measured in or near that country (roaming phones report the
       // visited network); RSRP / RSCP / RSSI in a physically possible range.
       const country = countryByMcc(Number(s.mcc));
-      if (!country || !COVERAGE_COUNTRIES.includes(country)) { refuse('network'); continue; }
+      if (!country) { refuse('network'); continue; }
       const b = country.bounds;
       if (!(lat >= b.south - 0.5 && lat <= b.north + 0.5 && lng >= b.west - 0.5 && lng <= b.east + 0.5)) { refuse('place'); continue; }
       if (!(rsrp >= -150 && rsrp <= -30)) { refuse('signal'); continue; }
@@ -154,7 +153,7 @@ const statsCache = new Map<string, CoverageStats>();
  * a share of the country.
  */
 export function coverageStats(db: DatabaseSync, rawCountry: string = 'PL'): CoverageStats {
-  const country: CountryCode = rawCountry === 'RO' || rawCountry === 'UA' ? rawCountry : 'PL';
+  const country = countryCode(rawCountry);
   const version = coverageVersion(db);
   const cacheKey = `${country}:${version}`;
   const cached = statsCache.get(cacheKey);

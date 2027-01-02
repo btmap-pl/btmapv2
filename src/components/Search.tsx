@@ -4,6 +4,10 @@ import type { Tower, TowerResult, NodeLinkSuggestion } from '../types';
 import { api } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { parseCellSearch, resolveSectorAzimuth, type ParsedCellId } from '../../shared/cellSearch';
+import { COUNTRIES } from '../../shared/countries';
+
+/** Places are looked for in the countries the map covers. */
+const COUNTRY_CODES = Object.keys(COUNTRIES).join(',').toLowerCase();
 
 export interface SectorSelection {
   azimuth: number;
@@ -135,7 +139,7 @@ export default function Search({ onSelect, onPlace, onError, onActiveChange, get
         // 2. Fetch matching cities, towns, and streets from OpenStreetMap Nominatim
         const placesPromise = (!parsedCell?.isCellIdQuery
           ? fetch(
-              `https://nominatim.openstreetmap.org/search?format=json&countrycodes=pl,ro,ua&limit=4&addressdetails=1&q=${encodeURIComponent(
+              `https://nominatim.openstreetmap.org/search?format=json&countrycodes=${COUNTRY_CODES}&limit=4&addressdetails=1&q=${encodeURIComponent(
                 cleanQ
               )}`,
               {
@@ -256,7 +260,7 @@ export default function Search({ onSelect, onPlace, onError, onActiveChange, get
         return;
       }
       const response = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&countrycodes=pl,ro,ua&limit=1&q=${encodeURIComponent(
+        `https://nominatim.openstreetmap.org/search?format=json&countrycodes=${COUNTRY_CODES}&limit=1&q=${encodeURIComponent(
           query
         )}`,
         { signal: AbortSignal.timeout(8000) }

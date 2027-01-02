@@ -6,7 +6,7 @@ import { say, useI18n, type Lang } from '../lib/i18n';
 import { choosePhoto, PHOTO_ACCEPT } from '../lib/photo';
 import { cleanNick, COUNTRY_CODES, NICK_MAX, NICK_MIN, SOCIAL_NETWORKS, socialLink, socialName } from '../../shared/profile';
 import { Avatar } from './Avatar';
-import { CountryFlag } from './CountryFlag';
+import { CountryFlag, hasFlag } from './CountryFlag';
 import Modal from './Modal';
 import '../profile.css';
 
@@ -28,7 +28,7 @@ function SocialIcon({ id }: { id: string }) {
 
 function Country({ code }: { code: string }) {
   const { lang } = useI18n();
-  return <span className="up-country">{(code === 'PL' || code === 'RO' || code === 'UA') && <CountryFlag code={code} size={18} />}{countryName(code, lang)}</span>;
+  return <span className="up-country">{hasFlag(code) && <CountryFlag code={code} size={18} />}{countryName(code, lang)}</span>;
 }
 
 /**
@@ -130,8 +130,7 @@ export function ProfileEditor({ user, onUserChange, onBack }: { user: User; onUs
   const [checked, setChecked] = useState(false);
   const countries = (() => {
     const named = COUNTRY_CODES.map(code => ({ code, name: countryName(code, lang) })).sort((a, b) => a.name.localeCompare(b.name, LOCALE[lang]));
-    const first = ['PL', 'RO', 'UA'];
-    return { first: named.filter(c => first.includes(c.code)), rest: named.filter(c => !first.includes(c.code)) };
+    return { first: named.filter(c => hasFlag(c.code)), rest: named.filter(c => !hasFlag(c.code)) };
   })();
   /** A field left as it was keeps the stored link, whose short form may not be a nick ("channel/UC…"). */
   const typedLink = (id: string) => (user.links?.[id] && links[id].trim() === socialName(user.links[id]) ? user.links[id] : links[id]);

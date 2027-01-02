@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { ukeViewSql } from './query.ts';
+import { countryCode, type CountryCode } from '../shared/countries.ts';
 
 export interface StatsOperatorItem {
   name: string;
@@ -149,7 +150,7 @@ export interface StatsDataQuality {
 
 export interface TelecomStats {
   source: 'ALL' | 'BTMAP' | 'UKE';
-  country: 'PL' | 'RO' | 'UA';
+  country: CountryCode;
   summary: {
     totalTowers: number;
     totalPermits: number;
@@ -661,8 +662,8 @@ function buildGrowthTimeline(db: DatabaseSync, source: GrowthSource): StatsTimel
 
 
 export function getTelecomStats(db: DatabaseSync, rawSource?: string, rawCountry?: string): TelecomStats {
-  // Romania has only community stations (no registry), so its view is always the whole set.
-  const country: 'PL' | 'RO' | 'UA' = rawCountry === 'RO' || rawCountry === 'UA' ? rawCountry : 'PL';
+  // Abroad there are only community stations (no registry), so the view is always the whole set.
+  const country = countryCode(rawCountry);
   const source = country !== 'PL' ? 'ALL' : rawSource === 'BTMAP' ? 'BTMAP' : rawSource === 'UKE' ? 'UKE' : 'ALL';
   const cacheKey = `${country}:${source}`;
   const cached = cache.get(cacheKey);
@@ -724,7 +725,7 @@ export function getTelecomStats(db: DatabaseSync, rawSource?: string, rawCountry
     if (prov) {
       withExplicitProvince++;
     } else {
-      prov = country === 'RO' ? romanianCounty(row.address) : country === 'UA' ? 'Nieznany' : inferProvinceFromCoords(row.lat, row.lng);
+      prov = country === 'RO' ? romanianCounty(row.address) : country === 'PL' ? inferProvinceFromCoords(row.lat, row.lng) : 'Nieznany';
       inferredProvince++;
     }
 

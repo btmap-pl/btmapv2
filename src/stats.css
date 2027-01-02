@@ -560,6 +560,10 @@
 .country-flag { flex: none; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18); }
 .country-switch button:not(.is-active) .country-flag { opacity: 0.75; }
 @media (max-width: 640px) {
+  .gr-actions { flex-wrap: wrap; width: 100%; }
   .country-switch { width: 100%; }
-  .country-switch button { flex: 1; justify-content: center; padding: 5px 8px; }
+  .country-switch button { flex: 1 1 auto; justify-content: center; gap: 6px; min-width: 0; padding: 5px 4px; }
+}
+@media (max-width: 374px) {
+  .country-switch .country-flag { display: none; }
 }
