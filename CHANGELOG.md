@@ -1,5 +1,23 @@
 # Changelog BTMap
 
+## v2.3.1 (2027-01-02)
+
+Egipt na mapie i poprawki zdjęć.
+
+### Nowe
+- **Egipt.** Stacje w Egipcie można oglądać i dodawać: Vodafone, Orange, Etisalat i WE, z własnymi kolorami, filtrami, pasmami i statystykami. Egipt nie publikuje wykazu stacji, więc wszystkie dodają użytkownicy, tak jak w Rumunii i na Ukrainie.
+- **Miesiąc i rok zdjęcia z pliku.** Data zrobienia jest odczytywana ze zdjęcia w formularzu stacji, w komentarzach i w galerii. Zdjęcie, które jej nie ma zapisanej, zostaje bez daty.
+
+### Zmiany
+- Kropki stacji maleją, gdy mapa jest oddalona. Klika się je tak samo łatwo jak wcześniej.
+
+### Poprawki
+- Zdjęcia są wczytywane raz, przy wybraniu. Wcześniej na niektórych tabletach wysłanie formularza kończyło się błędem „The requested file could not be read”.
+- Punkt stacji w formularzu nie przeskakuje przy przybliżaniu i oddalaniu mapy.
+- Komórki 5G na 2600 MHz można dodać niezależnie od tego, czy telefon nazywa pasmo n38, czy n41.
+- Karta stacji podaje właściwy numer pasm TDD, na przykład B38 zamiast B7.
+- Przycisk CSV i odświeżanie w statystykach mieszczą się na ekranie telefonu.
+
 ## v2.3.0 (2027-01-02)
 
 Stacje z twoich tras na mapie, znaczniki z pasmami i profile.

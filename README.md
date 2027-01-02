@@ -8,7 +8,7 @@
 
 **An open map of mobile base stations, radio links and electromagnetic field measurements, live at [btmap.pl](https://btmap.pl).**
 
-BTMap reads the public registries of the Polish regulator (UKE) and the SI2PEM measurement system, which are published as spreadsheets and PDF files, and puts them on one searchable map. Users add what no registry has: cell identifiers, photos, measured coverage, and stations in Romania and Ukraine, where no station registry is published.
+BTMap reads the public registries of the Polish regulator (UKE) and the SI2PEM measurement system, which are published as spreadsheets and PDF files, and puts them on one searchable map. Users add what no registry has: cell identifiers, photos, measured coverage, and stations in Romania, Ukraine and Egypt, where no station registry is published.
 
 It works together with **[BTMap Mobile](https://github.com/btmap-pl/btmap-mobile)**, an open-source Android app that shows the cells a phone is using and can send coverage measurements and routes.
 
@@ -57,7 +57,7 @@ It works together with **[BTMap Mobile](https://github.com/btmap-pl/btmap-mobile
 5. **Analysis tools** — a **terrain profile** between a station and a point (GUGiK NMT LiDAR 1 m with NMPT surface data, or Copernicus DEM; line of sight, Fresnel zone, path loss; no profile without elevation data) and an **area audit** comparing the four main operators on a 0–100 scale. The audit is an indicator based on distance, bands, azimuths and line of sight — not a coverage measurement. It only counts stations with SI2PEM measurements and rates missing inputs neutrally, listing them.
 6. **Coverage map** — measurements sent anonymously by BTMap Mobile users who agreed to it, in squares of about 100 m (and, for those who also agreed to that, the average place in a square to about 10 m, so that the line follows the road). It can be coloured by network, by signal in dBm or by technology (2G to 5G), with statistics per operator and band.
 7. **Log analyser** — routes from BTMap Mobile and files of other apps (.ntm, .clf, .csv) on a map, with every cell compared with the database: new, missing, different PCI, different channel or TAC. Ticked cells can be submitted for review. An uncertain match leaves the cell without a station name. Outside Poland it can estimate where a mast stands, and which way its antennas point, from the user's own routes, and always shows how uncertain the result is.
-8. **Statistics** — the UKE registry and BTMap database by operator, technology, band and province, radio link statistics, data quality, and separate statistics for Romania and Ukraine. Growth is the difference between consecutive UKE registries; a snapshot is saved on every sync, so growth appears from the second synced registry on.
+8. **Statistics** — the UKE registry and BTMap database by operator, technology, band and province, radio link statistics, data quality, and separate statistics for Romania, Ukraine and Egypt. Growth is the difference between consecutive UKE registries; a snapshot is saved on every sync, so growth appears from the second synced registry on.
 9. **Community** — station and cell submissions (eNB/gNB ID, CID, PCI, EARFCN, azimuths) checked against the band plan of the country, photos and comments, all approved by an administrator. Stations on the same mast share one marker, and the history shows every cell added, removed or changed. Search works by address, town, station ID, eNB/gNB ID and cell identifiers (including NetMonster notation).
 10. **Export and more** — KMZ export (Google Earth) of stations and radio links for all of Poland or one province, interface in Polish, English and Ukrainian, light and dark theme, installable on a phone's home screen, changelog at [`/btmap/changelog`](https://btmap.pl/btmap/changelog).
 
@@ -178,7 +178,7 @@ node --experimental-strip-types scripts/create-admin.mjs admin@example.com
    * Poza Polską: szacowanie miejsca masztu i kierunków anten z własnych tras, zawsze z podaną niepewnością.
 
 8. **Statystyki**
-   * Struktura wykazu UKE i bazy BTMap według operatorów, technologii, pasm i województw, statystyki radiolinii, jakość danych oraz osobne statystyki Rumunii i Ukrainy.
+   * Struktura wykazu UKE i bazy BTMap według operatorów, technologii, pasm i województw, statystyki radiolinii, jakość danych oraz osobne statystyki Rumunii, Ukrainy i Egiptu.
    * Przyrosty to różnica między kolejnymi wykazami UKE. Migawka liczb zapisuje się przy każdej synchronizacji, więc przyrosty pojawiają się od drugiego zsynchronizowanego wykazu.
 
 9. **Społeczność**
@@ -342,7 +342,7 @@ If you use BTMap or its data pipelines in research, please cite it using [`CITAT
 @software{Janiszewski_BTMap_2026,
   author = {Janiszewski, Jerzy},
   title = {{BTMap: Open-source Cellular Telecommunications and RF Infrastructure Platform}},
-  version = {2.3.0},
+  version = {2.3.1},
   year = {2027},
   url = {https://github.com/btmap-pl/btmapv2}
 }
