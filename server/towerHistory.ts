@@ -432,7 +432,7 @@ function buildRealTimelineEvents(
 }
 
 export function getTowerHistory(db: DatabaseSync, towerId: string) {
-  const tower = db.prepare('SELECT * FROM towers WHERE id = ?').get(towerId) as Record<string, unknown> | undefined;
+  const tower = db.prepare("SELECT * FROM towers WHERE id = ? AND status = 'APPROVED'").get(towerId) as Record<string, unknown> | undefined;
   if (!tower) return null;
 
   const source = String(tower.source || 'UKE');
@@ -519,7 +519,7 @@ export function getTowerHistory(db: DatabaseSync, towerId: string) {
     .prepare(`
       SELECT id, stationId, operators, lat, lng
       FROM towers
-      WHERE id != ? AND abs(lat - ?) < 0.0004 AND abs(lng - ?) < 0.0006
+      WHERE status = 'APPROVED' AND id != ? AND abs(lat - ?) < 0.0004 AND abs(lng - ?) < 0.0006
       LIMIT 8
     `)
     .all(towerId, lat, lng) as unknown as Array<{

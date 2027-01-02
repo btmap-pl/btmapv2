@@ -28,6 +28,8 @@ export const english: Record<string, ReleaseText> = {
         'LTE 700 MHz (B28) is on the band list for Ukraine.',
       ] },
       { title: 'Submissions and profiles', items: [
+        'Moderators: with 1000 points for accepted stations, cells and photos you can ask for the moderator role in your profile. An administrator grants it.',
+        'Moderators check new stations, cells, photos and comments from other people. They do not decide on their own submissions, do not change or delete what is already in the database, and do not see accounts or routes. An administrator can take back any of their decisions.',
         'An administrator can correct a submitted station before approving it. When something is rejected, the author sees the reason in their profile.',
         'Profiles: photo, nick change, country and social media links. A new photo is shown after an administrator approves it.',
         'Clicking a nick in comments, next to photos and in the ranking opens that person’s profile.',
@@ -269,6 +271,8 @@ export const ukrainian: Record<string, ReleaseText> = {
         'LTE 700 MHz (B28) є у списку діапазонів для України.',
       ] },
       { title: 'Заявки та профілі', items: [
+        'Модератори: від 1000 балів за прийняті станції, соти та фото можна у профілі попросити роль модератора. Її надає адміністратор.',
+        'Модератор перевіряє нові станції, соти, фото та коментарі інших людей. Він не вирішує щодо власних заявок, не змінює й не видаляє того, що вже є в базі, і не бачить облікових записів чи маршрутів. Кожне його рішення адміністратор може скасувати.',
         'Адміністратор може виправити надіслану станцію перед схваленням. Якщо заявку відхилено, автор бачить причину у своєму профілі.',
         'Профілі: фото, зміна ніка, країна та посилання на соцмережі. Нове фото видно після схвалення адміністратором.',
         'Натискання на нік у коментарях, біля фото та в рейтингу відкриває профіль цієї людини.',

@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { existsSync, unlinkSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { COVERAGE_NETWORKS } from './coverage.ts';
+import { changeRole } from './moderators.ts';
 
 /**
  * Admin panel API (mounted under /api/admin, behind requireAdmin): an overview of the service,
@@ -13,7 +14,7 @@ import { COVERAGE_NETWORKS } from './coverage.ts';
 export interface SyncJob { syncNow(force?: boolean): Promise<unknown> }
 export type SyncJobs = Partial<Record<'uke' | 'radiolines' | 'si2pem', SyncJob>>;
 
-export const USER_ROLES = ['USER', 'ADMIN', 'BLOCKED'] as const;
+export const USER_ROLES = ['USER', 'MODERATOR', 'ADMIN', 'BLOCKED'] as const;
 type Role = typeof USER_ROLES[number];
 
 interface JobState { running: boolean; startedAt?: string; finishedAt?: string; error?: string }
@@ -32,7 +33,7 @@ const days = (n: number) => new Date(Date.now() - n * 86400000).toISOString();
 export function registerAdminRoutes(
   app: Express,
   db: DatabaseSync,
-  { version = null, syncs = {}, onDataChanged, log }: { version?: string | null; syncs?: SyncJobs; onDataChanged: () => void; log: (nick: string, action: string, target: string) => void },
+  { version = null, syncs = {}, onDataChanged, log, moderatorRequests }: { version?: string | null; syncs?: SyncJobs; onDataChanged: () => void; log: (nick: string, action: string, target: string) => void; moderatorRequests: () => number },
 ) {
   const jobs: Record<string, JobState> = {};
   const startedAt = Date.now();
@@ -60,14 +61,15 @@ export function registerAdminRoutes(
       },
       queue: {
         pending: queue,
+        moderatorRequests: moderatorRequests(),
         approved30d: count(db, "SELECT COUNT(*) AS n FROM queue WHERE status='APPROVED' AND createdAt>=?", days(30)),
         rejected30d: count(db, "SELECT COUNT(*) AS n FROM queue WHERE status='REJECTED' AND createdAt>=?", days(30)),
       },
       towers,
       content: {
-        comments: count(db, 'SELECT COUNT(*) AS n FROM comments'),
-        comments7d: count(db, 'SELECT COUNT(*) AS n FROM comments WHERE createdAt>=?', days(7)),
-        photos: count(db, 'SELECT COUNT(*) AS n FROM photos'),
+        comments: count(db, "SELECT COUNT(*) AS n FROM comments WHERE status<>'REJECTED'"),
+        comments7d: count(db, "SELECT COUNT(*) AS n FROM comments WHERE status<>'REJECTED' AND createdAt>=?", days(7)),
+        photos: count(db, "SELECT COUNT(*) AS n FROM photos WHERE status<>'REJECTED'"),
         radiolines: count(db, 'SELECT COUNT(*) AS n FROM radiolines'),
         changes7d: count(db, 'SELECT COUNT(*) AS n FROM tower_history WHERE createdAt>=?', days(7)),
       },
@@ -113,7 +115,7 @@ export function registerAdminRoutes(
       if (user.role === 'ADMIN' && role !== 'ADMIN' && count(db, "SELECT COUNT(*) AS n FROM users WHERE role='ADMIN'") <= 1) {
         return res.status(400).json({ error: 'Musi zostać co najmniej jeden administrator.' });
       }
-      db.prepare('UPDATE users SET role=? WHERE id=?').run(role, id);
+      changeRole(db, id, role);
       // A blocked account is signed out everywhere at once.
       if (role === 'BLOCKED') db.prepare('DELETE FROM sessions WHERE userId=?').run(id);
       log(actor(res), `ROLE_${role}`, user.nick);
@@ -138,7 +140,8 @@ export function registerAdminRoutes(
 
   app.get('/api/admin/history', (req, res) => {
     const status = req.query.status === 'REJECTED' ? 'REJECTED' : req.query.status === 'APPROVED' ? 'APPROVED' : null;
-    const rows = db.prepare(`SELECT id, type, data, userNick, status, createdAt, reason FROM queue WHERE status!='PENDING' ${status ? 'AND status=?' : ''} ORDER BY createdAt DESC LIMIT 100`)
+    const rows = db.prepare(`SELECT id, type, data, userNick, status, createdAt, reason, reasonCode,
+      (SELECT u.nick FROM moderator_decisions d JOIN users u ON u.id=d.moderatorId WHERE d.queueId=queue.id AND d.action<>'FORWARD' AND d.undoneAt IS NULL AND d.takenBackAt IS NULL LIMIT 1) AS moderator FROM queue WHERE status!='PENDING' ${status ? 'AND status=?' : ''} ORDER BY createdAt DESC LIMIT 100`)
       .all(...(status ? [status] : []));
     res.json(rows.map(r => ({ ...r, data: JSON.parse(String(r.data || '{}')) })));
   });
@@ -147,7 +150,7 @@ export function registerAdminRoutes(
 
   app.get('/api/admin/comments', (_req, res) => {
     res.json(db.prepare(`SELECT c.id, c.towerId, c.userNick, c.text, c.photoUrl, c.createdAt, t.address
-      FROM comments c LEFT JOIN towers t ON t.id=c.towerId ORDER BY c.createdAt DESC LIMIT 100`).all());
+      FROM comments c LEFT JOIN towers t ON t.id=c.towerId WHERE c.status<>'REJECTED' ORDER BY c.createdAt DESC LIMIT 100`).all());
   });
 
   app.delete('/api/admin/comments/:id', (req, res) => {

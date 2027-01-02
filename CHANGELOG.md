@@ -10,6 +10,7 @@ Stacje z twoich tras na mapie, znaczniki z pasmami i profile.
 - **Twoje zgłoszenia na mapie.** Stacja wysłana do sprawdzenia ma na mapie znak „Czeka na akceptację”. Widzisz ją ty, a po akceptacji wszyscy.
 - **Znaczniki z pasmami.** W Ustawieniach oprócz kółek, pinezek i etykiet można wybrać znacznik z logo sieci, numerem stacji i jej pasmami. Przy kilku sieciach na jednym maszcie każda ma swój wiersz.
 - **Kto pomógł przy stacji.** W panelu stacji widać, kto ją dodał, kto dopisał komórki, a kto zdjęcia. Osoby, których telefon zmierzył stację, są na liście tylko wtedy, gdy same się na to zgodzą.
+- **Moderatorzy.** Od 1000 punktów za przyjęte stacje, komórki i zdjęcia można w profilu poprosić o rolę moderatora. Nadaje ją administrator. Moderator sprawdza nowe stacje, komórki, zdjęcia i komentarze innych osób. Nie decyduje o własnych zgłoszeniach, nie zmienia i nie usuwa tego, co już jest w bazie, i nie widzi kont ani tras. Każdą jego decyzję administrator może cofnąć.
 - **Poprawianie zgłoszeń przed zatwierdzeniem** i **powód odrzucenia**, który autor widzi w swoim profilu.
 - **Profile użytkowników:** zdjęcie, zmiana nicku, kraj i linki do mediów społecznościowych. Kliknięcie nicku otwiera profil tej osoby.
 

@@ -2,11 +2,13 @@ import type { DatabaseSync } from 'node:sqlite';
 import { existsSync, unlinkSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { pointsFor } from '../shared/moderation.ts';
 
 /**
  * Comments and photos go through moderation like stations do: what a user adds, edits or deletes
  * waits in the queue until an administrator decides, and an administrator's own changes apply at
- * once. A comment or photo waiting for approval is shown only to its author.
+ * once. A comment or photo waiting for approval is shown only to its author. What a moderator refuses
+ * is kept unseen ('REJECTED') as long as the refusal can be taken back (server/moderators.ts).
  */
 export const CONTENT_TYPES = ['COMMENT', 'PHOTO', 'PHOTO_EDIT', 'PHOTO_MAIN', 'PHOTO_DELETE', 'COMMENT_DELETE', 'AVATAR'] as const;
 export type ContentType = typeof CONTENT_TYPES[number];
@@ -93,12 +95,12 @@ export function contentModeration(db: DatabaseSync) {
       case 'COMMENT':
         db.prepare("UPDATE comments SET status='APPROVED' WHERE id=?").run(d.commentId);
         if (d.photoUrl) { db.prepare("UPDATE photos SET status='APPROVED' WHERE url=?").run(d.photoUrl); ensureMain(d.towerId); }
-        points(item.userId, d.photoUrl ? 15 : 5);
+        points(item.userId, pointsFor(item.type, d));
         break;
       case 'PHOTO':
         db.prepare("UPDATE photos SET status='APPROVED' WHERE id=?").run(d.photoId);
         if (d.makeMain) setMain(d.towerId, d.photoId); else ensureMain(d.towerId);
-        points(item.userId, 15);
+        points(item.userId, pointsFor(item.type, d));
         break;
       case 'PHOTO_EDIT':
         if ('caption' in d) db.prepare('UPDATE photos SET caption=? WHERE id=?').run(d.caption || null, d.photoId);
@@ -134,5 +136,29 @@ export function contentModeration(db: DatabaseSync) {
     }
   };
 
-  return { removePhoto, removeComment, ensureMain, setMain, enqueue, waiting, withdraw, approve, reject, unlinkUpload };
+  const dataOf = (item: QueueItem) => (typeof item.data === 'string' ? JSON.parse(item.data) : item.data) as Record<string, any>;
+  /** A new comment or photo, with the picture of the comment, gets another state; false when its author has removed it. */
+  const setState = (item: QueueItem, status: 'PENDING' | 'REJECTED') => {
+    const d = dataOf(item);
+    if (item.type !== 'COMMENT' && item.type !== 'PHOTO') return true;
+    const found = item.type === 'COMMENT' ? db.prepare('UPDATE comments SET status=? WHERE id=?').run(status, d.commentId) : db.prepare('UPDATE photos SET status=?, isMain=0 WHERE id=?').run(status, d.photoId);
+    if (!found.changes) return false;
+    if (item.type === 'COMMENT' && d.photoUrl) db.prepare('UPDATE photos SET status=?, isMain=0 WHERE url=?').run(status, d.photoUrl);
+    ensureMain(String(d.towerId));
+    return true;
+  };
+  /** Refused, but kept: nobody sees it. */
+  const hide = (item: QueueItem) => setState(item, 'REJECTED');
+  /** Waiting again, after a decision was taken back. */
+  const bringBack = (item: QueueItem) => setState(item, 'PENDING');
+
+  /** The author's correction of a photo that still waits is what the queue shows too; false when nothing of theirs waits. */
+  const correctWaiting = (photo: { id: string; url: string }, changes: { caption?: string; takenAt?: string | null }) => {
+    const row = db.prepare(`SELECT id, data FROM queue WHERE status='PENDING' AND ((type='PHOTO' AND json_extract(data,'$.photoId')=?) OR (type='COMMENT' AND json_extract(data,'$.photoUrl')=?))`).get(photo.id, photo.url) as { id: string; data: string } | undefined;
+    if (!row) return false;
+    db.prepare('UPDATE queue SET data=? WHERE id=?').run(JSON.stringify({ ...JSON.parse(row.data), ...changes }), row.id);
+    return true;
+  };
+
+  return { removePhoto, removeComment, ensureMain, setMain, enqueue, waiting, withdraw, approve, reject, hide, bringBack, correctWaiting, unlinkUpload };
 }
