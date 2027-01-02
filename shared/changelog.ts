@@ -21,7 +21,7 @@ export const releases: ChangelogRelease[] = [
     version: '2.3.0',
     isLatest: true,
     from: '2027-01-01',
-    to: '2027-01-01',
+    to: '2027-01-02',
     title: 'Stacje z twoich tras na mapie, znaczniki z pasmami i profile',
     summary: 'Stacje złapane przez twój telefon widać na głównej mapie i można je dodać jednym kliknięciem. Nowy znacznik od razu pokazuje logo, numer i pasma, a w panelu stacji widać, kto przy niej pomógł.',
     sections: [
