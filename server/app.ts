@@ -129,6 +129,8 @@ export function createApp(
   const rateLimit = limiter(30,600000);
   // Comments award points and store photos; submissions fill the moderation queue.
   const commentLimit = limiter(20,600000,byAccount);
+  // Up to ten photos are added to a station at once, each in a request of its own.
+  const photoLimit = limiter(60,600000,byAccount);
   const submitLimit = limiter(30,3600000,byAccount);
   // These call external elevation services for every request.
   const terrainLimit = limiter(120,600000);
@@ -583,7 +585,7 @@ export function createApp(
   const photoRow = (towerId: string, photoId: string) => db.prepare('SELECT * FROM photos WHERE id=? AND towerId=?').get(photoId, towerId) as { id: string; towerId: string; url: string; userNick: string; isMain: number; caption?: string; status: string } | undefined;
   const publicPhoto = (id: string, extra: Record<string, unknown> = {}) => { const p = db.prepare('SELECT * FROM photos WHERE id=?').get(id) as Record<string, unknown>; return { ...p, isMain: Boolean(p.isMain), ...extra }; };
 
-  app.post('/api/towers/:id/photos', requireUser, commentLimit, async (req, res) => {
+  app.post('/api/towers/:id/photos', requireUser, photoLimit, async (req, res) => {
     try {
       const towerId = String(req.params.id);
       const bad = btmapTower(towerId);

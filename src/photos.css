@@ -61,12 +61,35 @@ button.sp-main:hover { background: rgba(255,201,77,.14); }
 .sp-error { margin: 0; color: var(--danger); font-size: 12px; }
 .sp-form footer { display: flex; justify-content: flex-end; gap: 10px; }
 .sp-form footer .primary-button { display: inline-flex; align-items: center; gap: 8px; }
+
+/* Several new photos: one large, all of them in a strip, the buttons always in sight */
+.sp-form button.sp-same { margin-left: auto; padding: 2px 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.sp-field em + .sp-same { margin-left: 10px; }
+.sp-upload { scroll-padding-bottom: 90px; }
+.sp-upload-count { margin-left: auto; margin-right: 12px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sp-upload-shown { position: relative; flex: none; height: min(300px, 34vh); border-radius: 14px; overflow: hidden; background: var(--surface-alt); }
+.sp-upload-shown img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.sp-upload-shown button { position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 0; border-radius: 12px; background: rgba(0,0,0,.62); color: #fff; cursor: pointer; }
+.sp-upload-shown button:hover { background: rgba(0,0,0,.82); }
+.sp-upload-strip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.sp-upload-strip > * { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 1; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--surface-alt); color: var(--muted); }
+.sp-upload-strip > button { cursor: pointer; }
+.sp-upload-strip > button:disabled { cursor: default; }
+.sp-upload-strip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sp-upload-strip .is-shown { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.sp-upload-strip .sp-upload-more { border: 1.5px dashed var(--line); background: none; color: var(--accent); }
+.sp-upload-sent { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); color: #fff; }
+.sp-upload-main { position: absolute; left: 5px; bottom: 5px; display: flex; padding: 4px; border-radius: 7px; background: rgba(0,0,0,.65); color: #ffc94d; }
+.sp-upload footer { position: sticky; bottom: -18px; z-index: 1; margin: 0 -18px -18px; padding: 12px 18px 18px; border-top: 1px solid var(--line); background: var(--surface); }
 @media (max-width: 640px) {
   .sp-hero { border-radius: 14px; }
   .sp-nav { display: none; }
   .sp-viewer-img { max-width: 100vw; border-radius: 0; }
   .sp-form-backdrop { align-items: flex-end; padding: 0; }
   .sp-form { width: 100%; border-radius: 22px 22px 0 0; max-height: 92vh; padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+  .sp-upload { max-height: 94dvh; padding-bottom: 18px; }
+  .sp-upload footer { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+  .sp-upload footer button { flex: 1; justify-content: center; }
 }
 
 /* Photos | Comments tabs of a BTMap station */
