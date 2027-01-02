@@ -2,17 +2,19 @@ import {useCallback,useEffect,useMemo,useState} from 'react';
 import {Activity,Ban,Check,ClipboardList,Database,History,LayoutDashboard,LogOut,MessageSquare,RefreshCw,Search,Server,ShieldCheck,Signal,Trash2,Users,X} from 'lucide-react';
 import type {User} from '../types';
 import {api,del,formatDate,formatNumber,post} from '../lib/api';
-import {useI18n} from '../lib/i18n';
+import {say,useI18n} from '../lib/i18n';
+import {reasonOf} from '../lib/moderation';
+import {ModeratorsTab} from './ModeratorRole';
 import {ModerationQueue} from './Views';
 import type {StationDraft} from '../lib/routeDraft';
 
 /** Admin panel: overview, moderation, users, comments, coverage data, activity log and maintenance. */
 
-type Tab='overview'|'queue'|'history'|'users'|'comments'|'coverage'|'logs'|'system';
+type Tab='overview'|'queue'|'moderators'|'history'|'users'|'comments'|'coverage'|'logs'|'system';
 
 interface Overview {
   users:{total:number;new7d:number;admins:number;blocked:number;google:number;online:number};
-  queue:{pending:Array<{type:string;n:number}>;approved30d:number;rejected30d:number};
+  queue:{pending:Array<{type:string;n:number}>;approved30d:number;rejected30d:number;/** People asking for the moderator role. */moderatorRequests?:number};
   towers:Array<{source:string;n:number}>;
   content:{comments:number;comments7d:number;photos:number;radiolines:number;changes7d:number};
   coverage:Array<{operator:string;cells:number;samples:number;updated:string}>;
@@ -23,7 +25,7 @@ interface Overview {
 interface AdminUser { id:string; email:string; nick:string; role:string; points:number; createdAt:string; google:number; submissions:number; approved:number; comments:number; sessionUntil:number|null }
 interface AdminComment { id:string; towerId:string; userNick:string; text:string; photoUrl?:string; createdAt:string; address?:string }
 interface LogEntry { id:string; userNick:string; action:string; target:string; createdAt:string }
-interface HistoryItem { id:string; type:string; status:string; userNick?:string; createdAt:string; data?:any; reason?:string|null }
+interface HistoryItem { id:string; type:string; status:string; userNick?:string; createdAt:string; data?:any; reason?:string|null; reasonCode?:string|null; /** Who decided, when it was a moderator. */ moderator?:string|null }
 
 /** Kinds of submissions, as the administrators call them. */
 const typeName=(type:string,L:Lx)=>({
@@ -61,6 +63,7 @@ export function AdminView({user,onUpdate,onAddStation,stamp}:{user:User;onUpdate
   const tabs:Array<[Tab,string,React.ReactNode,number?]>=[
     ['overview',L('Przegląd','Overview'),<LayoutDashboard size={15}/>],
     ['queue',L('Zgłoszenia','Submissions'),<ClipboardList size={15}/>,pending],
+    ['moderators',say('Moderatorzy','Moderators','Модератори'),<ShieldCheck size={15}/>,overview?.queue.moderatorRequests],
     ['history',L('Historia decyzji','Decisions'),<History size={15}/>],
     ['users',L('Użytkownicy','Users'),<Users size={15}/>],
     ['comments',L('Komentarze','Comments'),<MessageSquare size={15}/>],
@@ -86,6 +89,7 @@ export function AdminView({user,onUpdate,onAddStation,stamp}:{user:User;onUpdate
     {notice&&<p className="admin-notice"><Check size={14}/>{notice}</p>}
     {tab==='overview'&&<OverviewTab overview={overview} L={L} onOpen={open}/>}
     {tab==='queue'&&<ModerationQueue stamp={stamp} onAddStation={onAddStation} onUpdate={()=>{onUpdate();loadOverview();}}/>}
+    {tab==='moderators'&&<ModeratorsTab onUpdate={()=>{onUpdate();loadOverview();}}/>}
     {tab==='history'&&<HistoryTab L={L}/>}
     {tab==='users'&&<UsersTab me={user} L={L} act={act}/>}
     {tab==='comments'&&<CommentsTab L={L} act={act}/>}
@@ -149,7 +153,7 @@ function HistoryTab({L}:{L:Lx}){
     <div className="segmented admin-filter">{(['ALL','APPROVED','REJECTED'] as const).map(s=><button key={s} className={status===s?'selected':''} onClick={()=>setStatus(s)}>{s==='ALL'?L('Wszystkie','All'):s==='APPROVED'?L('Zatwierdzone','Approved'):L('Odrzucone','Rejected')}</button>)}</div>
     {!items?<p className="muted">{L('Wczytywanie…','Loading…')}</p>:!items.length?<p className="muted">{L('Brak rozpatrzonych zgłoszeń.','No reviewed submissions.')}</p>:
     <div className="table-scroll"><table className="data-table"><thead><tr><th>{L('Data','Date')}</th><th>{L('Rodzaj','Type')}</th><th>{L('Stacja','Station')}</th><th>{L('Autor','Author')}</th><th>{L('Decyzja','Decision')}</th></tr></thead>
-      <tbody>{items.map(i=><tr key={i.id}><td>{formatDate(i.createdAt)}</td><td>{typeName(i.type,L)}</td><td>{i.type==='AVATAR'?'—':i.data?.address||i.data?.stationId||(i.type==='CELL'&&i.data?.cell?[i.data.cell.tech,i.data.cell.nodeId,i.data.cell.cellId].filter(v=>v!=null).join(' '):'—')}</td><td>{i.userNick||'—'}</td><td><span className={`status-tag${i.status==='APPROVED'?' approved':''}`}>{i.status==='APPROVED'?L('zatwierdzone','approved'):L('odrzucone','rejected')}</span>{i.reason&&<small className="submission-reason">{i.reason}</small>}</td></tr>)}</tbody></table></div>}
+      <tbody>{items.map(i=><tr key={i.id}><td>{formatDate(i.createdAt)}</td><td>{typeName(i.type,L)}</td><td>{i.type==='AVATAR'?'—':i.data?.address||i.data?.stationId||(i.type==='CELL'&&i.data?.cell?[i.data.cell.tech,i.data.cell.nodeId,i.data.cell.cellId].filter(v=>v!=null).join(' '):'—')}</td><td>{i.userNick||'—'}</td><td><span className={`status-tag${i.status==='APPROVED'?' approved':''}`}>{i.status==='APPROVED'?L('zatwierdzone','approved'):L('odrzucone','rejected')}</span>{i.moderator&&<small className="submission-reason muted">{L('Moderator','Moderator')}: {i.moderator}</small>}{(i.reason||i.reasonCode)&&<small className="submission-reason">{reasonOf(i.reasonCode,i.reason)}</small>}</td></tr>)}</tbody></table></div>}
   </>;
 }
 
@@ -172,7 +176,7 @@ function UsersTab({me,L,act}:{me:User;L:Lx;act:Act}){
       <tbody>{users.map(u=><tr key={u.id} className={u.role==='BLOCKED'?'admin-blocked':''}>
         <td><strong>{u.nick}</strong>{u.google?<span className="source-tag admin-tag">Google</span>:null}<small className="admin-email">{u.email}</small></td>
         <td><select value={u.role} disabled={u.id===me.id} onChange={e=>void setRole(u,e.target.value)} aria-label={L('Rola','Role')}>
-          <option value="USER">{L('Użytkownik','User')}</option><option value="ADMIN">{L('Administrator','Admin')}</option><option value="BLOCKED">{L('Zablokowany','Blocked')}</option>
+          <option value="USER">{L('Użytkownik','User')}</option><option value="MODERATOR">Moderator</option><option value="ADMIN">{L('Administrator','Admin')}</option><option value="BLOCKED">{L('Zablokowany','Blocked')}</option>
         </select></td>
         <td><button className="link-button" onClick={()=>setPoints(u)}>{formatNumber(u.points)}</button></td>
         <td>{u.approved}/{u.submissions}</td>
@@ -219,6 +223,9 @@ const ACTION_LABELS:Record<string,[string,string]>={
   APPROVE:['zatwierdził zgłoszenie','approved a submission'],REJECT:['odrzucił zgłoszenie','rejected a submission'],
   'ZGŁOSZENIE':['wysłał zgłoszenie','sent a submission'],REGISTER_GOOGLE:['założył konto przez Google','signed up with Google'],
   ROLE_ADMIN:['nadał rolę administratora','made an admin'],ROLE_USER:['ustawił rolę użytkownika','set role user'],ROLE_BLOCKED:['zablokował konto','blocked an account'],
+  ROLE_MODERATOR:['nadał rolę moderatora','made a moderator'],MOD_REQUEST:['prosi o rolę moderatora','asked for the moderator role'],MOD_GRANT:['nadał rolę moderatora','granted the moderator role'],MOD_REFUSE:['odmówił roli moderatora','refused the moderator role'],
+  MOD_APPROVE:['zatwierdził zgłoszenie jako moderator','approved a submission as a moderator'],MOD_REJECT:['odrzucił zgłoszenie jako moderator','rejected a submission as a moderator'],MOD_FORWARD:['przekazał zgłoszenie administratorowi','passed a submission to the administrator'],
+  MOD_UNDO:['cofnął swoją decyzję','undid their own decision'],MOD_TAKE_BACK:['cofnął decyzję moderatora','took a moderator’s decision back'],MOD_SUSPEND:['zawiesił moderatora','suspended a moderator'],MOD_RESTORE:['przywrócił moderatora','restored a moderator'],MOD_REMOVE:['odebrał rolę moderatora','took the moderator role away'],
   POINTS:['zmienił punkty','changed points'],LOGOUT_USER:['wylogował użytkownika','signed a user out'],DELETE_COMMENT:['usunął komentarz','deleted a comment'],
   DELETE_COVERAGE:['usunął pomiary zasięgu','deleted coverage data'],SYNC:['uruchomił synchronizację','started a sync'],CLEAR_CACHE:['wyczyścił pamięć podręczną','cleared the cache'],
 };

@@ -5,6 +5,7 @@ import { api, formatDate } from '../lib/api';
 import { say } from '../lib/i18n';
 import { RAT_NAME, type CellCheck, type CellDiff, type CellStation } from '../lib/track';
 import { RejectReason } from './RejectReason';
+import { PassedOn } from './ModeratorRole';
 import type { StationDraft } from '../lib/routeDraft';
 import '../logs.css';
 
@@ -78,6 +79,7 @@ export function CellSubmission({ item, busy, saving, stamp, onDecide, onAddStati
   return <article className="moderation-item cs-item">
     <div className="section-label"><span>{kind(now)}</span><span>{formatDate(item.createdAt)}</span></div>
     <h2>{title}</h2>
+    <PassedOn from={item.passedOn} />
     <p>{item.userNick} · {data.heardIn === data.operator ? data.operator : `${data.operator} (${say('słyszana w sieci', 'heard in the network', 'виявлена в мережі')} ${data.heardIn})`} · {data.source.kind === 'file' ? say('plik', 'file', 'файл') : say('trasa', 'route', 'маршрут')} {data.source.name}</p>
     {station && <p>{say('Stacja', 'Station', 'Станція')}: <a href={onMap(station.id)} target="_blank" rel="noreferrer">{stationName(station)}</a></p>}
     {compared ? <table className="cs-values">

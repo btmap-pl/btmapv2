@@ -51,6 +51,8 @@ export const releases: ChangelogRelease[] = [
         id: 'zgloszenia-i-profile',
         title: 'Zgłoszenia i profile',
         items: [
+          'Moderatorzy: od 1000 punktów za przyjęte stacje, komórki i zdjęcia można w profilu poprosić o rolę moderatora. Nadaje ją administrator.',
+          'Moderator sprawdza nowe stacje, komórki, zdjęcia i komentarze innych osób. Nie decyduje o własnych zgłoszeniach, nie zmienia i nie usuwa tego, co już jest w bazie, i nie widzi kont ani tras. Każdą jego decyzję administrator może cofnąć.',
           'Administrator może poprawić zgłoszoną stację przed zatwierdzeniem. Gdy coś odrzuci, autor widzi powód w swoim profilu.',
           'Profile: zdjęcie, zmiana nicku, kraj i linki do mediów społecznościowych. Nowe zdjęcie widać po akceptacji administratora.',
           'Kliknięcie nicku w komentarzach, przy zdjęciach i w rankingu otwiera profil tej osoby.',

@@ -224,7 +224,7 @@ function FieldCellTable({ tech, bands, isPl }: { tech: string; bands: Band[]; is
   );
 }
 
-function CellDetailsBlock({ op }: { op: Operator }) {
+export function CellDetailsBlock({ op }: { op: Operator }) {
   const { t, lang } = useI18n();
   const isPl = lang === 'pl';
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});

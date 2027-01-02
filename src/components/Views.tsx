@@ -4,6 +4,7 @@ import {Activity,ArrowDownToLine,ArrowLeft,ArrowRight,Check,Database,ExternalLin
 import type {Submission,Tower,TowerResult,User} from '../types';
 import {api,formatDate,formatNumber,post} from '../lib/api';
 import {operatorColor,towerTechs} from '../lib/constants';
+import {PassedOn} from './ModeratorRole';
 import {say,useI18n} from '../lib/i18n';
 import {contentLabel} from '../lib/submissions';
 import {CellSubmission} from './CellSubmission';
@@ -188,7 +189,7 @@ function ContentChange({item}:{item:Submission}){
   return <div className={`moderation-content${item.type==='AVATAR'?' is-avatar':''}`}>
     {image&&<a href={image} target="_blank" rel="noreferrer" className={item.type==='PHOTO_DELETE'?'is-removed':''}><img src={image} alt="Zdjęcie ze zgłoszenia"/></a>}
     <div>
-      {item.type==='COMMENT'&&<p className="moderation-quote">{d.text||<em>(bez treści)</em>}</p>}
+      {item.type==='COMMENT'&&<><p className="moderation-quote">{d.text||<em>(bez treści)</em>}</p>{d.caption&&<p>{say('Opis zdjęcia','Photo caption','Опис фото')}: {d.caption}</p>}</>}
       {item.type==='COMMENT_DELETE'&&<p className="moderation-quote is-removed">{d.text||<em>(bez treści)</em>}</p>}
       {item.type==='PHOTO'&&<><p className="moderation-quote">{d.caption||<em>(bez opisu)</em>}</p><p>Zrobione: {monthLabel(d.takenAt)}{d.makeMain?' · ma zostać zdjęciem głównym':''}</p></>}
       {item.type==='PHOTO_EDIT'&&<>
@@ -278,6 +279,7 @@ export function ModerationQueue({onUpdate,onAddStation,stamp=0}:{onUpdate:()=>vo
       <p>{item.userNick} · {item.data?.lat}, {item.data?.lng}</p>
       </>}
       {!contentLabel(item.type)&&<p>{item.type==='NEW_STATION'?`${item.data?.operator} · Maszt: ${item.data?.mastType || '—'} · Komórki: ${item.data?.cells?.length || 0}`:item.type==='NODE_LINK'?`${item.data?.operator} · ${item.data?.tech==='LTE'?'eNB':'gNB'} ${item.data?.nodeId} → stacja ${item.data?.stationId || item.data?.towerId}`:(item.data?.operators?.map((op:any)=>op.name).join(' · ') || '—')}</p>}
+      <PassedOn from={item.passedOn}/>
       <p>{item.data?.notes}</p>
       {item.data?.editorNote&&<p>{say('Komentarz autora','Author’s comment','Коментар автора')}: {item.data.editorNote}</p>}
       {item.data?.editedBy&&<p>{say('Poprawione przez','Corrected by','Виправлено')}: {item.data.editedBy}</p>}
