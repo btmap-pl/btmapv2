@@ -14,7 +14,7 @@ export function draftOf(s: RouteStation, e: Estimate): StationDraft {
     e.sectors.length ? ` ${say('Oszacowane kierunki sektorów', 'Estimated sector directions', 'Оцінені напрямки секторів')}: ${e.sectors.map(v => `${v.azimuth}° (±${v.within}°)`).join(', ')}.` : ''}`;
   return {
     lat: e.lat, lng: e.lng, operator: s.operator, notes,
-    hint: say(`Miejsce jest oszacowane, do ${rounded(e.radiusM)}. Przesuń mapę, jeśli wiesz, gdzie stoi maszt.`, `The place is an estimate, within ${rounded(e.radiusM)}. Move the map if you know where the mast is.`, `Місце оцінене, до ${rounded(e.radiusM)}. Посуньте мапу, якщо знаєте, де стоїть щогла.`),
+    hint: say(`Miejsce jest oszacowane, do ${rounded(e.radiusM)}. Jeśli wiesz, gdzie stoi maszt, kliknij to miejsce na mapie.`, `The place is an estimate, within ${rounded(e.radiusM)}. If you know where the mast is, click that place on the map.`, `Місце оцінене, до ${rounded(e.radiusM)}. Якщо знаєте, де стоїть щогла, натисніть це місце на мапі.`),
     station: {
       id: '', source: 'SUBMISSION', stationId: '', address: '', province: '', lat: e.lat, lng: e.lng, country: s.country, notes, azimuths: e.sectors.map(v => v.azimuth),
       operators: [{ name: s.operator, bands: bySector(s, e).flatMap(g => g.cells.map(c => ({

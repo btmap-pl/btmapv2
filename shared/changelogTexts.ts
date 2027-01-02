@@ -9,6 +9,17 @@ export interface ReleaseText {
 }
 
 export const english: Record<string, ReleaseText> = {
+  '2.3.2': {
+    title: 'The station’s point moves only when you click',
+    summary: 'In the station form the small map and the station’s point are now independent: move the map freely, and the station stays where it was put.',
+    sections: [
+      { title: 'Station form', items: [
+        'The station’s point changes place only when you click the map. Dragging and zooming no longer move it, and a double click only zooms in.',
+        'The target button shows the station’s point when the map has moved away from it.',
+        'A hint under the map says what to do, and after a click outside the supported countries, why the station cannot be put there.',
+      ] },
+    ],
+  },
   '2.3.1': {
     title: 'Egypt on the map and photo fixes',
     summary: 'The map now covers Egypt. Photos can also be sent from tablets that showed an error before, and the map is clearer when zoomed out.',
@@ -277,6 +288,17 @@ export const english: Record<string, ReleaseText> = {
 };
 
 export const ukrainian: Record<string, ReleaseText> = {
+  '2.3.2': {
+    title: 'Точка станції рухається лише після натискання',
+    summary: 'У формі станції мала мапа й точка станції тепер незалежні: мапу можна вільно пересувати, а станція залишається там, де її поставили.',
+    sections: [
+      { title: 'Форма станції', items: [
+        'Точка станції змінює місце лише після натискання на мапі. Перетягування й масштабування більше її не переставляють, а подвійне натискання лише наближає.',
+        'Кнопка з прицілом показує точку станції, якщо мапа від’їхала далі.',
+        'Під мапою є підказка, що зробити, а після натискання поза підтримуваними країнами — пояснення, чому станцію не можна там поставити.',
+      ] },
+    ],
+  },
   '2.3.1': {
     title: 'Єгипет на мапі та виправлення фото',
     summary: 'Мапа тепер охоплює Єгипет. Фото надсилаються й з планшетів, які раніше показували помилку, а віддалена мапа стала чіткішою.',
