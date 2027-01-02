@@ -15,11 +15,15 @@ export const english: Record<string, ReleaseText> = {
     sections: [
       { title: 'Stations from your routes', items: [
         'Stations from your routes that are not in the database yet are on the main map in red, at their estimated place. Only you see them, and you can turn them off.',
+        'If you agree to it, moderators see these stations too: the place and the cells, without your nick or the routes. You turn this on and off in your profile.',
+        'On the map and in the filters everyone sees how many stations of all users’ routes in that country are still to be added.',
         'Click one to see how exact the place is, which way the sectors point and its cells.',
         '“Add this station” opens the usual form already filled in: operator, place, address, cells and azimuths. What is left is to pick the structure and correct anything that is off.',
         'Nothing is estimated in Poland, because station locations there are in the UKE registry.',
       ] },
       { title: 'Map and station panel', items: [
+        'The operator is chosen by its logo in the menu above the language, and over the map on a phone. One click leaves the stations of one network.',
+        'A filter for “Confirmed” and “Unconfirmed” stations. Choose one or both.',
         'A new marker to choose in Settings: the network’s logo, the station number and its bands. Where several networks share a mast, each has its own row.',
         'A station you sent for checking is on the map as “Waiting for approval”. You see it at once, and everyone else after it is approved.',
         'The station panel shows who added the station, who added cells and who added photos. People whose phone measured it are listed only if they agreed to it.',
@@ -258,11 +262,15 @@ export const ukrainian: Record<string, ReleaseText> = {
     sections: [
       { title: 'Станції з ваших маршрутів', items: [
         'Станції з ваших маршрутів, яких ще немає в базі, показано на головній мапі червоним, в оціненому місці. Бачите їх лише ви, і їх можна вимкнути.',
+        'Якщо ви на це погодитеся, такі станції побачать і модератори: місце й соти, без вашого ніка та маршрутів. Згоду можна ввімкнути й вимкнути у профілі.',
+        'На мапі та у фільтрах кожен бачить, скільки станцій з маршрутів усіх користувачів у цій країні ще треба додати.',
         'Після натискання видно, наскільки точне це місце, напрямки секторів і соти.',
         '«Додати цю станцію» відкриває звичайну форму, вже заповнену: оператор, місце, адреса, соти й азимути. Залишається вибрати конструкцію і, якщо треба, щось виправити.',
         'У Польщі нічого не оцінюється, бо місця станцій є в реєстрі UKE.',
       ] },
       { title: 'Мапа і панель станції', items: [
+        'Вибір оператора з логотипом у меню над мовою, а на телефоні над мапою. Одне натискання залишає станції однієї мережі.',
+        'Фільтр «Підтверджені» та «Непідтверджені». Можна вибрати одне або обидва.',
         'Нова позначка на вибір у налаштуваннях: логотип мережі, номер станції та її діапазони. Якщо на одній щоглі кілька мереж, кожна має свій рядок.',
         'Станцію, надіслану на перевірку, видно на мапі з написом «Очікує на схвалення». Ви бачите її одразу, а решта після схвалення.',
         'У панелі станції видно, хто її додав, хто дописав соти, а хто додав фото. Люди, чий телефон виміряв станцію, є у списку, лише якщо самі на це погодилися.',

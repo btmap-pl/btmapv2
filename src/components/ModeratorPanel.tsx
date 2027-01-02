@@ -107,6 +107,7 @@ function Item({ item, theme, full, busy, onDecide }: { item: ModItem; theme: The
 function Rules() {
   const can = [
     say('Zatwierdzasz i odrzucasz nowe stacje, komórki, zdjęcia i komentarze innych osób', 'You approve and reject new stations, cells, photos and comments of other people', 'Ви схвалюєте й відхиляєте нові станції, соти, фото та коментарі інших людей'),
+    say('Widzisz na mapie stacje z tras osób, które się na to zgodziły, bez ich nicku i tras', 'On the map you see the stations of the routes of people who agreed to it, without their nick or the routes', 'На карті ви бачите станції з маршрутів людей, які на це погодилися, без їхнього ніка та маршрутів'),
     say('Przekazujesz trudne sprawy administratorowi', 'You pass hard cases to the administrator', 'Ви передаєте складні випадки адміністратору'),
     say(`Cofasz własną decyzję przez ${RULES.undoMinutes} minut`, `You can undo your own decision for ${RULES.undoMinutes} minutes`, `Ви можете скасувати власне рішення протягом ${RULES.undoMinutes} хвилин`),
     say(`Podejmujesz do ${RULES.decisionsPerDay} decyzji dziennie, najwyżej ${RULES.perAuthorPerDay} dla jednej osoby`, `You make up to ${RULES.decisionsPerDay} decisions a day, at most ${RULES.perAuthorPerDay} about one person`, `Ви приймаєте до ${RULES.decisionsPerDay} рішень на день, не більше ${RULES.perAuthorPerDay} щодо однієї особи`),

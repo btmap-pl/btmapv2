@@ -6,6 +6,10 @@ Stacje z twoich tras na mapie, znaczniki z pasmami i profile.
 
 ### Nowe
 - **Stacje z twoich tras na głównej mapie.** Stacje, które złapał twój telefon, a których nie ma jeszcze w bazie, są na mapie na czerwono, w oszacowanym miejscu. Po kliknięciu widać, jak dokładne jest to miejsce, kierunki sektorów i komórki. Widzisz je tylko ty i możesz je wyłączyć. W Polsce nic nie jest szacowane, bo miejsca stacji są w rejestrze UKE.
+- **Czerwone stacje dla moderatorów, za zgodą.** Kto się na to zgodzi w profilu albo przy takiej stacji, pokaże ją też moderatorom: miejsce i komórki, bez nicku i tras.
+- **Stacje do dodania.** Na mapie i w filtrach każdy widzi, ile stacji z tras wszystkich użytkowników w danym kraju nie ma jeszcze w bazie.
+- **Wybór operatora z logo** w menu nad językiem, a na telefonie nad mapą. Jedno kliknięcie zostawia stacje jednej sieci.
+- **Filtr „Potwierdzone” i „Niepotwierdzone”.** Można zaznaczyć jedno albo oba.
 - **Dodanie takiej stacji jednym kliknięciem.** „Dodaj tę stację” otwiera zwykły formularz, już wypełniony: operator, miejsce, adres, komórki z eNB, CID, PCI, EARFCN i TAC oraz azymuty. Zostaje wybrać konstrukcję i ewentualnie coś poprawić.
 - **Twoje zgłoszenia na mapie.** Stacja wysłana do sprawdzenia ma na mapie znak „Czeka na akceptację”. Widzisz ją ty, a po akceptacji wszyscy.
 - **Znaczniki z pasmami.** W Ustawieniach oprócz kółek, pinezek i etykiet można wybrać znacznik z logo sieci, numerem stacji i jej pasmami. Przy kilku sieciach na jednym maszcie każda ma swój wiersz.

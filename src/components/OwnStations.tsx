@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import L from 'leaflet';
 import { Circle, CircleMarker, Marker, Tooltip, useMap, useMapEvents } from 'react-leaflet';
-import { MapPinPlus, Route, X } from 'lucide-react';
+import { MapPinPlus, Route, Users, X } from 'lucide-react';
 import type { Theme, Tower } from '../types';
 import type { FoundStation } from '../hooks/useOwnStations';
 import { DEFAULT_SETTINGS, type AppSettings } from '../lib/settings';
@@ -14,8 +14,8 @@ import { OperatorTile } from './StationSheetParts';
 import { away } from './RouteDetails';
 
 /**
- * Stations only the signed-in user sees: red ones their phone used on a route and BTMap does not have,
- * with the circle they should stand in, and yellow ones waiting for approval.
+ * Stations not everybody sees: red ones their phone used on a route and BTMap does not have, with the
+ * circle they should stand in (moderators also get those of users who agreed), and yellow ones waiting for approval.
  */
 export interface OwnStationsProps {
   found: FoundStation[]; waiting: Tower[];
@@ -31,8 +31,9 @@ const SAME_MAST = 12;
 const codeOf = (c: RouteCell) => bandCode('LTE', c.band, c.earfcn);
 const order = (a: string, b: string) => Number(a.slice(1)) - Number(b.slice(1));
 const bandsOf = (cells: RouteCell[]) => [...new Set(cells.map(codeOf).filter((b): b is string => !!b))].sort(order);
-const dot = (state: 'log' | 'wait') => L.divIcon({ className: 'bts-sign-leaflet-icon', html: `<span class="own-dot is-${state}"></span>`, iconSize: [0, 0] });
-const DOT = { log: dot('log'), wait: dot('wait') };
+const dot = (state: 'log' | 'wait' | 'log is-users') => L.divIcon({ className: 'bts-sign-leaflet-icon', html: `<span class="own-dot is-${state}"></span>`, iconSize: [0, 0] });
+const DOT = { log: dot('log'), wait: dot('wait'), users: dot('log is-users') };
+const stateOf = (s: FoundStation) => (s.shared ? 'users' : 'log');
 
 /** Directions of the sectors around the mast, drawn in pixels: [ring] is the circle's radius there. */
 function rays(s: FoundStation, ring: number, sector: number | null): L.DivIcon {
@@ -79,10 +80,10 @@ export function OwnStations({ found, waiting, picked, sector, onPick, selected, 
     {picked && zoom >= CIRCLES_FROM && <Marker position={[picked.estimate.lat, picked.estimate.lng]} icon={rays(picked, ring, sector)} interactive={false} keyboard={false} zIndexOffset={-1000} />}
     {found.map(s => {
       const on = picked?.id === s.id, carrier: Carrier = { name: s.operator, number: String(s.node), bands: bandsOf(s.cells) };
-      return <Marker key={s.id} position={[s.estimate.lat, s.estimate.lng]} zIndexOffset={on ? 1200 : 400} alt={`${s.operator} ${s.node}, ${stateName('log')}`}
-        icon={zoom < DOTS_BELOW ? DOT.log : getSignIcon([carrier], 'log', settings, { selected: on, plate: plate && !on, small })}
+      return <Marker key={s.id} position={[s.estimate.lat, s.estimate.lng]} zIndexOffset={on ? 1200 : 400} alt={`${s.operator} ${s.node}, ${stateName(stateOf(s))}`}
+        icon={zoom < DOTS_BELOW ? DOT[stateOf(s)] : getSignIcon([carrier], stateOf(s), settings, { selected: on, plate: plate && !on, small })}
         eventHandlers={{ click: e => { L.DomEvent.stopPropagation(e); onPick(s); } }}>
-        {!on && <Tooltip direction="top"><strong>{s.operator} {s.node}</strong><br />{stateName('log')}, {say('do', 'within', 'до')} {away(s.estimate.radiusM)}</Tooltip>}
+        {!on && <Tooltip direction="top"><strong>{s.operator} {s.node}</strong><br />{stateName(stateOf(s))}, {say('do', 'within', 'до')} {away(s.estimate.radiusM)}</Tooltip>}
       </Marker>;
     })}
     {masts.map(group => {
@@ -97,8 +98,13 @@ export function OwnStations({ found, waiting, picked, sector, onPick, selected, 
 }
 
 /** What the routes say about the chosen station, and the way to add it. */
-export function FoundStationCard({ station: s, sector, onSector, onAdd, onClose }: { station: FoundStation; sector: number | null; onSector: (i: number | null) => void; onAdd: () => void; onClose: () => void }) {
+export function FoundStationCard({ station: s, sector, onSector, onAdd, onClose, showsModerators, onShowModerators }: {
+  station: FoundStation; sector: number | null; onSector: (i: number | null) => void; onAdd: () => void; onClose: () => void;
+  /** Whether the user lets moderators see the stations of their routes, and the way to start. */
+  showsModerators: boolean; onShowModerators: () => Promise<void>;
+}) {
   useI18n();
+  const [asking, setAsking] = useState(false);
   const radius = away(s.estimate.radiusM).replace(' ', '\u00a0');
   const e = s.estimate, groups = bySector(s, e), two = !!e.other;
   const routes = say(`${s.routes} ${s.routes === 1 ? 'trasie' : 'trasach'}`, `${s.routes} ${s.routes === 1 ? 'route' : 'routes'}`, `${s.routes} ${s.routes === 1 ? 'маршруті' : 'маршрутах'}`), places = formatNumber(e.used);
@@ -110,11 +116,13 @@ export function FoundStationCard({ station: s, sector, onSector, onAdd, onClose 
         <div>
           <p>{s.operator} <span>{s.node}</span></p>
           <h2 id="own-card-title">{two ? say('Stoi w jednym z dwóch miejsc', 'It is at one of two places', 'Стоїть в одному з двох місць') : say('Stoi mniej więcej tutaj', 'It is about here', 'Стоїть приблизно тут')}</h2>
-          <p className="own-state"><Route size={15} aria-hidden="true" />{stateName('log')}</p>
+          <p className="own-state">{s.shared ? <Users size={15} aria-hidden="true" /> : <Route size={15} aria-hidden="true" />}{stateName(stateOf(s))}</p>
         </div>
         <button type="button" className="icon-button" onClick={onClose} aria-label={say('Zamknij', 'Close', 'Закрити')}><X size={19} /></button>
       </header>
-      <p className="own-lead">{say(`Nie ma jej jeszcze w bazie. Złapał ją twój telefon w ${places} ${e.used === 1 ? 'miejscu' : 'miejscach'} na ${routes} i powinna stać w promieniu ${radius}.`,
+      <p className="own-lead">{s.shared ? say(`Nie ma jej jeszcze w bazie. Złapał ją telefon użytkownika, który zgodził się pokazać ją moderatorom, w ${places} ${e.used === 1 ? 'miejscu' : 'miejscach'}. Powinna stać w promieniu ${radius}.`,
+        `It is not in the database yet. The phone of a user who agreed to show it to moderators used it in ${places} ${e.used === 1 ? 'place' : 'places'}. It should be within ${radius}.`,
+        `Її ще немає в базі. Телефон користувача, який погодився показати її модераторам, ловив її у ${places} ${e.used === 1 ? 'місці' : 'місцях'}. Вона має стояти в радіусі ${radius}.`) : say(`Nie ma jej jeszcze w bazie. Złapał ją twój telefon w ${places} ${e.used === 1 ? 'miejscu' : 'miejscach'} na ${routes} i powinna stać w promieniu ${radius}.`,
         `It is not in the database yet. Your phone used it in ${places} ${e.used === 1 ? 'place' : 'places'} on ${routes} and it should be within ${radius}.`,
         `Її ще немає в базі. Ваш телефон ловив її у ${places} ${e.used === 1 ? 'місці' : 'місцях'} на ${routes}, і вона має стояти в радіусі ${radius}.`)}
         {two && ` ${say('Z jednej drogi obie jej strony wyglądają tak samo, dlatego są dwa miejsca.', 'From one road both of its sides look the same, so there are two places.')}`}</p>
@@ -129,14 +137,19 @@ export function FoundStationCard({ station: s, sector, onSector, onAdd, onClose 
       </section>
     </div>
     <footer><button type="button" className="own-add" onClick={onAdd}><MapPinPlus size={17} />{say('Dodaj tę stację', 'Add this station', 'Додати цю станцію')}</button>
-      <p className="own-fine">{say('Otworzy się formularz wypełniony tymi danymi. Widzisz ją tylko ty.', 'A form filled in with these data will open. Only you can see it.', 'Відкриється форма, заповнена цими даними. Бачите її лише ви.')}</p></footer>
+      <p className="own-fine">{say('Otworzy się formularz wypełniony tymi danymi.', 'A form filled in with these data will open.', 'Відкриється форма, заповнена цими даними.')} {s.shared
+        ? say('Widzą ją moderatorzy i administracja.', 'Moderators and the administration can see it.', 'Її бачать модератори й адміністрація.')
+        : showsModerators ? say('Widzisz ją ty i moderatorzy.', 'You and the moderators can see it.', 'Її бачите ви та модератори.') : say('Widzisz ją tylko ty.', 'Only you can see it.', 'Бачите її лише ви.')}</p>
+      {!s.shared && !showsModerators && <button type="button" className="own-share" disabled={asking} onClick={() => { setAsking(true); void onShowModerators().finally(() => setAsking(false)); }}
+        title={say('Moderatorzy zobaczą oszacowane miejsca i komórki stacji ze wszystkich twoich tras. Nie zobaczą twojego nicku ani tras.', 'Moderators will see the estimated places and cells of the stations from all your routes. They will not see your nick or the routes.', 'Модератори побачать приблизні місця та соти станцій з усіх ваших маршрутів. Вашого ніка та маршрутів вони не побачать.')}>
+        <Users size={15} aria-hidden="true" />{say('Pokaż stacje z moich tras moderatorom', 'Show the stations of my routes to moderators', 'Показати станції з моїх маршрутів модераторам')}</button>}</footer>
   </aside>;
 }
 
 /** Switches the stations of the user's routes on and off, and says how many there are. */
 export function FoundToggle({ count, on, onChange }: { count: number; on: boolean; onChange: (on: boolean) => void }) {
   useI18n();
-  return <button type="button" role="switch" aria-checked={on} className="own-toggle" onClick={() => onChange(!on)} title={say('Stacje, których używał twój telefon, a których nie ma jeszcze w bazie. Widzisz je tylko ty.', 'Stations your phone used that are not in the database yet. Only you can see them.', 'Станції, якими користувався ваш телефон і яких ще немає в базі. Бачите їх лише ви.')}>
+  return <button type="button" role="switch" aria-checked={on} className="own-toggle" onClick={() => onChange(!on)} title={say('Stacje, których używał twój telefon, a których nie ma jeszcze w bazie.', 'Stations your phone used that are not in the database yet.', 'Станції, якими користувався ваш телефон і яких ще немає в базі.')}>
     <Route size={17} aria-hidden="true" /><span>{say('Z twoich tras', 'From your routes', 'З ваших маршрутів')}</span><b>{count}</b><i aria-hidden="true" />
   </button>;
 }

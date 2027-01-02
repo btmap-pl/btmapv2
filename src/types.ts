@@ -9,9 +9,11 @@ export interface NodeLink { operator:string; tech:'5G'|'LTE'; nodeId:number; }
 /** A node from a cell search, offered for linking on a station found only by proximity. */
 export interface NodeLinkSuggestion { towerId:string; operator?:string; tech:'5G'|'LTE'; nodeId:number; }
 export interface Filters { operators:string[]; techs:string[]; bands:string[]; province:string; source?:'ALL'|'BTMAP'|'UKE'; modes5g?:('NSA'|'SA')[]; onlyNew?:boolean; }
+/** On the map: in the database or a registry, or still waiting for approval or only heard on routes. */
+export type StationState = 'confirmed' | 'unconfirmed';
 export interface TowerResult { items:Tower[]; total:number; limit:number; hasMore:boolean; }
 export interface Bounds { minLat:number; maxLat:number; minLng:number; maxLng:number; zoom:number; }
-export interface User { id:string; email:string; nick:string; role:string; /** A moderator whose role is suspended. */ modSuspended?:boolean; points:number; level:number; inRanking?:boolean; /** Named at the stations their phone measured. */ showHelp?:boolean; avatar?:string|null; /** A photo waiting for approval, seen only by its owner. */ avatarPending?:string|null; country?:string|null; links?:Record<string,string>; }
+export interface User { id:string; email:string; nick:string; role:string; /** A moderator whose role is suspended. */ modSuspended?:boolean; points:number; level:number; inRanking?:boolean; /** Named at the stations their phone measured. */ showHelp?:boolean; /** Moderators see the stations of their routes that BTMap does not have. */ shareFound?:boolean; avatar?:string|null; /** A photo waiting for approval, seen only by its owner. */ avatarPending?:string|null; country?:string|null; links?:Record<string,string>; }
 /** What anyone sees about a user. */
 export interface PublicProfile { nick:string; avatar:string|null; country:string|null; links:Record<string,string>; stations:number; photos:number; comments:number; }
 export interface Comment { id:string; towerId:string; userNick:string; userAvatar?:string|null; text:string; photoUrl?:string; createdAt:string; status?:string; note?:string; }

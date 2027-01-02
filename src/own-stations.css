@@ -1,4 +1,4 @@
-/* Stations only the signed-in user sees: from their routes (red) and waiting for approval (yellow) */
+/* Stations not everybody sees: from routes (red) and waiting for approval (yellow) */
 .own-toggle, .own-card, .own-legend, .own-dot { --own-log: #e5484d; --own-wait: #efb02e; }
 .own-toggle { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: 0 12px; border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); font-size: 12px; font-weight: 700; }
 .own-toggle b { min-width: 21px; padding: 0 6px; border-radius: 7px; background: var(--own-log); color: #fff; font-size: 11.5px; line-height: 21px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -11,6 +11,7 @@
 .own-dot { position: absolute; width: 13px; height: 13px; border: 2px solid #08090b; border-radius: 50%; transform: translate(-50%, -50%); cursor: pointer; }
 .own-dot.is-log { background: var(--own-log); }
 .own-dot.is-wait { background: var(--own-wait); }
+.own-dot.is-users { border-color: var(--own-log); background: #08090b; }
 .bts-sign.is-aside .bts-sign-head { margin-left: var(--aside); }
 .bts-sign.is-aside .bts-sign-head > i { clip-path: polygon(0 0, 100% 0, 0 100%); transform: translateX(calc(var(--side) * -.3)); }
 .bts-sign.is-aside .bts-sign-plate { margin-left: var(--aside); }
@@ -61,10 +62,16 @@ button.own-sector:hover { background: color-mix(in srgb, var(--text) 8%, var(--s
 .own-card footer .own-fine { flex: 1; min-width: 0; }
 .own-add { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 0 17px; border-radius: 12px; background: var(--text); color: var(--surface); font-size: 13px; font-weight: 700; white-space: nowrap; }
 .own-add:hover { background: color-mix(in srgb, var(--text) 88%, var(--surface)); }
+.own-card footer { flex-wrap: wrap; }
+.own-share { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 11px; border: 1px solid var(--line); border-radius: 10px; color: var(--text); font-size: 12px; font-weight: 600; }
+.own-share:hover { background: color-mix(in srgb, var(--text) 8%, var(--surface)); }
+.own-share:disabled { opacity: .6; }
 .has-own-card .map-tools, .has-own-card .map-legend { display: none; }
 
 .own-legend { display: flex; align-items: center; gap: 6px; font-size: 10px; white-space: nowrap; }
 .own-legend i { width: 7px !important; height: 7px !important; border-radius: 2px !important; }
+.own-legend i.is-users { border: 2px solid var(--own-log); background: none; }
+.own-legend b { font-variant-numeric: tabular-nums; }
 
 /* A station waiting for approval, in its panel */
 .sh3-waiting { display: inline-flex; align-items: center; gap: 5px; color: color-mix(in srgb, #efb02e 78%, var(--text)); font-weight: 700; }

@@ -29,6 +29,7 @@ import {cleanNodeLinkRequest, resolveNodeLink, saveNodeLink, withNodeLinks, getN
 import { countryAt } from '../shared/countries.ts';
 import { addTracks, contributors, countCoverage, deleteAllTracks, deleteTrack, ensureTrackSchema, getTrack, listTracks, recentTracks, trackOfNetwork } from './tracks.ts';
 import {routeStations, waitingStations} from './routeStations.ts';
+import {foundStations} from './foundStations.ts';
 import { matchTrackStations, heardAt } from './trackStations.ts';
 import { describeCell, diffCells, stampCells } from '../shared/cellStamps.ts';
 import { ensureGoogleSchema, googleAccount, googleKeys as defaultGoogleKeys, verifyGoogleIdToken, type GoogleKeyProvider } from './googleAuth.ts';
@@ -41,7 +42,7 @@ import { stationPeople } from './people.ts';
 import { registerAdminRoutes, type SyncJobs } from './admin.ts';
 
 type User = { id: string; email: string; nick: string; role: string; points: number; level: number };
-const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level, inRanking:Boolean(user.inRanking), showHelp:Boolean(user.showHelp), ...(user.role==='MODERATOR'&&user.modSuspendedAt?{modSuspended:true}:{}), ...shownProfile(user), avatarPending:user.avatarPending??null });
+const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level, inRanking:Boolean(user.inRanking), showHelp:Boolean(user.showHelp), shareFound:Boolean(user.shareFound), ...(user.role==='MODERATOR'&&user.modSuspendedAt?{modSuspended:true}:{}), ...shownProfile(user), avatarPending:user.avatarPending??null });
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 const text = (value: unknown, max = 500) => typeof value === 'string' ? value.trim().slice(0,max) : '';
 /** The released version, read from package.json so it is stated in one place. */
@@ -204,6 +205,14 @@ export function createApp(
   app.get('/api/my/route-stations',requireUser,limiter(240,3600000,byAccount),(req,res)=>{try{
     res.json(routeStations(db,String(res.locals.user.id),text(req.query.station,20)||undefined));
   }catch(e){serverError(res,e,'Błąd odczytu stacji z tras.');}});
+  // Of all routes: a number for everybody, and for moderators the stations of users who agreed to show them.
+  const found=foundStations(db);
+  app.get('/api/found-stations/count',(_req,res)=>{try{res.json({countries:found.counts()});}catch(e){serverError(res,e,'Błąd odczytu stacji z tras.');}});
+  app.get('/api/found-stations',requireUser,limiter(240,3600000,byAccount),(_req,res)=>{
+    const {role,modSuspendedAt}=res.locals.user;
+    if(role!=='ADMIN'&&(role!=='MODERATOR'||modSuspendedAt))return res.status(403).json({error:'Te stacje widzą tylko moderatorzy.',code:'role'});
+    try{res.json(found.shared());}catch(e){serverError(res,e,'Błąd odczytu stacji z tras.');}
+  });
   app.get('/api/tracks/:id',requireUser,(req,res)=>{const track=getTrack(db,String(res.locals.user.id),String(req.params.id));if(!track)return res.status(404).json({error:'Nie znaleziono trasy.'});res.json(track);});
   // The stations of the route's cells; ?plmn= picks a SIM's network, ?operator= names one the route does not know.
   app.get('/api/tracks/:id/stations',requireUser,(req,res)=>{try{
