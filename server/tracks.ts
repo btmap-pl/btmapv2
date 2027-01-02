@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { deflateSync, inflateSync } from 'node:zlib';
 import type { DatabaseSync } from 'node:sqlite';
+import { stationNumber } from './cellNumbers.ts';
 
 /**
  * Routes a user chose to send from the app: where the phone was and the signal of its serving cell.
@@ -10,10 +11,10 @@ import type { DatabaseSync } from 'node:sqlite';
 
 /** What one SIM measured: RAT, dBm, band, "RAT:cell id:PCI:channel", RSRQ, SNR, PLMN. */
 export type SimReading = [string | null, number | null, string | null, string | null, number | null, number | null, string | null];
-/** Another SIM's reading, with its distance from the mast by timing advance (metres) when the phone knew it. */
-export type OtherReading = [...SimReading, (number | null)?];
-/** [time ms, lat, lng, reading of the data SIM…, readings of the other SIMs, distance of the data SIM from its mast] */
-export type TrackPoint = [number, number, number, ...SimReading, (OtherReading[] | null)?, (number | null)?];
+/** Another SIM's reading, with its distance from the mast by timing advance (metres) and its TAC or LAC when the phone knew them. */
+export type OtherReading = [...SimReading, (number | null)?, (number | null)?];
+/** [time ms, lat, lng, reading of the data SIM…, readings of the other SIMs, distance of the data SIM from its mast, its TAC or LAC] */
+export type TrackPoint = [number, number, number, ...SimReading, (OtherReading[] | null)?, (number | null)?, (number | null)?];
 
 export const MAX_TRACK_POINTS = 20_000;
 export const MAX_TRACKS_PER_USER = 3_000;
@@ -30,10 +31,40 @@ export function ensureTrackSchema(db: DatabaseSync) {
   );
   CREATE TABLE IF NOT EXISTS coverage_contributions (
     userId TEXT NOT NULL, month TEXT NOT NULL, samples INTEGER NOT NULL, PRIMARY KEY (userId, month)
-  ) WITHOUT ROWID;`);
-  // Being listed in the ranking is the user's own choice, off until they turn it on.
+  ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS track_nodes (
+    trackId TEXT NOT NULL, userId TEXT NOT NULL, plmn TEXT NOT NULL, node TEXT NOT NULL, points INTEGER NOT NULL, PRIMARY KEY (trackId, plmn, node)
+  ) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS track_nodes_node ON track_nodes(node);
+  CREATE TRIGGER IF NOT EXISTS tracks_deleted AFTER DELETE ON tracks BEGIN DELETE FROM track_nodes WHERE trackId=old.id; END;`);
+  if (!(db.prepare('PRAGMA table_info(tracks)').all() as Array<{ name: string }>).some(c => c.name === 'indexed')) db.exec('ALTER TABLE tracks ADD COLUMN indexed INTEGER NOT NULL DEFAULT 0');
+  indexTracks(db);
+  // Being listed in the ranking is the user's own choice, off until they turn it on, and so is being
+  // named at the stations their phone measured: that says where they were.
   const columns = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
   if (!columns.some(c => c.name === 'inRanking')) db.exec('ALTER TABLE users ADD COLUMN inRanking INTEGER NOT NULL DEFAULT 0');
+  if (!columns.some(c => c.name === 'showHelp')) db.exec('ALTER TABLE users ADD COLUMN showHelp INTEGER NOT NULL DEFAULT 0');
+  // So is showing moderators the stations of their routes that BTMap does not have yet.
+  if (!columns.some(c => c.name === 'shareFound')) db.exec('ALTER TABLE users ADD COLUMN shareFound INTEGER NOT NULL DEFAULT 0');
+}
+
+/** Notes which stations (by number) each new route used, so a station's routes are found without reading them all. */
+function indexTracks(db: DatabaseSync) {
+  const insert = db.prepare('INSERT OR REPLACE INTO track_nodes(trackId,userId,plmn,node,points) VALUES(?,?,?,?,?)');
+  const clear = db.prepare('DELETE FROM track_nodes WHERE trackId=?'), done = db.prepare('UPDATE tracks SET indexed=1 WHERE id=?');
+  for (const { id } of db.prepare('SELECT id FROM tracks WHERE indexed=0').all() as Array<{ id: string }>) {
+    const row = db.prepare('SELECT userId,data FROM tracks WHERE id=?').get(id) as { userId: string; data: Uint8Array };
+    const nodes = new Map<string, { plmn: string; node: string; n: number }>();
+    for (const point of JSON.parse(inflateSync(row.data).toString('utf8')) as TrackPoint[]) for (const p of eachSim(point)) {
+      const at = p[9] ? stationNumber(p[6], p[9]) : null;
+      if (!at) continue;
+      const key = `${p[9]}|${at.node}`, seen = nodes.get(key);
+      if (seen) seen.n++; else nodes.set(key, { plmn: p[9]!, node: at.node, n: 1 });
+    }
+    clear.run(id);
+    for (const { plmn, node, n } of nodes.values()) insert.run(id, row.userId, plmn, node, n);
+    done.run(id);
+  }
 }
 
 function metres(a: TrackPoint, b: TrackPoint) {
@@ -52,16 +83,19 @@ function cleanPoint(raw: unknown, now: number): TrackPoint | null {
   if (!(typeof t === 'number' && t > 1_577_836_800_000 && t < now + 86_400_000)) return null;
   if (!(typeof lat === 'number' && typeof lng === 'number' && Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return null;
   const others = (Array.isArray(rest[7]) ? rest[7].slice(0, 3) : []).filter(Array.isArray)
-    .map((r): OtherReading => { const ta = distance(r[7]); return ta === null ? cleanReading(r) : [...cleanReading(r), ta]; }).filter(r => r.some(v => v !== null));
+    .map((r): OtherReading => { const ta = distance(r[7]), tac = area(r[8]); return tac !== null ? [...cleanReading(r), ta, tac] : ta !== null ? [...cleanReading(r), ta] : cleanReading(r); }).filter(r => r.some(v => v !== null));
   const point: TrackPoint = [Math.round(t), Math.round(lat * 1e5) / 1e5, Math.round(lng * 1e5) / 1e5, ...cleanReading(rest)];
-  const ta = distance(rest[8]);
-  if (others.length || ta !== null) point.push(others.length ? others : null);
-  if (ta !== null) point.push(ta);
+  const ta = distance(rest[8]), tac = area(rest[9]);
+  if (others.length || ta !== null || tac !== null) point.push(others.length ? others : null);
+  if (ta !== null || tac !== null) point.push(ta);
+  if (tac !== null) point.push(tac);
   return point;
 }
 
 /** Metres from the mast; LTE measures up to 100 km. */
 const distance = (v: unknown) => intIn(v, 0, 100_000);
+/** TAC (up to 24 bits in 5G) or LAC; older versions of the app send none. */
+const area = (v: unknown) => intIn(v, 1, 16_777_214);
 
 function cleanReading([rat, dbm, band, cell, rsrq, snr, plmn]: unknown[]): SimReading {
   return [
@@ -71,7 +105,7 @@ function cleanReading([rat, dbm, band, cell, rsrq, snr, plmn]: unknown[]): SimRe
 }
 
 /** The point as another SIM of the phone saw it. */
-const seenBy = (p: TrackPoint, r: OtherReading): TrackPoint => [p[0], p[1], p[2], ...(r.slice(0, 7) as SimReading), ...(r[7] == null ? [] : [null, r[7]])] as TrackPoint;
+const seenBy = (p: TrackPoint, r: OtherReading): TrackPoint => [p[0], p[1], p[2], ...(r.slice(0, 7) as SimReading), ...(r[7] == null && r[8] == null ? [] : [null, r[7] ?? null, ...(r[8] == null ? [] : [r[8]])])] as TrackPoint;
 /** One point for each SIM. */
 export const eachSim = (p: TrackPoint): TrackPoint[] => [p, ...(p[10] ?? []).map(o => seenBy(p, o))];
 
@@ -93,7 +127,7 @@ export function addTracks(db: DatabaseSync, userId: string, body: unknown): { st
   const stored: number[] = [];
   const insert = db.prepare(`INSERT INTO tracks(id,userId,startedAt,endedAt,points,meters,avgDbm,cells,rats,plmns,data,createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(userId,startedAt) DO UPDATE SET endedAt=excluded.endedAt, points=excluded.points, meters=excluded.meters, avgDbm=excluded.avgDbm,
-      cells=excluded.cells, rats=excluded.rats, plmns=excluded.plmns, data=excluded.data`);
+      cells=excluded.cells, rats=excluded.rats, plmns=excluded.plmns, data=excluded.data, indexed=0`);
   let count = Number((db.prepare('SELECT COUNT(*) AS n FROM tracks WHERE userId=?').get(userId) as { n: number }).n);
   const exists = db.prepare('SELECT 1 FROM tracks WHERE userId=? AND startedAt=?');
   db.exec('BEGIN');
@@ -121,6 +155,7 @@ export function addTracks(db: DatabaseSync, userId: string, body: unknown): { st
       );
       stored.push(startedAt);
     }
+    indexTracks(db);
     db.exec('COMMIT');
   } catch (e) {
     db.exec('ROLLBACK');
@@ -173,11 +208,11 @@ export function contributors(db: DatabaseSync, period: 'month' | 'all') {
   const rows = (sql: string, ...args: Array<string | number>) => db.prepare(sql).all(...args) as Array<Record<string, string | number>>;
   return {
     period, month,
-    routes: rows(`SELECT u.nick, SUM(t.meters) AS meters, COUNT(*) AS routes, SUM(t.points) AS points FROM tracks t JOIN users u ON u.id=t.userId
+    routes: rows(`SELECT u.nick, u.avatar, SUM(t.meters) AS meters, COUNT(*) AS routes, SUM(t.points) AS points FROM tracks t JOIN users u ON u.id=t.userId
       WHERE ${listed} AND t.startedAt>=? GROUP BY u.id ORDER BY meters DESC, u.nick LIMIT 20`, since ? Date.parse(since) : 0),
-    coverage: rows(`SELECT u.nick, SUM(c.samples) AS samples FROM coverage_contributions c JOIN users u ON u.id=c.userId
+    coverage: rows(`SELECT u.nick, u.avatar, SUM(c.samples) AS samples FROM coverage_contributions c JOIN users u ON u.id=c.userId
       WHERE ${listed} AND c.month>=? GROUP BY u.id ORDER BY samples DESC, u.nick LIMIT 20`, period === 'month' ? month : ''),
-    stations: rows(`SELECT u.nick, COUNT(*) AS stations FROM towers t JOIN users u ON u.nick=t.addedBy
+    stations: rows(`SELECT u.nick, u.avatar, COUNT(*) AS stations FROM towers t JOIN users u ON u.nick=t.addedBy
       WHERE t.source='BTMAP' AND t.status='APPROVED' AND COALESCE(u.role,'USER')<>'BLOCKED' AND COALESCE(t.createdAt,'')>=?
       GROUP BY u.id ORDER BY stations DESC, u.nick LIMIT 20`, since),
   };

@@ -1,3 +1,5 @@
+import { english, ukrainian } from './changelogTexts.ts';
+
 export interface ChangelogSection {
   id: string;
   title: string;
@@ -16,8 +18,67 @@ export interface ChangelogRelease {
 
 export const releases: ChangelogRelease[] = [
   {
-    version: '2.2.1',
+    version: '2.3.0',
     isLatest: true,
+    from: '2027-01-01',
+    to: '2027-01-02',
+    title: 'Stacje z twoich tras na mapie, znaczniki z pasmami i profile',
+    summary: 'Stacje złapane przez twój telefon widać na głównej mapie i można je dodać jednym kliknięciem. Nowy znacznik od razu pokazuje logo, numer i pasma, a w panelu stacji widać, kto przy niej pomógł.',
+    sections: [
+      {
+        id: 'stacje-z-tras',
+        title: 'Stacje z twoich tras',
+        items: [
+          'Stacje z twoich tras, których nie ma jeszcze w bazie, są na głównej mapie na czerwono, w oszacowanym miejscu. Widzisz je tylko ty i możesz je wyłączyć.',
+          'Jeśli się na to zgodzisz, takie stacje zobaczą też moderatorzy: miejsce i komórki, bez twojego nicku i tras. Zgodę włączysz i wyłączysz w profilu.',
+          'Na mapie i w filtrach każdy widzi, ile stacji z tras wszystkich użytkowników w danym kraju czeka na dodanie.',
+          'Po kliknięciu widać, jak dokładne jest to miejsce, kierunki sektorów i komórki.',
+          '„Dodaj tę stację” otwiera zwykły formularz, już wypełniony: operator, miejsce, adres, komórki i azymuty. Zostaje wybrać konstrukcję i ewentualnie coś poprawić.',
+          'W Polsce nic nie jest szacowane, bo miejsca stacji są w rejestrze UKE.',
+        ],
+      },
+      {
+        id: 'mapa-i-panel',
+        title: 'Mapa i panel stacji',
+        items: [
+          'Wybór operatora z logo w menu nad językiem, a na telefonie nad mapą. Jedno kliknięcie zostawia stacje jednej sieci.',
+          'Filtr „Potwierdzone” i „Niepotwierdzone”. Można zaznaczyć jedno albo oba.',
+          'Nowy znacznik do wyboru w Ustawieniach: logo sieci, numer stacji i jej pasma. Przy kilku sieciach na jednym maszcie każda ma swój wiersz.',
+          'Stacja wysłana do sprawdzenia jest na mapie ze znakiem „Czeka na akceptację”. Widzisz ją od razu, a po akceptacji wszyscy.',
+          'W panelu stacji widać, kto ją dodał, kto dopisał komórki, a kto zdjęcia. Osoby, których telefon ją zmierzył, są na liście tylko wtedy, gdy się na to zgodziły.',
+          'W tabeli komórek obok 4G i 5G jest TAC (w 2G i 3G LAC) zamiast powtórzonego ID stacji.',
+          'Linia zasięgu trzyma się drogi także na zakrętach tam, gdzie pomiary wysłała nowa aplikacja, za zgodą użytkownika.',
+          'LTE 700 MHz (B28) na liście pasm dla Ukrainy.',
+        ],
+      },
+      {
+        id: 'zgloszenia-i-profile',
+        title: 'Zgłoszenia i profile',
+        items: [
+          'Moderatorzy: od 1000 punktów za przyjęte stacje, komórki i zdjęcia można w profilu poprosić o rolę moderatora. Nadaje ją administrator.',
+          'Moderator sprawdza nowe stacje, komórki, zdjęcia i komentarze innych osób. Nie decyduje o własnych zgłoszeniach, nie zmienia i nie usuwa tego, co już jest w bazie, i nie widzi kont ani tras. Każdą jego decyzję administrator może cofnąć.',
+          'Administrator może poprawić zgłoszoną stację przed zatwierdzeniem. Gdy coś odrzuci, autor widzi powód w swoim profilu.',
+          'Profile: zdjęcie, zmiana nicku, kraj i linki do mediów społecznościowych. Nowe zdjęcie widać po akceptacji administratora.',
+          'Kliknięcie nicku w komentarzach, przy zdjęciach i w rankingu otwiera profil tej osoby.',
+        ],
+      },
+      {
+        id: 'poprawki-2-3',
+        title: 'Poprawki',
+        items: [
+          'Po odświeżeniu strony mapa wraca tam, gdzie ją zostawiono.',
+          'Przy logowaniu wielkość liter w adresie e-mail nie ma znaczenia.',
+          'Okno ustawień mieści się na ekranie telefonu.',
+          'Zdjęcia JPG bez końcówki pliku, które galeria w telefonie pokazuje normalnie, można już dodawać.',
+          'Nazwy pól komórki w formularzu stacji są przetłumaczone także na tabletach i telefonach.',
+          'Edycja stacji nie gubi już TAC komórek 5G.',
+          'Ciemna mapa nie świeci już na biało, zanim wczytają się jej fragmenty.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '2.2.1',
     from: '2027-01-01',
     to: '2027-01-01',
     title: 'Aktualizacja bezpieczeństwa',
@@ -358,6 +419,12 @@ export const releases: ChangelogRelease[] = [
     ],
   },
 ];
+
+/** A release in the chosen language. Links to its sections stay the same. */
+export function releaseIn(release: ChangelogRelease, lang: string): ChangelogRelease {
+  const text = lang === 'pl' ? undefined : (lang === 'uk' ? ukrainian[release.version] : undefined) ?? english[release.version];
+  return text ? { ...release, title: text.title, summary: text.summary, sections: release.sections.map((s, i) => ({ id: s.id, ...text.sections[i] })) } : release;
+}
 
 // Backwards compatibility alias for components importing v2Changes
 export const v2Changes = releases[0];

@@ -327,10 +327,11 @@ const communityBandPlan = (operators: CountryOperator[]): BandAllocation[] => PO
 export const ROMANIAN_BAND_PLAN: BandAllocation[] = communityBandPlan(ROMANIAN_OPERATORS);
 /**
  * Ukraine: LTE on 900, 1800, 2100, 2600 FDD and TDD and 2300 TDD (B40); UMTS on 2100; GSM on 900
- * and 1800; 5G only in trials on 3500. No 700/800 MHz LTE (not auctioned). UCRF publishes no
- * per-operator channel split, so a cell only has to be inside its band.
+ * and 1800; 5G only in trials on 3500. LTE 700 (B28): Kyivstar's trial on 15 sites in the Lviv region,
+ * 703-723/758-778 MHz, May to August 2026 (NKEK). No LTE 800. UCRF publishes no per-operator channel
+ * split, so a cell only has to be inside its band.
  */
-const UA_BANDS = ['b8', 'b3', 'b1', 'b7', 'b38', 'B1', 'GSM900', 'GSM1800', 'n78'];
+const UA_BANDS = ['b28', 'b8', 'b3', 'b1', 'b7', 'b38', 'B1', 'GSM900', 'GSM1800', 'n78'];
 export const UKRAINIAN_BAND_PLAN: BandAllocation[] = [
   ...communityBandPlan(UKRAINIAN_OPERATORS).filter(b => UA_BANDS.includes(b.bandCode)),
   {
@@ -545,8 +546,9 @@ export function validateCell(cell: CellInput, rawOperator: string, country?: Cou
   }
   if (cell.tac !== undefined && cell.tac !== null && String(cell.tac).trim() !== '') {
     const t = Number(cell.tac);
-    if (!Number.isInteger(t) || t < 1 || t > 65535) {
-      errors.tac = 'TAC musi być liczbą w zakresie 1-65535.';
+    const max = tech === '5G' ? 16777215 : 65535;
+    if (!Number.isInteger(t) || t < 1 || t > max) {
+      errors.tac = `TAC musi być liczbą w zakresie 1-${max}.`;
     }
   }
 

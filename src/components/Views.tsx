@@ -1,11 +1,16 @@
 import {useEffect,useState} from 'react';
-import {Activity,ArrowDownToLine,ArrowLeft,ArrowRight,Check,Database,ExternalLink,Github,Info,Radio,Scale,Search,ShieldCheck,X} from 'lucide-react';
+import {createPortal} from 'react-dom';
+import {Activity,ArrowDownToLine,ArrowLeft,ArrowRight,Check,Database,ExternalLink,Github,Info,Pencil,Radio,Scale,Search,ShieldCheck,X} from 'lucide-react';
 import type {Submission,Tower,TowerResult,User} from '../types';
 import {api,formatDate,formatNumber,post} from '../lib/api';
 import {operatorColor,towerTechs} from '../lib/constants';
+import {PassedOn} from './ModeratorRole';
 import {say,useI18n} from '../lib/i18n';
+import {contentLabel} from '../lib/submissions';
 import {CellSubmission} from './CellSubmission';
-import type {StationDraft} from './RouteDetails';
+import {RejectReason} from './RejectReason';
+import StationSubmissionDialog from './StationSubmissionDialog';
+import type {StationDraft} from '../lib/routeDraft';
 
 export function DatabaseView({result,loading,error,query,onQuery,page,onPage,onSelect,onRetry,onOpenCreateStation,source}:{result:TowerResult;loading:boolean;error:string;query:string;onQuery:(q:string)=>void;page:number;onPage:(p:number)=>void;onSelect:(t:Tower)=>void;onRetry:()=>void;onOpenCreateStation?:()=>void;source?:'ALL'|'BTMAP'|'UKE'}){
   const {t} = useI18n();
@@ -176,25 +181,15 @@ export function GuidesView(){
   </section>;
 }
 
-/** Submissions waiting for review, with approve / reject (admin panel tab). */
-/** Comments and photos waiting for a decision (server/content.ts). */
-const CONTENT_LABELS:Record<string,string>={
-  COMMENT:'Nowy komentarz',
-  PHOTO:'Nowe zdjęcie',
-  PHOTO_EDIT:'Zmiana opisu zdjęcia',
-  PHOTO_MAIN:'Zmiana zdjęcia głównego',
-  PHOTO_DELETE:'Usunięcie zdjęcia',
-  COMMENT_DELETE:'Usunięcie komentarza',
-};
 const monthLabel=(ym?:string|null)=>{ if(!ym) return '—'; const m=Number(ym.slice(5,7)); return m?`${['sty','lut','mar','kwi','maj','cze','lip','sie','wrz','paź','lis','gru'][m-1]} ${ym.slice(0,4)}`:ym; };
 
 function ContentChange({item}:{item:Submission}){
   const d=item.data||{};
   const image=d.url||d.photoUrl;
-  return <div className="moderation-content">
+  return <div className={`moderation-content${item.type==='AVATAR'?' is-avatar':''}`}>
     {image&&<a href={image} target="_blank" rel="noreferrer" className={item.type==='PHOTO_DELETE'?'is-removed':''}><img src={image} alt="Zdjęcie ze zgłoszenia"/></a>}
     <div>
-      {item.type==='COMMENT'&&<p className="moderation-quote">{d.text||<em>(bez treści)</em>}</p>}
+      {item.type==='COMMENT'&&<><p className="moderation-quote">{d.text||<em>(bez treści)</em>}</p>{d.caption&&<p>{say('Opis zdjęcia','Photo caption','Опис фото')}: {d.caption}</p>}</>}
       {item.type==='COMMENT_DELETE'&&<p className="moderation-quote is-removed">{d.text||<em>(bez treści)</em>}</p>}
       {item.type==='PHOTO'&&<><p className="moderation-quote">{d.caption||<em>(bez opisu)</em>}</p><p>Zrobione: {monthLabel(d.takenAt)}{d.makeMain?' · ma zostać zdjęciem głównym':''}</p></>}
       {item.type==='PHOTO_EDIT'&&<>
@@ -211,11 +206,12 @@ function ContentChange({item}:{item:Submission}){
 const QUEUE_GROUPS:Array<[string,()=>string,(type:string)=>boolean]>=[
   ['cells',()=>say('Komórki z logów','Cells from logs','Соти з логів'),t=>t==='CELL'],
   ['stations',()=>say('Stacje','Stations','Станції'),t=>t==='NEW_STATION'||t==='NODE_LINK'],
-  ['content',()=>say('Zdjęcia i komentarze','Photos and comments','Фото й коментарі'),t=>!!CONTENT_LABELS[t]],
+  ['content',()=>say('Zdjęcia i komentarze','Photos and comments','Фото й коментарі'),t=>!!contentLabel(t)],
   ['other',()=>say('Uwagi','Reports','Зауваження'),t=>t==='REPORT'||t==='TOWER'],
 ];
 const QUEUE_PAGE=20;
 
+/** Submissions waiting for review: approve, reject with a reason, or correct a station first (admin panel tab). */
 export function ModerationQueue({onUpdate,onAddStation,stamp=0}:{onUpdate:()=>void;onAddStation?:(draft:StationDraft)=>void;/** Changes when stations change. */stamp?:number}){
   const {t} = useI18n();
   const [items,setItems]=useState<Submission[]>([]);
@@ -225,6 +221,9 @@ export function ModerationQueue({onUpdate,onAddStation,stamp=0}:{onUpdate:()=>vo
 
   const [group,setGroup]=useState('');
   const [limit,setLimit]=useState(QUEUE_PAGE);
+  const [rejecting,setRejecting]=useState('');
+  /** The station being corrected, with the station whose mast it was put on. */
+  const [editing,setEditing]=useState<{item:Submission;mast:Tower|null}|null>(null);
 
   const load=()=>{
     api<Submission[]>('/admin/queue').then(setItems).catch(e=>setError(e.message)).finally(()=>setLoading(false));
@@ -233,13 +232,26 @@ export function ModerationQueue({onUpdate,onAddStation,stamp=0}:{onUpdate:()=>vo
   // A changed station may be the one that waiting cells belong to, so they are compared again.
   useEffect(load,[stamp]);
 
-  const decide=async(id:string,action:string,towerId?:string)=>{
+  const decide=async(id:string,action:'APPROVE'|'REJECT',more:{towerId?:string;reason?:string}={})=>{
     setBusy(id);
     setError('');
     try{
-      await post('/admin/moderate',{id,action,...(towerId?{towerId}:{})});
+      await post('/admin/moderate',{id,action,...more});
       setItems(prev=>prev.filter(i=>i.id!==id));
       onUpdate();
+    }catch(e){
+      setError((e as Error).message);
+    }finally{
+      setBusy('');
+    }
+  };
+
+  const edit=async(item:Submission)=>{
+    setBusy(item.id);
+    setError('');
+    try{
+      const mast=item.data?.mastTowerId?await api<Tower>(`/towers/${encodeURIComponent(item.data.mastTowerId)}`):null;
+      setEditing({item,mast});
     }catch(e){
       setError((e as Error).message);
     }finally{
@@ -257,16 +269,21 @@ export function ModerationQueue({onUpdate,onAddStation,stamp=0}:{onUpdate:()=>vo
     </div>}
     {loading ? (
       <p className="muted">{t.filterLoading}</p>
-    ) : items.length ? <>{shown.slice(0,limit).map(item=>item.type==='CELL'?<CellSubmission key={item.id} item={item} busy={!!busy} saving={busy===item.id} stamp={stamp} onAddStation={onAddStation} onDecide={(action,towerId)=>void decide(item.id,action,towerId)}/>:<article className="moderation-item" key={item.id}>
+    ) : items.length ? <>{shown.slice(0,limit).map(item=>item.type==='CELL'?<CellSubmission key={item.id} item={item} busy={!!busy} saving={busy===item.id} stamp={stamp} onAddStation={onAddStation} onDecide={(action,more)=>void decide(item.id,action,more)}/>:<article className="moderation-item" key={item.id}>
       <div className="section-label">
-        <span>{CONTENT_LABELS[item.type] ?? (item.type==='REPORT' ? t.profileReportItem : item.type==='NEW_STATION' ? t.profileNewStationItem : item.type==='NODE_LINK' ? 'Przypisanie gNB/eNB' : t.profileOlderItem)}</span>
+        <span>{contentLabel(item.type) ?? (item.type==='REPORT' ? t.profileReportItem : item.type==='NEW_STATION' ? t.profileNewStationItem : item.type==='NODE_LINK' ? 'Przypisanie gNB/eNB' : t.profileOlderItem)}</span>
         <span>{formatDate(item.createdAt)}</span>
       </div>
+      {item.type==='AVATAR'?<h2>{item.userNick}</h2>:<>
       <h2>{item.data?.address || t.dbNoAddress} {item.data?.stationId ? `(${item.data.stationId})` : ''}</h2>
       <p>{item.userNick} · {item.data?.lat}, {item.data?.lng}</p>
-      {!CONTENT_LABELS[item.type]&&<p>{item.type==='NEW_STATION'?`${item.data?.operator} · Maszt: ${item.data?.mastType || '—'} · Komórki: ${item.data?.cells?.length || 0}`:item.type==='NODE_LINK'?`${item.data?.operator} · ${item.data?.tech==='LTE'?'eNB':'gNB'} ${item.data?.nodeId} → stacja ${item.data?.stationId || item.data?.towerId}`:(item.data?.operators?.map((op:any)=>op.name).join(' · ') || '—')}</p>}
+      </>}
+      {!contentLabel(item.type)&&<p>{item.type==='NEW_STATION'?`${item.data?.operator} · Maszt: ${item.data?.mastType || '—'} · Komórki: ${item.data?.cells?.length || 0}`:item.type==='NODE_LINK'?`${item.data?.operator} · ${item.data?.tech==='LTE'?'eNB':'gNB'} ${item.data?.nodeId} → stacja ${item.data?.stationId || item.data?.towerId}`:(item.data?.operators?.map((op:any)=>op.name).join(' · ') || '—')}</p>}
+      <PassedOn from={item.passedOn}/>
       <p>{item.data?.notes}</p>
-      {CONTENT_LABELS[item.type]&&<ContentChange item={item}/>}
+      {item.data?.editorNote&&<p>{say('Komentarz autora','Author’s comment','Коментар автора')}: {item.data.editorNote}</p>}
+      {item.data?.editedBy&&<p>{say('Poprawione przez','Corrected by','Виправлено')}: {item.data.editedBy}</p>}
+      {contentLabel(item.type)&&<ContentChange item={item}/>}
       {item.type==='NEW_STATION'&&item.data?.photos?.length>0&&<div className="moderation-photos">
         {item.data.photos.map((p:any)=><a key={p.url} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={p.caption||'Zdjęcie ze zgłoszenia'}/></a>)}
       </div>}
@@ -303,10 +320,11 @@ export function ModerationQueue({onUpdate,onAddStation,stamp=0}:{onUpdate:()=>vo
         <summary>JSON</summary>
         <pre>{JSON.stringify(item.data,null,2)}</pre>
       </details>
-      <div className="moderation-actions">
-        <button className="secondary-button" disabled={!!busy} onClick={()=>void decide(item.id,'REJECT')}><X size={16}/>{t.adminReject}</button>
-        <button className="primary-button" disabled={!!busy} onClick={()=>void decide(item.id,'APPROVE')}><Check size={16}/>{busy===item.id?t.adminSaving:CONTENT_LABELS[item.type]?'Zatwierdź':item.type==='NEW_STATION'?t.adminApprove:t.adminMarkApproved}</button>
-      </div>
+      {rejecting===item.id?<RejectReason busy={busy===item.id} onCancel={()=>setRejecting('')} onReject={reason=>void decide(item.id,'REJECT',{reason})}/>:<div className="moderation-actions">
+        <button className="secondary-button" disabled={!!busy} onClick={()=>setRejecting(item.id)}><X size={16}/>{t.adminReject}</button>
+        {item.type==='NEW_STATION'&&<button className="secondary-button" disabled={!!busy} onClick={()=>void edit(item)}><Pencil size={16}/>{say('Popraw','Edit','Виправити')}</button>}
+        <button className="primary-button" disabled={!!busy} onClick={()=>void decide(item.id,'APPROVE')}><Check size={16}/>{busy===item.id?t.adminSaving:contentLabel(item.type)?'Zatwierdź':item.type==='NEW_STATION'?t.adminApprove:t.adminMarkApproved}</button>
+      </div>}
     </article>)}
     {shown.length>limit&&<button type="button" className="secondary-button" onClick={()=>setLimit(l=>l+QUEUE_PAGE)}>{say(`Pokaż kolejne (zostało ${formatNumber(shown.length-limit)})`,`Show more (${formatNumber(shown.length-limit)} left)`,`Показати ще (залишилося ${formatNumber(shown.length-limit)})`)}</button>}
     </> : (
@@ -317,5 +335,6 @@ export function ModerationQueue({onUpdate,onAddStation,stamp=0}:{onUpdate:()=>vo
         <button className="secondary-button" onClick={load}>{t.adminRefresh}</button>
       </div>
     )}
+    {editing&&createPortal(<StationSubmissionDialog key={editing.item.id} submission={editing.item} submissionMast={editing.mast} onClose={()=>{setEditing(null);load();}} onSuccess={()=>{setEditing(null);load();onUpdate();}}/>,document.body)}
   </div>;
 }

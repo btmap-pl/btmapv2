@@ -962,6 +962,36 @@
   border: 1px solid #252932;
 }
 
+/* A submission corrected by a moderator: its author's note and the two ways to save. */
+.ss-backdrop .ss-card-head:last-child {
+  border-bottom: 0;
+}
+
+.ss-review-note {
+  margin: 0;
+  padding: 12px 16px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ss-review-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ss-backdrop .ss-review-actions button {
+  height: auto;
+  min-height: 42px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1.2;
+}
+
 .ss-photos .ss-field-error {
   padding: 0 10px 8px;
 }

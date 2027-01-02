@@ -12,7 +12,7 @@ interface PinOptions {
   highContrast: boolean;
 }
 
-const escapeHtml = (s: string) =>
+export const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 function labelFor(tower: Tower, opName: string, mode: StationLabelsMode): string {

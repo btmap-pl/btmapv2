@@ -38,13 +38,15 @@ import BaseLayer from './BaseLayer';
 import type { BasemapId } from '../lib/basemaps';
 import 'leaflet/dist/leaflet.css';
 import type { Bounds, Radioline, RadiolineChannel, Theme, Tower } from '../types';
-import { operatorColor, readStored, saveStored } from '../lib/constants';
+import { operatorColor, saveStored } from '../lib/constants';
 import { MAP_STATION_LIMIT, MAP_RADIOLINE_LIMIT } from '../../shared/mapLimits';
 import PemPlanMarkers from './PemPlanMarkers';
 import type { PemPlan } from '../../shared/pemPlans';
 import { operatorName } from '../../shared/operators';
 import { getBtsPinIcon, getBtsBadgeIcon, getSiteIcon } from './pinIcons';
-import type { AppSettings } from '../lib/settings';
+import { carriersOf, declutterSigns, getSignIcon } from './signIcon';
+import { OwnStations, type OwnStationsProps } from './OwnStations';
+import { DEFAULT_SETTINGS, MAP_VIEW_KEY, startPlace, type AppSettings } from '../lib/settings';
 
 function MapEvents({
   onBounds,
@@ -70,7 +72,7 @@ function MapEvents({
       zoom: z,
     });
     if (rememberLocation) {
-      saveStored('btmap.mapCenter', { lat: c.lat, lng: c.lng, zoom: z });
+      saveStored(MAP_VIEW_KEY, { lat: c.lat, lng: c.lng, zoom: z });
     }
   };
   useMapEvents({
@@ -88,6 +90,9 @@ function MapEvents({
   }, [map]);
   return null;
 }
+
+/** Signs are drawn from this zoom on, their plates one level closer. */
+const SIGN_ZOOM = 12;
 
 function Stations({
   items,
@@ -112,7 +117,11 @@ function Stations({
   renderer: L.Canvas;
   settings?: AppSettings;
 }) {
-  const shape = settings?.markerShape || 'dots';
+  const map = useMap();
+  const [zoom, setZoom] = useState(() => map.getZoom());
+  useMapEvents({ zoomend: () => setZoom(map.getZoom()) });
+  // From far away signs would only cover each other: dots stand in for them.
+  const shape = settings?.markerShape === 'signs' && zoom < SIGN_ZOOM ? 'dots' : settings?.markerShape || 'dots';
   const size = settings?.markerSize || 'normal';
   const labelsMode = settings?.showStationLabels || 'none';
   const highContrast = Boolean(settings?.highContrastMarkers);
@@ -130,6 +139,39 @@ function Stations({
     else if (isPickingTerrainTarget && onTerrainTargetChange) onTerrainTargetChange([t.lat, t.lng]);
     else onSelect(t);
   };
+  useEffect(() => {
+    if (shape !== 'signs') return;
+    const frame = requestAnimationFrame(() => declutterSigns(map.getPane('markerPane')!));
+    return () => cancelAnimationFrame(frame);
+  }, [map, shape, zoom, items, selected, settings]);
+
+  if (shape === 'signs') {
+    return (
+      <>
+        {[...grouped, ...singles.map(t => [t])].map(group => {
+          const head = group[0], at = group.findIndex(t => t.id === selected);
+          // A registry entry may hold several networks itself; they are all chosen with it.
+          const carriers = group.flatMap(carriersOf);
+          if (!carriers.length) carriers.push({ name: '?', number: head.stationId || '', bands: [] });
+          return (
+            <Marker
+              key={group.length > 1 ? `site-${head.siteId}` : head.id}
+              position={[head.lat, head.lng]}
+              icon={getSignIcon(carriers, head.source === 'BTMAP' ? 'ok' : 'uke', settings ?? DEFAULT_SETTINGS, { selected: at >= 0, row: group.length > 1 && at >= 0 ? group.slice(0, at).flatMap(carriersOf).length : -1, plate: zoom > SIGN_ZOOM, small: zoom < SIGN_ZOOM + 2 })}
+              zIndexOffset={at >= 0 ? 1000 : head.source === 'BTMAP' ? 100 : 0}
+              eventHandlers={{ click: e => { L.DomEvent.stopPropagation(e); pick(group[(at + 1) % group.length]); } }}
+            >
+              <Tooltip direction="top">
+                <strong>{head.address}</strong> <small style={{ opacity: 0.8, marginLeft: '4px' }}>{head.source === 'BTMAP' ? '· BTMap' : '· UKE'}</small>
+                <br />
+                {carriers.map(c => (c.number ? `${c.name} (${c.number})` : c.name)).join(' · ')}
+              </Tooltip>
+            </Marker>
+          );
+        })}
+      </>
+    );
+  }
   const siteMarkers = grouped.map(group => {
     const at = group.findIndex(t => t.id === selected);
     const head = group[0];
@@ -1467,6 +1509,7 @@ export default function MapView({
   highlightedSector,
   settings,
   coverageUrl,
+  own,
 }: {
   theme: Theme;
   basemap: BasemapId;
@@ -1493,11 +1536,13 @@ export default function MapView({
   settings?: AppSettings;
   /** Tile URL of the crowdsourced coverage layer, or undefined when it is off. */
   coverageUrl?: string;
+  /** Stations only the signed-in user sees. */
+  own?: OwnStationsProps;
 }) {
   const markers = items.slice(0, 1000);
   const visible = useMemo(() => {
     let list = markers;
-    if (selected && !list.some(t => t.id === selected.id)) {
+    if (selected && !selected.waiting && !list.some(t => t.id === selected.id)) {
       list = [...list.slice(0, 999), selected];
     }
     if (highlightedSector && !list.some(t => t.id === highlightedSector.towerId)) {
@@ -1526,15 +1571,7 @@ export default function MapView({
   }, [terrainStation, terrainAzimuth]);
 
   // Initial center & zoom from storage if rememberLocation is enabled
-  const initialView = useMemo(() => {
-    if (settings?.rememberMapLocation) {
-      const saved = readStored<{ lat: number; lng: number; zoom: number } | null>('btmap.mapCenter', null);
-      if (saved && Number.isFinite(saved.lat) && Number.isFinite(saved.lng) && Number.isFinite(saved.zoom)) {
-        return { center: [saved.lat, saved.lng] as [number, number], zoom: saved.zoom };
-      }
-    }
-    return { center: [52.2305, 21.0084] as [number, number], zoom: 12 };
-  }, []);
+  const initialView = useMemo(() => startPlace(settings), []);
 
   return (
     <MapContainer
@@ -1584,6 +1621,7 @@ export default function MapView({
         renderer={canvasRenderer}
         settings={settings}
       />
+      {own && <OwnStations {...own} theme={theme} renderer={canvasRenderer} settings={settings} neighbours={visible} />}
       <PemPlanMarkers items={pemPlans} />
 
       {/* User GPS location */}

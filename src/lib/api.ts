@@ -14,7 +14,7 @@ export async function api<T>(path:string,init:RequestInit = {}):Promise<T> {
   catch(e){if(signal.aborted)throw new DOMException('Przerwano.','AbortError');throw new Error('Nie udało się połączyć z serwerem. Spróbuj ponownie.');}
   let data:any=null, parsed=true;
   if(text){try{data=JSON.parse(text);}catch{parsed=false;}}
-  if(!response.ok||!parsed)throw new Error(data?.error || 'Nie udało się połączyć z serwerem. Spróbuj ponownie.');
+  if(!response.ok||!parsed)throw Object.assign(new Error(data?.error || 'Nie udało się połączyć z serwerem. Spróbuj ponownie.'),{code:data?.code});
   return data as T;
 }
 export const post = <T>(path:string,body:unknown) => api<T>(path,{method:'POST',body:JSON.stringify(body)});

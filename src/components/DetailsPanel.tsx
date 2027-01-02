@@ -19,6 +19,7 @@ import {
   Mountain,
   Radar,
   Compass,
+  Clock,
   History,
   ChevronRight,
   Navigation,
@@ -37,6 +38,8 @@ import { calculateEci } from '../../shared/cellValidation';
 import PemReportList from './PemReportList';
 import StationPhotos from './StationPhotos';
 import StationComments from './StationComments';
+import StationPeople from './StationPeople';
+import { stateName } from './signIcon';
 import { AzimuthsTab, OperatorTile, SameLocation } from './StationSheetParts';
 import NodeLinksSection from './NodeLinksSection';
 import StationHistoryDialog from './StationHistoryDialog';
@@ -221,11 +224,10 @@ function FieldCellTable({ tech, bands, isPl }: { tech: string; bands: Band[]; is
   );
 }
 
-function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: string) => void }) {
+export function CellDetailsBlock({ op }: { op: Operator }) {
   const { t, lang } = useI18n();
   const isPl = lang === 'pl';
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const bands = op.bands || [];
   if (!bands.length) return null;
@@ -244,16 +246,6 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
     const ib = techOrder.indexOf(b);
     return (ia >= 0 ? ia : 99) - (ib >= 0 ? ib : 99);
   });
-
-  const copyId = async (id: string) => {
-    try {
-      await navigator.clipboard.writeText(id);
-      setCopiedId(id);
-      setTimeout(() => setCopiedId(null), 2000);
-    } catch {
-      onNotice(`Skopiowano ID: ${id}`);
-    }
-  };
 
   return (
     <div className="cell-operator-group">
@@ -300,29 +292,17 @@ function CellDetailsBlock({ op, onNotice }: { op: Operator; onNotice: (msg: stri
                     <strong>{recordedModes(techBands).join(' / ')}</strong>
                   </span>
                 )}
-                {(() => {
-                  const areas = [...new Set(techBands.map(b => (tech === 'UMTS' || tech === 'GSM' ? b.lac : b.tac)).filter(v => v != null))];
-                  return areas.length === 1 ? (
-                    <span className="cell-tag">
-                      <span>{tech === 'UMTS' || tech === 'GSM' ? 'LAC' : 'TAC'}</span>
-                      <strong>{areas[0]}</strong>
+                {/* The area code of the cells; permits of the registry have none. */}
+                {!techBands.some(b => b.permit) && (() => {
+                  const old = tech === 'UMTS' || tech === 'GSM';
+                  const areas = [...new Set(techBands.map(b => (old ? b.lac : b.tac)).filter(v => v != null))];
+                  return (
+                    <span className="cell-tag" title={areas.length ? undefined : say('Nikt jeszcze nie podał', 'Nobody has given it yet', 'Ще ніхто не вказав')}>
+                      <span>{old ? 'LAC' : 'TAC'}</span>
+                      <strong>{areas.join(', ') || '—'}</strong>
                     </span>
-                  ) : null;
+                  );
                 })()}
-                {op.stationIds?.[0] && (
-                  <span
-                    className="cell-tag"
-                    onClick={e => {
-                      e.stopPropagation();
-                      void copyId(op.stationIds![0]);
-                    }}
-                    title={say("Kopiuj ID stacji", "Copy station ID")}
-                  >
-                    <span>ID</span>
-                    <strong>{op.stationIds[0]}</strong>
-                    {copiedId === op.stationIds[0] ? <Check size={12} /> : <Copy size={12} />}
-                  </span>
-                )}
               </div>
               <ChevronDown size={17} className={`cell-chevron ${isCollapsed ? 'rotated' : ''}`} />
             </button>
@@ -555,7 +535,9 @@ export default function DetailsPanel({
             </p>
             <h2 id="station-sheet-title">{tower.address || (say('Stacja bazowa', 'Base station'))}</h2>
             <p className="sh3-support">
-              {tower.source === 'BTMAP'
+              {tower.waiting
+                ? <span className="sh3-waiting"><Clock size={15} aria-hidden="true" />{stateName('wait')}</span>
+                : tower.source === 'BTMAP'
                 ? <span className="sh3-verified"><BadgeCheck size={15} aria-hidden="true" />{say('Potwierdzona w BTMap', 'Confirmed in BTMap')}</span>
                 : <span>{t.detailsSourceUke}</span>}
               <span>{isPolish ? (tower.province || 'Polska') : [tower.province, (towerCountry && say(towerCountry.name.pl, towerCountry.name.en))].filter(Boolean).join(', ')}</span>
@@ -566,10 +548,10 @@ export default function DetailsPanel({
             </p>
           </div>
           <div className="sh3-actions">
-            <button className="sh3-icon" onClick={() => void copy('link')} aria-label={copied === 'link' ? t.detailsLinkCopied : t.detailsCopyLink} title={t.detailsCopyLink}>
+            {!tower.waiting && <button className="sh3-icon" onClick={() => void copy('link')} aria-label={copied === 'link' ? t.detailsLinkCopied : t.detailsCopyLink} title={t.detailsCopyLink}>
               {copied === 'link' ? <Check size={18} /> : <Share2 size={18} />}
-            </button>
-            {onOpenCreateStation && (
+            </button>}
+            {onOpenCreateStation && !tower.waiting && (
               <button type="button" className="sh3-tonal" onClick={() => onOpenCreateStation(tower)} title={say('Zgłoś aktualizację lub edycję stacji w bazie BTMap', 'Submit an update of the station to BTMap')}>
                 {tower.source === 'BTMAP' ? <Pencil size={16} /> : <Plus size={16} />}
                 <span>{tower.source === 'BTMAP' ? (say('Edytuj', 'Edit')) : (say('Dodaj do BTMap', 'Add to BTMap'))}</span>
@@ -592,9 +574,11 @@ export default function DetailsPanel({
           {onOpenAreaEvaluation && towerCountry?.features.areaEvaluation !== false && (
             <button type="button" onClick={() => onOpenAreaEvaluation([tower.lat, tower.lng])}><Radar size={16} />{t.detailsAudit}</button>
           )}
-          {tower.createdAt && <span className="sh3-date">{tower.source === 'BTMAP' ? (say('Dodano', 'Added')) : (say('W bazie od', 'Listed'))} {formatRelativeTime(tower.createdAt, isPl)}</span>}
+          {tower.waiting ? <span className="sh3-date">{tower.waiting.mine ? say('Wysłana przez ciebie', 'Sent by you', 'Надіслана вами') : say(`Od: ${tower.waiting.nick}`, `From: ${tower.waiting.nick}`, `Від: ${tower.waiting.nick}`)}, {formatRelativeTime(tower.createdAt!, isPl)}</span> : <StationPeople key={tower.id} tower={tower} fallback={tower.createdAt
+            ? <span className="sh3-date">{tower.source === 'BTMAP' ? (say('Dodano', 'Added')) : (say('W bazie od', 'Listed'))} {formatRelativeTime(tower.createdAt, isPl)}</span>
+            : null} />}
         </div>
-        <SameLocation tower={tower} onSelect={onSelectTower} isPl={isPl} />
+        {!tower.waiting && <SameLocation tower={tower} onSelect={onSelectTower} isPl={isPl} />}
         <span className="sr-only" role="status">
           {copied === 'link' ? t.detailsLinkCopied : copied === 'gps' ? t.detailsGpsCopied : ''}
         </span>
@@ -608,7 +592,7 @@ export default function DetailsPanel({
             ['azimuths', <Compass size={15} key="i" />, say('Azymuty', 'Azimuths'), tower.azimuths?.length || 0],
             ['comments', <MessageSquare size={15} key="i" />, say('Komentarze', 'Comments'), 0],
             ['photos', <ImageIcon size={15} key="i" />, say('Zdjęcia', 'Photos'), 0],
-          ] as const).map(([key, icon, label, count]) => (
+          ] as const).filter(([key]) => !tower.waiting || (key !== 'comments' && (key !== 'photos' || tower.waiting.photos.length > 0))).map(([key, icon, label, count]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-active' : ''} onClick={() => setTab(key)}>
               {icon}<span>{label}</span>{count > 0 && <em>{count}</em>}
             </button>
@@ -619,10 +603,15 @@ export default function DetailsPanel({
         {tab === 'comments' && (
           <StationComments key={`c:${tower.id}`} tower={tower} user={user ?? null} onRequireAuth={onRequireAuth || (() => {})} onNotice={onNotice} onOpenCreateStation={onOpenCreateStation} />
         )}
-        {tab === 'photos' && (tower.source === 'BTMAP'
+        {tab === 'photos' && (tower.waiting
+          ? <div className="station-waiting-photos">{tower.waiting.photos.map(p => <a key={p.url} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={p.caption || say('Zdjęcie stacji', 'Photo of the station', 'Фото станції')} loading="lazy" /></a>)}</div>
+          : tower.source === 'BTMAP'
           ? <StationPhotos key={`g:${tower.id}`} tower={tower} user={user ?? null} onRequireAuth={onRequireAuth || (() => {})} onNotice={onNotice} variant="gallery" />
           : <p className="azimuths-empty">{say('Zdjęcia można dodawać do stacji w bazie BTMap. Ta pochodzi z rejestru UKE: utwórz z niej stację BTMap, aby dodać zdjęcia.', 'Photos can be added to stations in the BTMap database. This one comes from the UKE registry: create a BTMap station from it to add photos.')}</p>)}
         {tab === 'spec' && <>
+        {tower.waiting && <p className="station-waiting"><Clock size={17} aria-hidden="true" /><span>{tower.waiting.mine
+          ? say('Nikt jej jeszcze nie sprawdził. Widzisz ją ty i administracja. Po akceptacji zobaczą ją wszyscy.', 'Nobody has checked it yet. You and the administration can see it. Once approved, everyone will.', 'Її ще ніхто не перевірив. Бачите її ви та адміністрація. Після схвалення її побачать усі.')
+          : say('Nikt jej jeszcze nie sprawdził. Widzi ją autor zgłoszenia i administracja. Po akceptacji zobaczą ją wszyscy.', 'Nobody has checked it yet. Its author and the administration can see it. Once approved, everyone will.', 'Її ще ніхто не перевірив. Бачать її автор заявки та адміністрація. Після схвалення її побачать усі.')}</span></p>}
         {/* Photos of a BTMap station: the main one first (UKE records take none) */}
         {tower.source === 'BTMAP' && (
           <StationPhotos key={tower.id} tower={tower} user={user ?? null} onRequireAuth={onRequireAuth || (() => {})} onNotice={onNotice} variant="hero" />
@@ -744,19 +733,19 @@ export default function DetailsPanel({
               <span>{t.detailsBandsAndCells}</span>
             </div>
             {tower.operators.map(op => (
-              <CellDetailsBlock key={op.name} op={op} onNotice={onNotice} />
+              <CellDetailsBlock key={op.name} op={op} />
             ))}
           </section>
         )}
 
-        <NodeLinksSection
+        {!tower.waiting && <NodeLinksSection
           key={`${tower.id}:${nodeLinkSuggestion?.towerId === tower.id ? nodeLinkSuggestion.nodeId : ''}`}
           tower={tower}
           user={user ?? null}
           onRequireAuth={onRequireAuth || (() => {})}
           onNotice={onNotice}
           suggestion={nodeLinkSuggestion?.towerId === tower.id ? nodeLinkSuggestion : null}
-        />
+        />}
 
         {tower.notes && (
           <section className="station-sheet-notes">
@@ -768,10 +757,10 @@ export default function DetailsPanel({
           </section>
         )}
 
-        <p className="station-data-note">
+        {!tower.waiting && <p className="station-data-note">
           <Info size={15} />
           <span>{t.detailsPermitNotice}</span>
-        </p>
+        </p>}
         </>}
       </div>
 

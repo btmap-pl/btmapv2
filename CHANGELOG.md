@@ -1,5 +1,39 @@
 # Changelog BTMap
 
+## v2.3.0 (2027-01-02)
+
+Stacje z twoich tras na mapie, znaczniki z pasmami i profile.
+
+### Nowe
+- **Stacje z twoich tras na głównej mapie.** Stacje, które złapał twój telefon, a których nie ma jeszcze w bazie, są na mapie na czerwono, w oszacowanym miejscu. Po kliknięciu widać, jak dokładne jest to miejsce, kierunki sektorów i komórki. Widzisz je tylko ty i możesz je wyłączyć. W Polsce nic nie jest szacowane, bo miejsca stacji są w rejestrze UKE.
+- **Czerwone stacje dla moderatorów, za zgodą.** Kto się na to zgodzi w profilu albo przy takiej stacji, pokaże ją też moderatorom: miejsce i komórki, bez nicku i tras.
+- **Stacje do dodania.** Na mapie i w filtrach każdy widzi, ile stacji z tras wszystkich użytkowników w danym kraju nie ma jeszcze w bazie.
+- **Wybór operatora z logo** w menu nad językiem, a na telefonie nad mapą. Jedno kliknięcie zostawia stacje jednej sieci.
+- **Filtr „Potwierdzone” i „Niepotwierdzone”.** Można zaznaczyć jedno albo oba.
+- **Dodanie takiej stacji jednym kliknięciem.** „Dodaj tę stację” otwiera zwykły formularz, już wypełniony: operator, miejsce, adres, komórki z eNB, CID, PCI, EARFCN i TAC oraz azymuty. Zostaje wybrać konstrukcję i ewentualnie coś poprawić.
+- **Twoje zgłoszenia na mapie.** Stacja wysłana do sprawdzenia ma na mapie znak „Czeka na akceptację”. Widzisz ją ty, a po akceptacji wszyscy.
+- **Znaczniki z pasmami.** W Ustawieniach oprócz kółek, pinezek i etykiet można wybrać znacznik z logo sieci, numerem stacji i jej pasmami. Przy kilku sieciach na jednym maszcie każda ma swój wiersz.
+- **Kto pomógł przy stacji.** W panelu stacji widać, kto ją dodał, kto dopisał komórki, a kto zdjęcia. Osoby, których telefon zmierzył stację, są na liście tylko wtedy, gdy same się na to zgodzą.
+- **Moderatorzy.** Od 1000 punktów za przyjęte stacje, komórki i zdjęcia można w profilu poprosić o rolę moderatora. Nadaje ją administrator. Moderator sprawdza nowe stacje, komórki, zdjęcia i komentarze innych osób. Nie decyduje o własnych zgłoszeniach, nie zmienia i nie usuwa tego, co już jest w bazie, i nie widzi kont ani tras. Każdą jego decyzję administrator może cofnąć.
+- **Poprawianie zgłoszeń przed zatwierdzeniem** i **powód odrzucenia**, który autor widzi w swoim profilu.
+- **Profile użytkowników:** zdjęcie, zmiana nicku, kraj i linki do mediów społecznościowych. Kliknięcie nicku otwiera profil tej osoby.
+
+### Zmiany
+- W tabeli komórek obok 4G i 5G jest **TAC** (w 2G i 3G LAC) zamiast powtórzonego ID stacji.
+- Linia zasięgu trzyma się drogi także na zakrętach tam, gdzie pomiary wysłała nowa aplikacja za zgodą użytkownika.
+- LTE 700 MHz (B28) jest na liście pasm dla Ukrainy.
+
+### Poprawki
+- Zdjęcia JPG, którym brakuje końcówki pliku, a które galeria w telefonie pokazuje normalnie, można już dodawać.
+- Nazwy pól komórki w formularzu stacji są przetłumaczone także na tabletach i telefonach.
+- Edycja stacji nie gubi TAC komórek 5G.
+- Ciemna mapa nie świeci na biało, zanim wczytają się jej fragmenty.
+- Po odświeżeniu strony mapa wraca tam, gdzie ją zostawiono.
+- Przy logowaniu wielkość liter w adresie e-mail nie ma znaczenia.
+- Historia stacji nie pokazuje już komentarzy, które czekają na akceptację.
+- Okno ustawień mieści się na ekranie telefonu, a pasek nad mapą na ekranie tabletu.
+- Zakładka „Changelog” jest także po angielsku, a wersja 2.3.0 po ukraińsku.
+
 ## v2.2.1 (2027-01-01)
 
 Aktualizacja bezpieczeństwa.

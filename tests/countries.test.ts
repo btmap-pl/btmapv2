@@ -9,7 +9,7 @@ import { getTowers } from '../server/query.ts';
 import { countryAt } from '../shared/countries.ts';
 import { splitAddress } from '../shared/address.ts';
 import { addCoverage, coverageStats, ensureCoverageSchema } from '../server/coverage.ts';
-import { validateStationSubmission } from '../shared/cellValidation.ts';
+import { getAvailableBandsForOperator, validateStationSubmission } from '../shared/cellValidation.ts';
 import { parseCellSearch } from '../shared/cellSearch.ts';
 import { bandOfChannel } from '../shared/radioBands.ts';
 
@@ -118,6 +118,14 @@ test('ukraine is told apart from its neighbours and takes coverage', () => {
   assert.deepEqual(stats.operators.map(o => o.operator), ['Kyivstar', 'Vodafone UA', 'lifecell']);
   assert.equal(coverageStats(db, 'PL').measured.cells, 0);
   db.close();
+});
+
+test('the form offers the LTE bands of the country where the station stands', () => {
+  const lte = (operator: string, lat: number, lng: number) => getAvailableBandsForOperator(operator, 'LTE', countryAt(lat, lng)).map(b => b.bandCode);
+  const kyiv = lte('Kyivstar', 50.45, 30.52);
+  assert.ok(kyiv.includes('b28') && kyiv.includes('b40'));
+  assert.ok(!kyiv.includes('b20')); // 800 MHz carries no LTE in Ukraine
+  assert.ok(lte('Orange', 52.23, 20.99).includes('b20'));
 });
 
 test('station addresses split into town and street, with or without a county code', () => {

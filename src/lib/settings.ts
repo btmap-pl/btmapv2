@@ -1,4 +1,4 @@
-export type MarkerShape = 'dots' | 'pins' | 'badges';
+export type MarkerShape = 'dots' | 'pins' | 'badges' | 'signs';
 export type MarkerSize = 'compact' | 'normal' | 'large';
 export type StationLabelsMode = 'none' | 'id' | 'full';
 export type CoordFormat = 'DD' | 'DMS';
@@ -10,6 +10,11 @@ export interface AppSettings {
   markerSize: MarkerSize;
   showStationLabels: StationLabelsMode;
   highContrastMarkers: boolean;
+  /** What a sign shows: the network's logo or the colour of the station's state, then the plate's lines. */
+  signIcon: 'logo' | 'status';
+  signNumber: boolean;
+  signBands: boolean;
+  signState: boolean;
   azimuthOpacity: AzimuthOpacity;
   azimuthLength: AzimuthLength;
   coordFormat: CoordFormat;
@@ -23,6 +28,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   markerSize: 'normal',
   showStationLabels: 'none',
   highContrastMarkers: false,
+  signIcon: 'logo',
+  signNumber: true,
+  signBands: true,
+  signState: true,
   azimuthOpacity: 0.45,
   azimuthLength: 'normal',
   coordFormat: 'DD',
@@ -42,6 +51,20 @@ export function readSettings(): AppSettings {
   } catch {
     return DEFAULT_SETTINGS;
   }
+}
+
+export const MAP_VIEW_KEY = 'btmap.mapCenter';
+export interface MapPlace { center: [number, number]; zoom: number }
+
+/** Where the map opens: the place it was left at, if the user wants that remembered, else Warsaw. */
+export function startPlace(settings?: Pick<AppSettings, 'rememberMapLocation'>): MapPlace {
+  try {
+    const saved = settings?.rememberMapLocation ? JSON.parse(localStorage.getItem(MAP_VIEW_KEY) || 'null') : null;
+    if (saved && [saved.lat, saved.lng, saved.zoom].every(Number.isFinite)) return { center: [saved.lat, saved.lng], zoom: saved.zoom };
+  } catch {
+    // unreadable: start afresh
+  }
+  return { center: [52.2305, 21.0084], zoom: 12 };
 }
 
 export function saveSettings(settings: AppSettings): void {

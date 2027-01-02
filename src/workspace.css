@@ -176,6 +176,10 @@
   .map-workspace.has-details .basemap-trigger,.map-workspace.has-drawer .basemap-trigger { min-width:0; }
   .map-workspace.has-details .basemap-trigger>span,.map-workspace.has-drawer .basemap-trigger>span { display:none; }
 }
+@media (max-width:960px) and (min-width:761px) {
+  .map-searchbar,.map-searchbar.search-active,.map-searchbar:has(.search-container:focus-within) { left:18px; right:18px; width:auto; }
+  .map-hud { top:78px; }
+}
 @media (max-width:760px) {
   .app-layout { min-width:320px; }
   .app-sidebar,.nav-compact .app-sidebar { position:fixed; inset:0 auto 0 0; width:224px; z-index:1000; padding:24px 14px; transform:translateX(-100%); visibility:hidden; transition:transform .2s ease-out,visibility .2s; }
@@ -991,8 +995,8 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #0284c7, #06b6d4);
-  color: #fff;
+  background: var(--accent-soft);
+  color: var(--accent-text);
   font-size: 10.5px;
   font-weight: 800;
   display: flex;
@@ -1162,3 +1166,6 @@
     padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+/* What shows while tiles load: the ground colour of the dark map, not Leaflet's light grey. */
+[data-theme='dark'] .leaflet-container { background: #050506; }

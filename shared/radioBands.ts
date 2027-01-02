@@ -81,3 +81,19 @@ export function channelMhz(tech: string, channel: number | null | undefined): nu
   }
   return null;
 }
+
+/** The code of a cell's band the way people write it, "B3" or "n78": from the band as entered, its channel or its frequency. */
+export function bandCode(tech: string, band: string | null | undefined, channel?: number | null): string | null {
+  const t = tech.toUpperCase(), nr = t === '5G' || t === 'NR';
+  if (!nr && t !== 'LTE') return null;
+  const named = String(band ?? '').match(/(?:^|\()\s*([bn])(\d{1,3})\b/i)?.[2];
+  if (named) return (nr ? 'n' : 'B') + named;
+  const heard = bandOfChannel(t, channel)?.code.slice(1);
+  if (heard) return (nr ? 'n' : 'B') + heard;
+  // The registry gives the frequency only.
+  const mhz = Number(String(band ?? '').match(/\d{3,5}/)?.[0]);
+  const number = (nr
+    ? { 700: 28, 800: 20, 900: 8, 1800: 3, 2100: 1, 2600: 38, 3500: 78, 3600: 78, 26000: 258 }
+    : { 700: 28, 800: 20, 900: 8, 1800: 3, 2100: 1, 2600: 7 } as Record<number, number>)[mhz];
+  return number ? (nr ? 'n' : 'B') + number : null;
+}

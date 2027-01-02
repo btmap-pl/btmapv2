@@ -115,6 +115,8 @@ test('real session, validation, comments and admin moderation work end to end',a
     assert.equal(JSON.stringify(db.prepare('SELECT * FROM towers ORDER BY id').all()),before);
     assert.equal((await request('/auth/logout',{})).status,200);assert.equal(await (await request('/auth/me')).json(),null);
     const login=await request('/auth/login',{email:'test@example.com',password:'long-password-123'});assert.equal(login.status,200);
+    // A phone writes the first letter large by itself.
+    for(const email of ['Test@example.com','TESTER','tester'])assert.equal((await request('/auth/login',{email,password:'long-password-123'})).status,200,email);
   }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));db.close();}
 });
 

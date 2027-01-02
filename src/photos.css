@@ -107,7 +107,19 @@ button.sp-main:hover { background: rgba(255,201,77,.14); }
 .moderation-content p { margin: 0 0 6px; font-size: 13px; }
 .moderation-quote { padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--surface-alt); border-radius: 0 10px 10px 0; }
 .moderation-quote.is-removed { border-left-color: var(--danger); text-decoration: line-through; opacity: .8; }
-@media (max-width: 640px) { .moderation-content { flex-direction: column; } .moderation-content a { width: 100%; } }
+.moderation-content.is-avatar a { width: 128px; border-radius: 50%; }
+.moderation-content.is-avatar img { aspect-ratio: 1; }
+@media (max-width: 640px) { .moderation-content:not(.is-avatar) { flex-direction: column; } .moderation-content a { width: 100%; } }
+/* Refusing a submission, and the reason as its author reads it. */
+.reject-reason { margin-top: 20px; }
+.reject-reason label { display: block; }
+.reject-reason label span { display: block; margin-bottom: 8px; font-weight: 600; }
+.reject-reason textarea { width: 100%; }
+.moderation-item .reject-reason p { margin: 8px 0 0; font-size: 12px; }
+.reject-reason .moderation-actions { margin-top: 14px; }
+.submission-reason { display: block; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.submission-list .submission-reason { color: var(--text); font-size: 11px; line-height: 1.45; }
+@media (max-width: 640px) { .moderation-actions { flex-wrap: wrap; } }
 .moderation-photos { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .moderation-photos a { display: block; width: 140px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
 .moderation-photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; }

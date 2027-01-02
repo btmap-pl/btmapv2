@@ -28,14 +28,21 @@ import {askedOfTrack, btmapId, cellSubmission, checkCells, cleanAsked, storedCel
 import {cleanNodeLinkRequest, resolveNodeLink, saveNodeLink, withNodeLinks, getNearestTowers} from './nodeLinks.ts';
 import { countryAt } from '../shared/countries.ts';
 import { addTracks, contributors, countCoverage, deleteAllTracks, deleteTrack, ensureTrackSchema, getTrack, listTracks, recentTracks, trackOfNetwork } from './tracks.ts';
+import {routeStations, waitingStations} from './routeStations.ts';
+import {foundStations} from './foundStations.ts';
 import { matchTrackStations, heardAt } from './trackStations.ts';
 import { describeCell, diffCells, stampCells } from '../shared/cellStamps.ts';
 import { ensureGoogleSchema, googleAccount, googleKeys as defaultGoogleKeys, verifyGoogleIdToken, type GoogleKeyProvider } from './googleAuth.ts';
 import { contentModeration, ensureContentSchema, isContentType } from './content.ts';
+import { ensureModeratorSchema, hiddenStation, registerModeratorRoutes, type Applied } from './moderators.ts';
+import { pointsFor, REASON_TEXT, type ReasonCode } from '../shared/moderation.ts';
+import { AUTHOR_PHOTO, ensureProfileSchema, registerProfileRoutes, shownProfile } from './profile.ts';
+import { cleanNick } from '../shared/profile.ts';
+import { stationPeople } from './people.ts';
 import { registerAdminRoutes, type SyncJobs } from './admin.ts';
 
 type User = { id: string; email: string; nick: string; role: string; points: number; level: number };
-const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level, inRanking:Boolean(user.inRanking) });
+const publicUser = (user: Record<string, unknown>) => ({ id:user.id, email:user.email, nick:user.nick, role:user.role, points:user.points, level:user.level, inRanking:Boolean(user.inRanking), showHelp:Boolean(user.showHelp), shareFound:Boolean(user.shareFound), ...(user.role==='MODERATOR'&&user.modSuspendedAt?{modSuspended:true}:{}), ...shownProfile(user), avatarPending:user.avatarPending??null });
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 const text = (value: unknown, max = 500) => typeof value === 'string' ? value.trim().slice(0,max) : '';
 /** The released version, read from package.json so it is stated in one place. */
@@ -75,11 +82,11 @@ export function createApp(
   const pemPlans=si2pem?.plans||createPemPlansService(db);
   const getPemPdf=createPemPdfService(getPemReports,db);
   app.disable('x-powered-by');
-  // Only the photo comment endpoint accepts large bodies; everything else stays small.
+  // Only the endpoints that take photos accept large bodies; everything else stays small.
   const jsonBody = express.json({ limit: MAX_JSON_BODY_BYTES });
   const photoBody = express.json({ limit: MAX_PHOTO_BODY_BYTES });
   const trackBody = express.json({ limit: MAX_TRACK_BODY_BYTES });
-  app.use((req, res, next) => (/^\/api\/towers\/[^/]+\/(comments|photos)\/?$/.test(req.path) || req.path === '/api/submit' ? photoBody : /^\/api\/tracks\/?$/.test(req.path) ? trackBody : jsonBody)(req, res, next));
+  app.use((req, res, next) => (/^\/api\/towers\/[^/]+\/(comments|photos)\/?$/.test(req.path) || /^\/api\/admin\/queue\/[^/]+\/?$/.test(req.path) || req.path === '/api/submit' ? photoBody : /^\/api\/tracks\/?$/.test(req.path) ? trackBody : jsonBody)(req, res, next));
   app.use((req,res,next) => {
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cache-Control','no-store');
@@ -128,8 +135,8 @@ export function createApp(
   const areaLimit = limiter(30,600000);
   app.get('/api/auth/me',(req,res)=>{ const user=currentUser(req); res.json(user?publicUser(user):null); });
   app.post('/api/auth/register',rateLimit,async(req,res)=>{
-    const email=text(req.body.email,254).toLowerCase(), nick=text(req.body.nick,40), password=text(req.body.password,128);
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || nick.length<2 || password.length<10) return res.status(400).json({error:'Podaj poprawny e-mail, nazwę (min. 2 znaki) i hasło (min. 10 znaków).'});
+    const email=text(req.body.email,254).toLowerCase(), nick=cleanNick(text(req.body.nick,40)), password=text(req.body.password,128);
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !nick || password.length<10) return res.status(400).json({error:'Podaj poprawny e-mail, nazwę (min. 2 znaki) i hasło (min. 10 znaków).'});
     if(db.prepare('SELECT id FROM users WHERE email=? COLLATE NOCASE').get(email)) return res.status(409).json({error:'Ten adres e-mail ma już konto.'});
     if(db.prepare('SELECT id FROM users WHERE nick=? COLLATE NOCASE').get(nick)) return res.status(409).json({error:'Ta nazwa użytkownika jest już zajęta.'});
     const id=randomUUID(), hash=await bcrypt.hash(password,12);
@@ -138,7 +145,8 @@ export function createApp(
   });
   app.post('/api/auth/login',rateLimit,async(req,res)=>{
     const ident=text(req.body.email,254);
-    const user=db.prepare('SELECT * FROM users WHERE (email=? OR nick=?) COLLATE NOCASE').get(ident,ident) as Record<string,unknown> | undefined;
+    // Phones start a word with a capital letter, so the case of an e-mail or nick does not matter.
+    const user=db.prepare('SELECT * FROM users WHERE email=? COLLATE NOCASE OR nick=? COLLATE NOCASE ORDER BY nick=? DESC').get(ident,ident,ident) as Record<string,unknown> | undefined;
     if(!user?.password || !await bcrypt.compare(text(req.body.password,128),String(user.password))) return res.status(401).json({error:'Nieprawidłowy login, e-mail lub hasło.'});
     if(user.role==='BLOCKED') return res.status(403).json({error:BLOCKED});
     setSession(res,String(user.id)); res.json(publicUser(user));
@@ -193,6 +201,18 @@ export function createApp(
   app.get('/api/tracks/heard',requireUser,(req,res)=>{try{
     res.json(heardAt(recentTracks(db,String(res.locals.user.id)),text(req.query.cell,40),text(req.query.plmn,6)||null));
   }catch(e){serverError(res,e,'Błąd odczytu pomiarów stacji.');}});
+  // Stations of the user's own routes that BTMap does not have yet; ?station= asks for one, e.g. 25503|73310.
+  app.get('/api/my/route-stations',requireUser,limiter(240,3600000,byAccount),(req,res)=>{try{
+    res.json(routeStations(db,String(res.locals.user.id),text(req.query.station,20)||undefined));
+  }catch(e){serverError(res,e,'Błąd odczytu stacji z tras.');}});
+  // Of all routes: a number for everybody, and for moderators the stations of users who agreed to show them.
+  const found=foundStations(db);
+  app.get('/api/found-stations/count',(_req,res)=>{try{res.json({countries:found.counts()});}catch(e){serverError(res,e,'Błąd odczytu stacji z tras.');}});
+  app.get('/api/found-stations',requireUser,limiter(240,3600000,byAccount),(_req,res)=>{
+    const {role,modSuspendedAt}=res.locals.user;
+    if(role!=='ADMIN'&&(role!=='MODERATOR'||modSuspendedAt))return res.status(403).json({error:'Te stacje widzą tylko moderatorzy.',code:'role'});
+    try{res.json(found.shared());}catch(e){serverError(res,e,'Błąd odczytu stacji z tras.');}
+  });
   app.get('/api/tracks/:id',requireUser,(req,res)=>{const track=getTrack(db,String(res.locals.user.id),String(req.params.id));if(!track)return res.status(404).json({error:'Nie znaleziono trasy.'});res.json(track);});
   // The stations of the route's cells; ?plmn= picks a SIM's network, ?operator= names one the route does not know.
   app.get('/api/tracks/:id/stations',requireUser,(req,res)=>{try{
@@ -367,6 +387,9 @@ export function createApp(
     const rows=db.prepare("SELECT * FROM towers WHERE siteId=? AND id<>? AND source='BTMAP' AND status='APPROVED' ORDER BY id LIMIT 20").all(row.siteId,String(req.params.id));
     res.json({items:rows.map(r=>normalizeTower(r,getNewEntryWindow(db)))});
   });
+  app.get('/api/towers/:id/people',(req,res)=>{try{
+    res.json({items:stationPeople(db,String(req.params.id))});
+  }catch(e){serverError(res,e,'Błąd odczytu osób, które pomogły przy stacji.');}});
   app.get('/api/towers/:id',(req,res)=>{const row=db.prepare("SELECT * FROM towers WHERE id=? AND status='APPROVED' ").get(String(req.params.id)); if(!row)return res.status(404).json({error:'Nie znaleziono stacji.'});res.json(withNodeLinks(db,withAzimuths(db,withPemCounts(db,[normalizeTower(row,getNewEntryWindow(db))])))[0]);});
   app.get('/api/towers/:id/node-links',(req,res)=>{const row=db.prepare("SELECT id,stationId,operators FROM towers WHERE id=? AND status='APPROVED'").get(String(req.params.id)); if(!row)return res.status(404).json({error:'Nie znaleziono stacji.'}); res.json((withNodeLinks(db,[row])[0] as {nodeLinks?:unknown[]}).nodeLinks??[]);});
   app.get('/api/towers/:id/pem-reports',async(req,res)=>{
@@ -446,13 +469,15 @@ export function createApp(
   // Station Comments & Field Photos. What users add, edit or delete waits for an administrator
   // (server/content.ts); a waiting comment or photo is shown only to its author.
   ensureContentSchema(db);
+  ensureProfileSchema(db);
+  ensureModeratorSchema(db);
   const content = contentModeration(db);
   const isAdminUser = (res: Response) => res.locals.user.role === 'ADMIN';
   const viewerNick = (req: Request) => String(currentUser(req)?.nick ?? '');
   const actor = (res: Response) => ({ id: String(res.locals.user.id), nick: String(res.locals.user.nick) });
 
   /** Saves an uploaded image as WebP under data/uploads; returns its URL, or an error for the client. */
-  const storeImage = async (imageBase64: string, id: string): Promise<{ url: string } | { error: string }> => {
+  const storeImage = async (imageBase64: string, id: string, square?: number): Promise<{ url: string } | { error: string }> => {
     const raw = imageBase64.match(/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/)?.[1] ?? imageBase64;
     const buffer = Buffer.from(raw, 'base64');
     if (buffer.length > MAX_PHOTO_BYTES) return { error: 'Zdjęcie przekracza dopuszczalny rozmiar 15 MB.' };
@@ -460,8 +485,14 @@ export function createApp(
     if (!existsSync(uploadsDir)) mkdirSync(uploadsDir, { recursive: true });
     const filePath = resolve(uploadsDir, `${id}.webp`);
     try {
-      // Auto-orient from EXIF, downscale phone-camera sizes, compress to WebP.
-      await sharp(buffer).rotate().resize({ width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82, effort: 4 }).toFile(filePath);
+      // Auto-orient from EXIF, downscale phone-camera sizes, compress to WebP. A JPEG without its last
+      // bytes opens in every gallery, so it is taken here as well; a file that is no photo still fails.
+      const upright = sharp(buffer, { failOn: 'none' }).rotate();
+      // A profile photo is small and square; finer colour edges cost it little.
+      await (square
+        ? upright.resize({ width: square, height: square, fit: 'cover' }).webp({ quality: 84, effort: 6, smartSubsample: true })
+        : upright.resize({ width: 1920, height: 1920, fit: 'inside', withoutEnlargement: true }).webp({ quality: 82, effort: 4 })
+      ).toFile(filePath);
     } catch {
       // Not an image, or a format the decoder cannot read: the sender's problem, not a server fault.
       try { unlinkSync(filePath); } catch { /* nothing was written */ }
@@ -470,7 +501,7 @@ export function createApp(
     return { url: `/api/uploads/${id}.webp` };
   };
   const btmapTower = (towerId: string) => {
-    const tower = db.prepare('SELECT id, source FROM towers WHERE id=?').get(towerId) as { id: string; source: string } | undefined;
+    const tower = db.prepare("SELECT id, source FROM towers WHERE id=? AND status<>'HIDDEN'").get(towerId) as { id: string; source: string } | undefined;
     if (!tower) return { status: 404, error: 'Nie znaleziono stacji.' };
     // Only stations of the BTMap database take comments and photos, not raw UKE permits.
     if (tower.source !== 'BTMAP' && tower.source !== 'User') return { status: 403, error: 'Komentarze i zdjęcia można dodawać wyłącznie do stacji w bazie BTMap. Stacje z surowego rejestru UKE ich nie obsługują.' };
@@ -479,7 +510,7 @@ export function createApp(
   const PENDING_NOTE = 'Czeka na akceptację administratora.';
 
   app.get('/api/towers/:id/comments', (req, res) => {
-    res.json(db.prepare("SELECT * FROM comments WHERE towerId=? AND (status='APPROVED' OR userNick=?) ORDER BY createdAt DESC LIMIT 200").all(String(req.params.id), viewerNick(req)));
+    res.json(db.prepare(`SELECT c.*, ${AUTHOR_PHOTO} FROM comments c WHERE c.towerId=? AND (c.status='APPROVED' OR (c.status='PENDING' AND c.userNick=?)) ORDER BY c.createdAt DESC LIMIT 200`).all(String(req.params.id), viewerNick(req)));
   });
 
   app.post('/api/towers/:id/comments', requireUser, commentLimit, async (req, res) => {
@@ -534,10 +565,11 @@ export function createApp(
 
   // ---- Station photos: a gallery with one main photo, a caption and the month it was taken ----
   app.get('/api/towers/:id/photos', (req, res) => res.json(
-    db.prepare("SELECT * FROM photos WHERE towerId=? AND (status='APPROVED' OR userNick=?) ORDER BY status='APPROVED' DESC, isMain DESC, COALESCE(takenAt, substr(createdAt,1,7)) DESC, createdAt DESC")
+    db.prepare(`SELECT c.*, ${AUTHOR_PHOTO} FROM photos c WHERE c.towerId=? AND (c.status='APPROVED' OR (c.status='PENDING' AND c.userNick=?)) ORDER BY c.status='APPROVED' DESC, c.isMain DESC, COALESCE(c.takenAt, substr(c.createdAt,1,7)) DESC, c.createdAt DESC`)
       .all(String(req.params.id), viewerNick(req))
       .map(p => ({ ...p, isMain: Boolean(p.isMain) })),
   ));
+  registerProfileRoutes(app, db, { requireUser, limit: limiter(30, 3600000, byAccount), publicUser, storeImage, content, log, newId: randomUUID });
   /** "YYYY-MM", not in the future; '' clears it, anything else is invalid (undefined). */
   const takenMonth = (value: unknown): string | null | undefined => {
     if (value === null || value === '') return null;
@@ -592,6 +624,8 @@ export function createApp(
     }
     // An administrator's edit, or one to a photo still waiting for approval, applies at once.
     if (isAdminUser(res) || photo.status !== 'APPROVED') {
+      // Whoever checks the photo has to see the words it will be published with.
+      if (photo.status !== 'APPROVED' && !content.correctWaiting(photo, changes) && !isAdminUser(res)) return res.status(409).json({ error: 'Tego zdjęcia nie można teraz zmienić.' });
       if (changes.caption !== undefined) db.prepare('UPDATE photos SET caption=? WHERE id=?').run(changes.caption || null, photo.id);
       if (changes.takenAt !== undefined) db.prepare('UPDATE photos SET takenAt=? WHERE id=?').run(changes.takenAt, photo.id);
       return res.json(publicPhoto(photo.id));
@@ -657,18 +691,18 @@ export function createApp(
     return Object.keys(diff).length ? diff : undefined;
   };
   // Publishes a reviewed station as a BTMap record. The UKE permit row it was based on is never modified.
-  const publishStation = (clean: StationData, userNick: string, titles: { updated: string; created: string }) => {
+  const publishStation = (clean: StationData, userNick: string, titles: { updated: string; created: string }, /** The hidden record of a taken-back approval, used again. */ hidden: string | null = null) => {
     if (!clean.operator || !Number.isFinite(clean.lat) || !Number.isFinite(clean.lng)) {
       throw new Error('Zgłoszenie nie zawiera operatora lub poprawnych współrzędnych stacji.');
     }
     // A BTMap station is updated in place; a registry station gets its BTMap counterpart.
     const newId = clean.sourceTowerId
       ? (clean.sourceTowerId.startsWith('BTMAP_') ? clean.sourceTowerId : 'BTMAP_' + clean.sourceTowerId.replace(/^UKE_/, ''))
-      : ('BTMAP_' + randomUUID().slice(0, 12));
+      : hidden ?? ('BTMAP_' + randomUUID().slice(0, 12));
     // The BTMap record as it was before this save (none for a new station), for the history.
-    const existing = db.prepare('SELECT stationId, address, mastType, owner, height, notes, lat, lng, operators FROM towers WHERE id=?').get(newId) as Record<string, unknown> | undefined;
+    const existing = db.prepare('SELECT stationId, address, mastType, owner, height, notes, lat, lng, operators FROM towers WHERE id=? AND status<>\'HIDDEN\'').get(newId) as Record<string, unknown> | undefined;
     // Cells as they were before this save: the BTMap record, or the registry station it starts from.
-    const previousRow = (db.prepare('SELECT operators FROM towers WHERE id=?').get(newId)
+    const previousRow = (db.prepare("SELECT operators FROM towers WHERE id=? AND status<>'HIDDEN'").get(newId)
       ?? (clean.sourceTowerId ? db.prepare('SELECT operators FROM towers WHERE id=?').get(clean.sourceTowerId) : undefined)) as { operators?: string } | undefined;
     let previousCells: Array<Record<string, unknown>> | null = null;
     if (previousRow) {
@@ -714,6 +748,9 @@ export function createApp(
         mastType, owner, height, notes, source, addedBy, status, createdAt, country, siteId
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'BTMAP', ?, 'APPROVED', ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
+        addedBy = CASE WHEN towers.status='HIDDEN' THEN excluded.addedBy ELSE towers.addedBy END,
+        createdAt = CASE WHEN towers.status='HIDDEN' THEN excluded.createdAt ELSE towers.createdAt END,
+        status = 'APPROVED',
         siteId = COALESCE(excluded.siteId, towers.siteId),
         stationId = excluded.stationId,
         address = excluded.address,
@@ -773,55 +810,60 @@ export function createApp(
     if (!Array.isArray(photos) || !photos.length) return;
     const now = new Date().toISOString();
     for (const p of photos as Array<{ url: string; caption?: string | null }>) {
-      if (typeof p?.url !== 'string' || db.prepare('SELECT 1 FROM photos WHERE url=?').get(p.url)) continue;
+      if (typeof p?.url !== 'string') continue;
+      // There already when the station was published before and the decision taken back.
+      if (db.prepare('SELECT 1 FROM photos WHERE url=?').get(p.url)) { db.prepare("UPDATE photos SET status='APPROVED' WHERE url=? AND towerId=? AND status='PENDING'").run(p.url, towerId); continue; }
       db.prepare("INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, isMain, status) VALUES (?,?,?,?,?,?,0,'APPROVED')")
         .run(randomUUID(), towerId, userNick, p.url, p.caption ?? null, now);
     }
     content.ensureMain(towerId);
   };
 
+  /** A sent station as the queue keeps it, or what is wrong with it. Its photos are stored apart. */
+  const cleanStation=(data:Record<string,any>)=>{
+    const azimuths=Array.isArray(data.azimuths)?data.azimuths.map(Number):[];
+    const technologies=Array.isArray(data.technologies)?data.technologies:[];
+    const station={
+      operator:text(data.operator,50),
+      stationId:text(data.stationId,50),
+      address:text(data.address,300),
+      province:text(data.province,50),
+      lat:Number(data.lat),
+      lng:Number(data.lng),
+      mastType:text(data.mastType,100),
+      owner:text(data.owner,100),
+      notes:text(data.notes,2000),
+      azimuths,
+      technologies,
+    };
+    const validation=validateStationSubmission({...station,height:Number(data.height)||undefined,cells:Array.isArray(data.cells)?data.cells:[]});
+    if(!validation.valid){
+      const error=Object.values(validation.stationErrors)[0]||
+        Object.values(validation.cellErrors).flatMap(e=>Object.values(e))[0]||
+        'Formularz zawiera błędy walidacji.';
+      return {error,details:validation};
+    }
+    return {clean:{
+      ...station,
+      height:Number(data.height)||null,
+      cells:data.cells,
+      sourceTowerId:text(data.sourceTowerId,200)||null,
+      mastTowerId:text(data.mastTowerId,200)||null,
+      // For the moderator; a published station has no place for these.
+      name:text(data.name,200)||undefined,
+      backhaul:text(data.backhaul,50)||undefined,
+      mastDescription:text(data.mastDescription,500)||undefined,
+      editorNote:text(data.editorNote,2000)||undefined,
+      photos:[] as Array<{ url: string; caption: string | null }>,
+    }};
+  };
+
   app.post('/api/submit',requireUser,submitLimit,async(req,res)=>{
     const type=req.body.type, data=req.body.data || {};
     if(type==='NEW_STATION'){
-      const validation=validateStationSubmission({
-        operator:text(data.operator,50),
-        stationId:text(data.stationId,50),
-        address:text(data.address,300),
-        province:text(data.province,50),
-        lat:Number(data.lat),
-        lng:Number(data.lng),
-        mastType:text(data.mastType,100),
-        owner:text(data.owner,100),
-        height:Number(data.height)||undefined,
-        notes:text(data.notes,2000),
-        azimuths:Array.isArray(data.azimuths)?data.azimuths.map(Number):[],
-        technologies:Array.isArray(data.technologies)?data.technologies:[],
-        cells:Array.isArray(data.cells)?data.cells:[],
-      });
-      if(!validation.valid){
-        const firstErr=Object.values(validation.stationErrors)[0]||
-          Object.values(validation.cellErrors).flatMap(e=>Object.values(e))[0]||
-          'Formularz zawiera błędy walidacji.';
-        return res.status(400).json({error:firstErr,details:validation});
-      }
-      const clean={
-        operator:text(data.operator,50),
-        stationId:text(data.stationId,50),
-        address:text(data.address,300),
-        province:text(data.province,50),
-        lat:Number(data.lat),
-        lng:Number(data.lng),
-        mastType:text(data.mastType,100),
-        owner:text(data.owner,100),
-        height:Number(data.height)||null,
-        notes:text(data.notes,2000),
-        azimuths:Array.isArray(data.azimuths)?data.azimuths.map(Number):[],
-        technologies:Array.isArray(data.technologies)?data.technologies:[],
-        cells:data.cells,
-        sourceTowerId:text(data.sourceTowerId,200)||null,
-        mastTowerId:text(data.mastTowerId,200)||null,
-        photos:[] as Array<{ url: string; caption: string | null }>,
-      };
+      const checked=cleanStation(data);
+      if('error' in checked) return res.status(400).json(checked);
+      const clean=checked.clean;
       const stored=await storeSubmissionPhotos(data.photos);
       if('error' in stored) return res.status(400).json({error:stored.error});
       clean.photos=stored.photos;
@@ -899,14 +941,14 @@ export function createApp(
     }catch(e){db.exec('ROLLBACK');throw e;}
   }catch(e){serverError(res,e,'Nie udało się wysłać zgłoszeń.');}});
   /** Puts one reviewed cell on its station: the one its number names, or the one the moderator picked. Returns the station. */
-  const publishCell=(data:CellSubmission,picked:string,userNick:string)=>{
+  const publishCell=(data:CellSubmission,picked:string,userNick:string):Applied=>{
     const asked=cleanAsked(data.asked);
     if(!asked)throw new Error('Zgłoszenie nie zawiera poprawnej komórki.');
     const [now]=checkCells(db,[asked]);
     const named=now.station?.kind==='exact'?now.station.id:data.towerId;
     const target=picked||named;
     if(!target)throw new Error('Wybierz stację, do której należy ta komórka.');
-    if(now.status==='known'&&named&&btmapId(target)===btmapId(named))return named;
+    if(now.status==='known'&&named&&btmapId(target)===btmapId(named))return {towerId:named};
     const tower=db.prepare("SELECT * FROM towers WHERE id IN (?,?) AND status='APPROVED' ORDER BY id=? DESC LIMIT 1").get(btmapId(target),target,btmapId(target)) as Record<string,unknown>|undefined;
     if(!tower)throw new Error('Nie znaleziono stacji w bazie.');
     const operators=JSON.parse(String(tower.operators||'[]')) as Array<{name?:string;bands?:Array<Record<string,unknown>>}>;
@@ -916,88 +958,135 @@ export function createApp(
     const cell={...storedCell(asked,db,{id:String(tower.id)}),...(data.cell.azimuth!==undefined?{azimuth:data.cell.azimuth}:{})};
     const cells=withCell(op.bands??[],cell);
     const title=`Komórka z logu: ${describeCell(cells.find(c=>c.tech===cell.tech&&Number(c.cellId)===cell.cellId&&Number(c.nodeId)===cell.nodeId)??cell)}`;
-    return publishStation({
+    const created=!db.prepare("SELECT 1 FROM towers WHERE id=? AND status='APPROVED'").get(btmapId(String(tower.id)));
+    const towerId=publishStation({
       operator:String(op.name),stationId:String(tower.stationId??''),address:String(tower.address??''),province:String(tower.province??''),lat:Number(tower.lat),lng:Number(tower.lng),
       mastType:String(tower.mastType??''),owner:String(tower.owner??''),height:Number(tower.height)||null,notes:String(tower.notes??''),
       cells,sourceTowerId:String(tower.id),
     },userNick,{updated:title,created:title});
+    return {towerId,created,operator:String(op.name),cell,before:(op.bands??[]).find((b,i)=>cells[i]!==b)??null};
   };
-  app.get('/api/my/submissions',requireUser,(_req,res)=>res.json(db.prepare("SELECT id,type,status,createdAt,CASE WHEN type='CELL' THEN data END AS data FROM queue WHERE userId=? ORDER BY createdAt DESC").all(res.locals.user.id)
-    .map(({data,...r})=>data?{...r,title:describeCell(JSON.parse(String(data)).cell)}:r)));
+  /** The reason in one sentence for clients that know no codes, and its parts for the page, which translates them. */
+  const why=(reason:unknown,code:unknown)=>{const label=REASON_TEXT[String(code) as ReasonCode]?.[0];return label?{reason:[label,reason].filter(Boolean).join('. '),reasonCode:code,reasonText:reason??null}:reason?{reason}:{};};
+  app.get('/api/my/submissions',requireUser,(_req,res)=>res.json(db.prepare('SELECT id,type,status,createdAt,reason,reasonCode,data FROM queue WHERE userId=? ORDER BY createdAt DESC').all(res.locals.user.id)
+    .map(({data,reason,reasonCode,...r})=>{
+      const d=JSON.parse(String(data||'{}'));
+      const title=r.type==='CELL'?describeCell(d.cell):[d.stationId,d.address].filter(Boolean).join(' · ');
+      return {...r,...(title?{title}:{}),...why(reason,reasonCode)};
+    })));
+  // New stations on the map before anyone has checked them: for their author and the administration.
+  app.get('/api/waiting-stations',requireUser,(_req,res)=>{try{res.json({items:waitingStations(db,res.locals.user,res.locals.user.role==='ADMIN')});}catch(e){serverError(res,e,'Błąd odczytu zgłoszeń.');}});
   app.use('/api/admin',requireAdmin);
   app.get('/api/admin/queue',(_req,res)=>{
     const items=db.prepare("SELECT * FROM queue WHERE status='PENDING' ORDER BY createdAt,rowid").all().map(r=>({...r,data:JSON.parse(String(r.data))})) as Array<Record<string,any>>;
     // Cells as they compare today: an earlier decision may have put their station in the database.
     const cells=items.filter(i=>i.type==='CELL'), checks=checkCells(db,cells.map(i=>i.data.asked as AskedCell));
     cells.forEach((i,n)=>{i.data.now=checks[n];const {errors}=validateCell(i.data.cell,i.data.operator,countryAt(Number(i.data.lat),Number(i.data.lng)));i.data.warnings=Object.values(i.data.cell.band?errors:{...errors,band:'Źródło nie podaje pasma tej komórki.'});});
+    for(const i of items){const from=i.adminOnly?moderators.passedOn(String(i.id)):undefined;if(from)i.passedOn=from;}
     res.json(items);
   });
-  app.get('/api/admin/logs',(_req,res)=>res.json(db.prepare('SELECT * FROM logs ORDER BY createdAt DESC LIMIT 100').all()));
-  app.post('/api/admin/moderate',(req,res)=>{
-    const item=db.prepare("SELECT * FROM queue WHERE id=? AND status='PENDING'").get(text(req.body.id,200));
+  // The administrator corrects a waiting station before deciding. It stays its author's submission.
+  app.post('/api/admin/queue/:id',async(req,res)=>{try{
+    const id=String(req.params.id), data=req.body.data||{};
+    const item=db.prepare("SELECT type,data FROM queue WHERE id=? AND status='PENDING'").get(id);
     if(!item)return res.status(404).json({error:'Zgłoszenie jest już rozpatrzone lub nie istnieje.'});
-    if(!['APPROVE','REJECT'].includes(req.body.action))return res.status(400).json({error:'Nieprawidłowa decyzja.'});
+    if(item.type!=='NEW_STATION')return res.status(400).json({error:'Poprawiać można tylko zgłoszenia stacji.'});
+    const before=JSON.parse(String(item.data)) as Record<string,any>, checked=cleanStation(data);
+    if('error' in checked)return res.status(400).json(checked);
+    const sent=Array.isArray(data.photos)?data.photos as Array<Record<string,unknown>>:[], had=(before.photos||[]) as Array<{url:string;caption:string|null}>;
+    // Only photos of this very submission can be kept; any other address is ignored.
+    const kept=had.filter(p=>sent.some(s=>s?.url===p.url));
+    const stored=await storeSubmissionPhotos(sent.filter(s=>s?.imageBase64).slice(0,Math.max(0,MAX_SUBMISSION_PHOTOS-kept.length)));
+    if('error' in stored)return res.status(400).json({error:stored.error});
+    const after={
+      ...before,...checked.clean,
+      // Which station it updates and what its author wrote are not the moderator's to change.
+      sourceTowerId:before.sourceTowerId??null,editorNote:before.editorNote,
+      height:data.height===undefined?before.height??null:checked.clean.height,
+      photos:[...kept,...stored.photos],
+      editedBy:res.locals.user.nick,editedAt:new Date().toISOString(),
+    };
+    // Storing photos takes a moment: someone else may have decided in the meantime.
+    if(!db.prepare("UPDATE queue SET data=? WHERE id=? AND status='PENDING'").run(JSON.stringify(after),id).changes){
+      stored.photos.forEach(p=>content.unlinkUpload(p.url));
+      return res.status(404).json({error:'Zgłoszenie jest już rozpatrzone lub nie istnieje.'});
+    }
+    had.filter(p=>!kept.includes(p)).forEach(p=>content.unlinkUpload(p.url));
+    log(res.locals.user.nick,'POPRAWKA_ZGLOSZENIA',id);
+    res.json({ok:true,data:after});
+  }catch(e){serverError(res,e,'Nie udało się zapisać poprawek.');}});
+  app.get('/api/admin/logs',(_req,res)=>res.json(db.prepare('SELECT * FROM logs ORDER BY createdAt DESC LIMIT 100').all()));
+  /**
+   * Carries out a decision about a waiting submission; the transaction is the caller's. Reviewing a REPORT
+   * never changes station data. [keep]: what is refused is hidden instead of deleted, so that it can come back.
+   */
+  const applyDecision=(item:{id:string;type:string;data:string;userId:string|null;userNick:string|null},action:'APPROVE'|'REJECT',{picked='',reason=null,reasonCode=null,keep=false}:{picked?:string;reason?:string|null;reasonCode?:string|null;keep?:boolean}={}):Applied=>{
+    const data=JSON.parse(String(item.data||'{}')) as Record<string,any>, author=String(item.userNick||'Moderator');
+    let applied:Applied={};
+    // Comments and photos (new ones, edits, deletions): server/content.ts applies or drops them, with the points.
+    if(isContentType(item.type)){
+      if(action==='APPROVE')content.approve(item);else if(keep)content.hide(item);else content.reject(item);
+    }
+    if(action==='APPROVE'){
+      if(item.type==='TOWER')throw new Error('Starsze zgłoszenie nie jest już obsługiwane.');
+      if(item.type==='NODE_LINK'){
+        // Re-resolved at approval: the station may have changed since the link was submitted.
+        const request=cleanNodeLinkRequest(data);
+        if('error' in request)throw new Error(request.error);
+        const link=resolveNodeLink(db,request);
+        if('error' in link)throw new Error(link.error);
+        saveNodeLink(db,link,author);
+      }
+      const entries=()=>Number((db.prepare('SELECT COALESCE(MAX(rowid),0) AS n FROM tower_history').get() as {n:number}).n), last=entries();
+      if(item.type==='CELL')applied=publishCell(data as unknown as CellSubmission,picked,author);
+      if(item.type==='NEW_STATION'){
+        const hidden=hiddenStation(db,item.id), titles={updated:'Zatwierdzenie aktualizacji stacji przez moderatora',created:'Zatwierdzenie nowej stacji przez moderatora'};
+        // Published before and taken back, with other people's changes on it since: shown again as it was.
+        const asItWas=hidden&&!data.editedAt&&db.prepare('SELECT 1 FROM tower_history WHERE towerId=?').get(hidden)?hidden:null;
+        if(asItWas){db.prepare("UPDATE towers SET status='APPROVED' WHERE id=?").run(asItWas);recordTowerChange(db,{towerId:asItWas,userNick:author,changeType:'CREATED',title:titles.created,description:text(data.notes,2000)||undefined});}
+        const towerId=asItWas??publishStation({
+          operator:text(data.operator,50),
+          stationId:text(data.stationId,50),
+          address:text(data.address,300),
+          province:text(data.province,50),
+          lat:Number(data.lat),
+          lng:Number(data.lng),
+          mastType:text(data.mastType,100),
+          owner:text(data.owner,100),
+          height:Number(data.height)||null,
+          notes:text(data.notes,2000),
+          cells:data.cells,
+          sourceTowerId:text(data.sourceTowerId,200)||null,
+          mastTowerId:text(data.mastTowerId,200)||null,
+        },author,titles,hidden);
+        attachSubmissionPhotos(towerId,data.photos,author);
+        applied={towerId};
+      }
+      if(applied.towerId&&entries()>last)applied.historyId=String((db.prepare('SELECT id FROM tower_history WHERE towerId=? ORDER BY rowid DESC LIMIT 1').get(applied.towerId) as {id:string}).id);
+      if(item.userId&&!isContentType(item.type))db.prepare('UPDATE users SET points=points+? WHERE id=?').run(pointsFor(item.type,data),item.userId);
+    }
+    // A rejected station takes its photos with it.
+    if(action==='REJECT'&&!keep&&item.type==='NEW_STATION')for(const p of Array.isArray(data.photos)?data.photos:[]){db.prepare("DELETE FROM photos WHERE url=? AND status='PENDING'").run(String(p?.url));content.unlinkUpload(p?.url);}
+    // The author reads the reason of a refusal among their submissions.
+    db.prepare('UPDATE queue SET status=?,reason=?,reasonCode=?,adminOnly=0 WHERE id=?').run(action==='APPROVE'?'APPROVED':'REJECTED',action==='REJECT'?reason:null,action==='REJECT'?reasonCode:null,item.id);
+    return applied;
+  };
+  app.post('/api/admin/moderate',(req,res)=>{
+    const item=db.prepare("SELECT * FROM queue WHERE id=? AND status='PENDING'").get(text(req.body.id,200)) as Parameters<typeof applyDecision>[0]|undefined;
+    if(!item)return res.status(404).json({error:'Zgłoszenie jest już rozpatrzone lub nie istnieje.'});
+    const action=req.body.action as 'APPROVE'|'REJECT';
+    if(!['APPROVE','REJECT'].includes(action))return res.status(400).json({error:'Nieprawidłowa decyzja.'});
     db.exec('BEGIN');
     try {
-      // Reviewing a REPORT never changes station data. Approving a NEW_STATION publishes it as a BTMap record.
-      let towerId: string | undefined;
-      // Comments and photos (new ones, edits, deletions): server/content.ts applies or drops them.
-      if(isContentType(item.type)){
-        if(req.body.action==='APPROVE') content.approve(item as never); else content.reject(item as never);
-      }
-      if(req.body.action==='APPROVE'){
-        if(item.type==='TOWER') throw new Error('Starsze zgłoszenie nie jest już obsługiwane.');
-        if(item.type==='NODE_LINK'){
-          // Re-resolved at approval: the station may have changed since the link was submitted.
-          const request=cleanNodeLinkRequest(JSON.parse(String(item.data)));
-          if('error' in request) throw new Error(request.error);
-          const link=resolveNodeLink(db,request);
-          if('error' in link) throw new Error(link.error);
-          saveNodeLink(db,link,String(item.userNick||'Moderator'));
-          if(item.userId) db.prepare('UPDATE users SET points=points+2 WHERE id=?').run(item.userId);
-        }
-        if(item.type==='CELL'){
-          towerId=publishCell(JSON.parse(String(item.data)) as CellSubmission,text(req.body.towerId,200),String(item.userNick||'Moderator'));
-          if(item.userId) db.prepare('UPDATE users SET points=points+2 WHERE id=?').run(item.userId);
-        }
-        if(item.type==='NEW_STATION'){
-          const stData=JSON.parse(String(item.data));
-          towerId=publishStation({
-            operator:text(stData.operator,50),
-            stationId:text(stData.stationId,50),
-            address:text(stData.address,300),
-            province:text(stData.province,50),
-            lat:Number(stData.lat),
-            lng:Number(stData.lng),
-            mastType:text(stData.mastType,100),
-            owner:text(stData.owner,100),
-            height:Number(stData.height)||null,
-            notes:text(stData.notes,2000),
-            cells:stData.cells,
-            sourceTowerId:text(stData.sourceTowerId,200)||null,
-            mastTowerId:text(stData.mastTowerId,200)||null,
-          }, String(item.userNick || 'Moderator'), {
-            updated: 'Zatwierdzenie aktualizacji stacji przez moderatora',
-            created: 'Zatwierdzenie nowej stacji przez moderatora',
-          });
-          attachSubmissionPhotos(towerId, stData.photos, String(item.userNick || 'Moderator'));
-          if(item.userId){
-            db.prepare('UPDATE users SET points=points+10 WHERE id=?').run(item.userId);
-          }
-        }
-      }
-      // A rejected station takes its photos with it.
-      if(req.body.action==='REJECT'&&item.type==='NEW_STATION'){
-        try{ for(const p of (JSON.parse(String(item.data)).photos||[])) content.unlinkUpload(p?.url); }catch{ /* no photos */ }
-      }
-      db.prepare('UPDATE queue SET status=? WHERE id=?').run(req.body.action==='APPROVE'?'APPROVED':'REJECTED',item.id);
-      log(res.locals.user.nick,req.body.action,String(item.id));db.exec('COMMIT');
+      const {towerId}=applyDecision(item,action,{picked:text(req.body.towerId,200),reason:text(req.body.reason,500)||null});
+      log(res.locals.user.nick,action,item.id);db.exec('COMMIT');
       // One more cell on a station, a comment or a refusal does not change the counts enough to count again.
-      if(req.body.action==='APPROVE'&&item.type==='NEW_STATION')stationsChanged();
+      if(action==='APPROVE'&&item.type==='NEW_STATION')stationsChanged();
       res.json(towerId?{ok:true,towerId}:{ok:true});
     } catch(e){db.exec('ROLLBACK');res.status(400).json({error:(e as Error).message});}
   });
-  registerAdminRoutes(app, db, { version: APP_VERSION, syncs: { ...(si2pem ? { si2pem } : {}), ...syncs }, onDataChanged: stationsChanged, log });
+  const moderators=registerModeratorRoutes(app,db,{requireUser,limit:limiter(200,600000,byAccount),content,apply:applyDecision,onStations:stationsChanged,log});
+  registerAdminRoutes(app, db, { version: APP_VERSION, syncs: { ...(si2pem ? { si2pem } : {}), ...syncs }, onDataChanged: stationsChanged, log, moderatorRequests: moderators.waitingRequests });
   app.use('/api',(_req,res)=>res.status(404).json({error:'Nie znaleziono tej funkcji API.'}));
   app.use((error:Error&{type?:string},_req:Request,res:Response,_next:NextFunction)=>{
     if(error.type==='entity.too.large')return res.status(413).json({error:'Przesyłane dane są za duże. Zdjęcie może mieć maksymalnie 15 MB.'});

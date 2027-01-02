@@ -55,7 +55,7 @@ It works together with **[BTMap Mobile](https://github.com/btmap-pl/btmap-mobile
 3. **Microwave links** — hops from the UKE permit registry with channels, frequencies, polarisation, modulation, capacity and EIRP, as far as the registry states them. Missing values are shown as "no data".
 4. **EMF measurements (SI2PEM)** — measurement reports per station with links to the source documents, antenna tables read from the PDFs ([`server/pemPdf.ts`](server/pemPdf.ts), built on `pdfjs-dist`), and a layer of scheduled measurements.
 5. **Analysis tools** — a **terrain profile** between a station and a point (GUGiK NMT LiDAR 1 m with NMPT surface data, or Copernicus DEM; line of sight, Fresnel zone, path loss; no profile without elevation data) and an **area audit** comparing the four main operators on a 0–100 scale. The audit is an indicator based on distance, bands, azimuths and line of sight — not a coverage measurement. It only counts stations with SI2PEM measurements and rates missing inputs neutrally, listing them.
-6. **Coverage map** — measurements sent anonymously by BTMap Mobile users who agreed to it, in squares of about 100 m. It can be coloured by network, by signal in dBm or by technology (2G to 5G), with statistics per operator and band.
+6. **Coverage map** — measurements sent anonymously by BTMap Mobile users who agreed to it, in squares of about 100 m (and, for those who also agreed to that, the average place in a square to about 10 m, so that the line follows the road). It can be coloured by network, by signal in dBm or by technology (2G to 5G), with statistics per operator and band.
 7. **Log analyser** — routes from BTMap Mobile and files of other apps (.ntm, .clf, .csv) on a map, with every cell compared with the database: new, missing, different PCI, different channel or TAC. Ticked cells can be submitted for review. An uncertain match leaves the cell without a station name. Outside Poland it can estimate where a mast stands, and which way its antennas point, from the user's own routes, and always shows how uncertain the result is.
 8. **Statistics** — the UKE registry and BTMap database by operator, technology, band and province, radio link statistics, data quality, and separate statistics for Romania and Ukraine. Growth is the difference between consecutive UKE registries; a snapshot is saved on every sync, so growth appears from the second synced registry on.
 9. **Community** — station and cell submissions (eNB/gNB ID, CID, PCI, EARFCN, azimuths) checked against the band plan of the country, photos and comments, all approved by an administrator. Stations on the same mast share one marker, and the history shows every cell added, removed or changed. Search works by address, town, station ID, eNB/gNB ID and cell identifiers (including NetMonster notation).
@@ -169,7 +169,7 @@ node --experimental-strip-types scripts/create-admin.mjs admin@example.com
    * **Audyt obszaru** porównujący czterech głównych operatorów w danym miejscu (wynik 0–100). To orientacyjny wskaźnik oparty na odległości, pasmach, azymutach i widoczności, a nie pomiar zasięgu. Uwzględnia tylko stacje z pomiarami w SI2PEM, a brakujące dane ocenia neutralnie i wypisuje.
 
 6. **Mapa zasięgu**
-   * Anonimowe pomiary użytkowników BTMap Mobile, którzy się na to zgodzili, w kwadratach około 100 m.
+   * Anonimowe pomiary użytkowników BTMap Mobile, którzy się na to zgodzili, w kwadratach około 100 m (a za osobną zgodą także średnie miejsce w kwadracie, do około 10 m).
    * Kolorowanie według sieci, siły sygnału w dBm albo technologii (od 2G do 5G) oraz statystyki operatorów i pasm.
 
 7. **Analizator logów**
@@ -342,7 +342,7 @@ If you use BTMap or its data pipelines in research, please cite it using [`CITAT
 @software{Janiszewski_BTMap_2026,
   author = {Janiszewski, Jerzy},
   title = {{BTMap: Open-source Cellular Telecommunications and RF Infrastructure Platform}},
-  version = {2.2.1},
+  version = {2.3.0},
   year = {2027},
   url = {https://github.com/btmap-pl/btmapv2}
 }

@@ -19,6 +19,7 @@ import { api, post, del, formatDate } from '../lib/api';
 import { useI18n, say } from '../lib/i18n';
 import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto } from '../lib/photo';
 import { MAX_PHOTO_BYTES } from '../../shared/uploadLimits';
+import { Avatar, UserLink } from './Avatar';
 
 interface Props {
   tower: Tower;
@@ -336,14 +337,15 @@ export default function StationComments({
         <div className="comments-list">
           {comments.map(c => {
             const canDelete = Boolean(user && (user.nick === c.userNick || user.role === 'ADMIN'));
-            const avatarInitial = (c.userNick || 'U')[0].toUpperCase();
 
             return (
               <article key={c.id} className="comment-card">
                 <header className="comment-card-header">
                   <div className="comment-author">
-                    <span className="comment-avatar">{avatarInitial}</span>
-                    <strong className="comment-nick">{c.userNick}</strong>
+                    <UserLink nick={c.userNick}>
+                      <Avatar nick={c.userNick} src={c.userAvatar} className="comment-avatar" />
+                      <strong className="comment-nick">{c.userNick}</strong>
+                    </UserLink>
                     <time className="comment-date" dateTime={c.createdAt}>
                       {formatDate(c.createdAt)}
                     </time>

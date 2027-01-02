@@ -14,6 +14,8 @@ import {
 import BaseLayer from './BaseLayer';
 import { CellList, StationName, type CellFilter, type ListedCell } from './CellList';
 import '../logs.css';
+import { draftOf, type StationDraft } from '../lib/routeDraft';
+import type { RouteStations } from '../../shared/routeStations';
 
 export const LOCALE = { pl: 'pl-PL', en: 'en-GB', uk: 'uk-UA' } as const;
 const qualityName = (q: Quality) => ({
@@ -221,8 +223,6 @@ const nodeName = (key: string) => { const [rat, cid] = key.split(':'); return ra
 /** The operator last named by hand, for routes that do not know their network. */
 const rememberedOperator = () => { try { return localStorage.getItem('btmap.logs.operator'); } catch { return null; } };
 
-/** What is known about a station before it is added. */
-export type StationDraft = { lat: number; lng: number; operator: string | null; notes: string };
 type Located = { key: string; state: 'loading' | 'failed' | 'none' } | { key: string; state: 'found'; estimate: Estimate };
 
 /** What the measurements say about where the station stands, and how sure that is. */
@@ -320,6 +320,12 @@ export function RouteDetails({ route, theme, operatorFilter, exporter, onAddStat
       .catch(() => answer({ key, state: 'failed' }));
     mapBox.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
+  // With the station's number the form opens with its cells as well.
+  const addLocated = async (key: string, e: Estimate, draft: StationDraft) => {
+    const network = track.find(p => p[6] === key)?.[9], [rat, cid] = key.split(':');
+    const found = rat === 'LTE' && network ? await api<RouteStations>(`/my/route-stations?station=${encodeURIComponent(`${network}|${Math.floor(Number(cid) / 256)}`)}`).catch(() => null) : null;
+    onAddStation?.(found?.items.length ? draftOf(found.items[0], e) : draft);
+  };
   // The table is below the map: bring the map back so the picked cell is seen on it.
   const pick = (key: string) => {
     setFocus(focus === key ? null : key);
@@ -365,7 +371,7 @@ export function RouteDetails({ route, theme, operatorFilter, exporter, onAddStat
         </ul>
       </div>
 
-      {located && onAddStation && <LocatedCard located={located} name={nodeName(located.key)} onClose={() => setFocus(null)} onAdd={e => onAddStation({
+      {located && onAddStation && <LocatedCard located={located} name={nodeName(located.key)} onClose={() => setFocus(null)} onAdd={e => void addLocated(located.key, e, {
         lat: e.lat, lng: e.lng, operator,
         notes: `${nodeName(located.key)}. ${say(`Położenie oszacowane z pomiarów na trasie, w promieniu ${away(e.radiusM)}.`, `Place estimated from measurements along a route, within ${away(e.radiusM)}.`, `Розташування оцінено за вимірюваннями на маршруті, у радіусі ${away(e.radiusM)}.`)}${e.sectors.length ? ` ${say('Oszacowane kierunki sektorów', 'Estimated sector directions')}: ${e.sectors.map(s => `${s.azimuth}° (±${s.within}°)`).join(', ')}.` : ''}`,
       })} />}

@@ -5,7 +5,8 @@ import { api, del } from '../lib/api';
 import { say, useI18n } from '../lib/i18n';
 import { operatorOf, QUALITY_COLOR, signalQuality, trackCsv, type TrackDetails, type TrackStations, type TrackSummary } from '../lib/track';
 import { LogFileView, type Opened } from './LogFileView';
-import { duration, km, LOCALE, RouteDetails, type LoadStations, type StationDraft } from './RouteDetails';
+import { duration, km, LOCALE, RouteDetails, type LoadStations } from './RouteDetails';
+import type { StationDraft } from '../lib/routeDraft';
 import '../logs.css';
 
 /** The user's own routes sent from the app, which nobody else can open, or a file with cells from any app. */

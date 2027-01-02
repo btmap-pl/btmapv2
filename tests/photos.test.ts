@@ -100,6 +100,21 @@ test('photos and comments wait for an administrator; an admin applies them at on
   }
 });
 
+test('a JPEG without its last bytes is a photo, as it is in a phone gallery; a text file is not', async () => {
+  const db = openDatabase(':memory:');
+  db.prepare("INSERT INTO towers(id,stationId,address,province,lat,lng,operators,source,status) VALUES('st','BT1','Kraków, Długa 1','Małopolskie',50.06,19.94,'[]','BTMAP','APPROVED')").run();
+  const server = createApp(db).listen(0, '127.0.0.1'); await once(server, 'listening');
+  const base = `http://127.0.0.1:${(server.address() as {port: number}).port}/api`;
+  const post = (path: string, body: unknown, cookie = '') => fetch(base + path, {method: 'POST', headers: {'Content-Type': 'application/json', cookie}, body: JSON.stringify(body)});
+  try {
+    const cookie = (await post('/auth/register', {email: 'a@example.com', nick: 'Autor', password: 'long-password-123'})).headers.get('set-cookie')!.split(';')[0];
+    const jpeg = await sharp({create: {width: 400, height: 300, channels: 3, background: '#3366cc'}}).jpeg().toBuffer();
+    const send = (file: Buffer) => post('/towers/st/photos', {imageBase64: `data:image/jpeg;base64,${file.toString('base64')}`}, cookie);
+    assert.equal((await send(jpeg.subarray(0, jpeg.length - 2))).status, 201);
+    assert.equal((await send(Buffer.from('this is not a picture at all'))).status, 400);
+  } finally { server.close(); db.close(); }
+});
+
 test('a station can be submitted without cells, with photos that join it once approved', async () => {
   const db = openDatabase(':memory:');
   const server = createApp(db).listen(0, '127.0.0.1'); await once(server, 'listening');

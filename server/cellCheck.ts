@@ -2,7 +2,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import { countryAt, countryByMcc, networksOf, operatorByMnc, type Country } from '../shared/countries.ts';
 import { bandOfChannel } from '../shared/radioBands.ts';
 import type { StampableCell } from '../shared/cellStamps.ts';
-import { cellPart, matchTrackStations, sharedMast, type CellStation } from './trackStations.ts';
+import { cellPart } from './cellNumbers.ts';
+import { matchTrackStations, sharedMast, type CellStation } from './trackStations.ts';
 import type { TrackPoint } from './tracks.ts';
 
 /**
@@ -283,9 +284,9 @@ export function askedOfTrack(track: TrackPoint[], operator: string | null): Aske
   for (const p of track) {
     if (!p[6]) continue;
     const c = cells.get(p[6]);
-    if (!c) { cells.set(p[6], { key: p[6], plmn: p[9], operator, tac: null, band: p[5], lat: p[1], lng: p[2], dbm: p[4], n: 1 }); continue; }
+    if (!c) { cells.set(p[6], { key: p[6], plmn: p[9], operator, tac: p[12] ?? null, band: p[5], lat: p[1], lng: p[2], dbm: p[4], n: 1 }); continue; }
     c.n++;
-    if ((p[4] ?? -999) > (c.dbm ?? -999)) { c.dbm = p[4]; c.lat = p[1]; c.lng = p[2]; }
+    if ((p[4] ?? -999) > (c.dbm ?? -999)) { c.dbm = p[4]; c.lat = p[1]; c.lng = p[2]; c.tac = p[12] ?? c.tac; }
   }
   return [...cells.values()];
 }

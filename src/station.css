@@ -114,8 +114,7 @@
 .cell-tech-pill { display:inline-flex; align-items:center; gap:6px; padding:3px 8px; border-radius:6px; background:var(--surface); border:1px solid var(--line); font-size:12px; font-weight:750; color:var(--text); }
 .cell-gen-badge { font-size:9px; font-weight:800; padding:1px 4px; border-radius:3px; background:rgba(255, 255, 255, 0.08); color:var(--muted); }
 .cell-tech-count { font-size:11px; color:var(--muted); font-weight:500; }
-.cell-tag { display:inline-flex; align-items:center; gap:5px; padding:2px 7px; border-radius:5px; background:var(--surface); border:1px solid var(--line); font-size:11px; font-weight:600; color:var(--muted); font-variant-numeric:tabular-nums; cursor:pointer; }
-.cell-tag:hover { color:var(--text); border-color:var(--accent); }
+.cell-tag { display:inline-flex; align-items:center; gap:5px; padding:2px 7px; border-radius:5px; background:var(--surface); border:1px solid var(--line); font-size:11px; font-weight:600; color:var(--muted); font-variant-numeric:tabular-nums; }
 .cell-tag strong { color:var(--text); font-weight:700; }
 .cell-chevron { color:var(--muted); transition:transform 0.2s ease; flex-shrink:0; }
 .cell-chevron.rotated { transform:rotate(180deg); }
@@ -1122,6 +1121,32 @@
 .sh3-chips button svg { color: var(--m3-primary); }
 .sh3-chips button:hover { background: var(--m3-state); }
 .sh3-date { margin-left: auto; color: var(--m3-on-variant); font-size: 12px; }
+/* Who added the station and who helped with it */
+.ppl { position: relative; margin-left: auto; }
+.sh3-chips .ppl > button { display: flex; gap: 10px; height: 42px; padding: 0 9px 0 7px; border: 0; border-radius: 12px; font-size: 13px; font-weight: 500; line-height: 1.25; letter-spacing: 0; text-align: left; }
+.sh3-chips .ppl > button[aria-expanded='true'] { background: var(--m3-state); }
+.sh3-chips .ppl .ppl-more { color: var(--muted); transition: transform .16s; }
+.ppl > button[aria-expanded='true'] .ppl-more { transform: rotate(180deg); }
+.ppl b { font-weight: 700; color: var(--text); }
+.ppl small { display: block; color: var(--muted); font-size: 12px; }
+.ppl-faces { display: flex; }
+.ppl-face { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; overflow: hidden; background: color-mix(in srgb, var(--text) 10%, var(--surface)); color: var(--text); font-size: 13px; font-weight: 800; }
+.ppl-face img { width: 100%; height: 100%; object-fit: cover; }
+.ppl-faces .ppl-face { width: 28px; height: 28px; border-radius: 9px; font-size: 12px; box-shadow: 0 0 0 2px var(--surface); }
+.ppl-faces .ppl-face + .ppl-face { margin-left: -4px; }
+.ppl-faces .ppl-face:nth-child(2) { background: color-mix(in srgb, var(--text) 17%, var(--surface)); }
+.ppl-faces .ppl-face:nth-child(3) { background: color-mix(in srgb, var(--text) 24%, var(--surface)); }
+.ppl-faces .ppl-face.is-nobody { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.sh3-chips .ppl .is-nobody svg { color: var(--muted); }
+.ppl-pop { position: absolute; z-index: 6; top: calc(100% + 10px); right: 0; display: grid; gap: 11px; width: 334px; padding: 15px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); font-size: 13px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.ppl-pop h3 { margin: 0; font-size: 13px; font-weight: 800; }
+.ppl-pop ul { margin: 0; padding: 0; list-style: none; }
+.ppl-pop li + li { border-top: 1px solid var(--line); }
+.sh3-chips .ppl-pop li button { display: grid; grid-template-columns: 34px 1fr auto; gap: 11px; width: 100%; height: auto; padding: 9px 0; border: 0; border-radius: 0; background: none; font-size: 13px; font-weight: 500; letter-spacing: 0; text-align: left; }
+.sh3-chips .ppl-pop li button:hover b { text-decoration: underline; }
+.ppl-pop b { display: block; }
+.ppl-pop time { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.ppl-pop p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 
 /* Same mast: filter chips */
 .same-location { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 16px 0 0; padding: 12px 0 0 60px; border-top: 1px solid var(--m3-outline); }
@@ -1213,8 +1238,11 @@ button.az2-row:hover { background: var(--m3-state); }
   .sh3-tonal { width: 36px; height: 36px; padding: 0; justify-content: center; }
   .sh3-tonal span { display: none; }
   .sh3-chips, .same-location { margin-left: 0; padding-left: 0; }
-  .sh3-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -14px; padding-right: 14px; }
   .sh3-chips button { flex: none; }
+  .ppl { flex-basis: 100%; order: -1; margin: 0; }
+  .sh3-chips .ppl > button { width: 100%; height: 44px; padding: 0 10px; border: 1px solid var(--m3-outline); }
+  .ppl > button .ppl-more { margin-left: auto; }
+  .ppl-pop { top: calc(100% + 6px); left: 0; width: auto; }
   .sh3-date { display: none; }
   .sh3-tabs { top: -14px; margin: -14px -14px 16px; padding: 0; }
   .sh3-tabs button { flex-direction: column; gap: 2px; height: 56px; font-size: 12px; }
