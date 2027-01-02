@@ -6,6 +6,7 @@ import type { Band, Theme, Tower, User } from '../types';
 import { MODERATOR_RULES as RULES, REASONS, type ModAction, type ModCheck, type ModDecision, type ModItem, type ModKind, type ReasonCode } from '../../shared/moderation';
 import { api, formatNumber, post } from '../lib/api';
 import { say, useI18n } from '../lib/i18n';
+import { monthLabel } from '../lib/photoDate';
 import { setFormLang, tmsg, tp } from '../lib/formI18n';
 import { operatorColor } from '../lib/constants';
 import { modError, reasonLabel, reasonOf } from '../lib/moderation';
@@ -69,7 +70,7 @@ const Photo = ({ photo, title }: { photo: NonNullable<ModItem['photos']>[number]
 function Item({ item, theme, full, busy, onDecide }: { item: ModItem; theme: Theme; /** Why nothing can be decided. */ full: string; busy: boolean; onDecide: (action: ModAction, more?: { reasonCode?: ReasonCode; text?: string }) => void }) {
   const [step, setStep] = useState<'' | 'REJECT' | 'FORWARD'>(''), [reason, setReason] = useState<ReasonCode | ''>(''), [text, setText] = useState('');
   const title = item.title || say('Stacja bez adresu', 'Station without an address', 'Станція без адреси'), photos = item.photos ?? [], big = item.kind !== 'station' && photos[0];
-  const facts = [item.operator, item.mastType && item.mastType !== 'Nieznany' ? item.mastType : '', item.height ? `${item.height} m` : ''].filter(Boolean);
+  const facts = [item.operator, item.mastType && item.mastType !== 'Nieznany' ? item.mastType : '', item.height ? `${item.height} m` : '', big && big.takenAt ? say(`Zrobione: ${monthLabel(big.takenAt)}`, `Taken: ${monthLabel(big.takenAt)}`, `Знято: ${monthLabel(big.takenAt)}`) : ''].filter(Boolean);
   const quote = item.kind === 'photo' ? photos[0]?.caption : item.kind === 'comment' ? item.text : item.notes;
   const close = () => { setStep(''); setReason(''); setText(''); };
   return <article className="moderation-item md-item" data-id={item.id}>
@@ -85,7 +86,7 @@ function Item({ item, theme, full, busy, onDecide }: { item: ModItem; theme: The
       {item.kind === 'station' && <Place item={item} theme={theme} />}
       {big && <Photo photo={big} title={title} />}
     </div>
-    {item.kind === 'station' && photos.length > 0 && <div className="moderation-photos">{photos.map(p => <a key={p.url} href={p.url} target="_blank" rel="noreferrer" title={p.caption ?? undefined}><img src={p.url} alt={p.caption || say('Zdjęcie ze zgłoszenia', 'Photo from the submission', 'Фото із заявки')} /></a>)}</div>}
+    {item.kind === 'station' && photos.length > 0 && <div className="moderation-photos">{photos.map(p => <a key={p.url} href={p.url} target="_blank" rel="noreferrer" title={p.caption ?? undefined}><img src={p.url} alt={p.caption || say('Zdjęcie ze zgłoszenia', 'Photo from the submission', 'Фото із заявки')} />{p.takenAt && <small>{monthLabel(p.takenAt)}</small>}</a>)}</div>}
     {!!item.cells?.length && <div className="details-panel station-sheet md-cells"><CellDetailsBlock op={{ name: item.operator, stationIds: [item.stationId], bands: item.cells.map(c => ({ ...c, band: String(c.band ?? '') })) as unknown as Band[] }} /></div>}
     {step ? <form className="md-form" onSubmit={e => { e.preventDefault(); onDecide(step, { ...(step === 'REJECT' ? { reasonCode: reason as ReasonCode } : {}), text: text.trim() }); }}>
       <h3>{step === 'REJECT' ? say('Dlaczego odrzucasz?', 'Why are you rejecting it?', 'Чому ви відхиляєте?') : say('Co ma sprawdzić administrator?', 'What should the administrator check?', 'Що має перевірити адміністратор?')}</h3>

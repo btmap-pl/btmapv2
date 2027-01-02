@@ -17,7 +17,8 @@ import {
 import type { Tower, Comment, User } from '../types';
 import { api, post, del, formatDate } from '../lib/api';
 import { useI18n, say } from '../lib/i18n';
-import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto } from '../lib/photo';
+import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto, photoDataUrl } from '../lib/photo';
+import { monthLabel } from '../lib/photoDate';
 import { MAX_PHOTO_BYTES } from '../../shared/uploadLimits';
 import { Avatar, UserLink } from './Avatar';
 
@@ -47,6 +48,8 @@ export default function StationComments({
   const [submitting, setSubmitting] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  /** When the chosen photo was taken, if it says so. */
+  const [takenAt, setTakenAt] = useState<string | null>(null);
   const [activePhoto, setActivePhoto] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -87,7 +90,7 @@ export default function StationComments({
     }
 
     setPreparing(true);
-    let photo: { file: File; preview: string };
+    let photo: Awaited<ReturnType<typeof choosePhoto>>;
     try {
       photo = await choosePhoto(original, 200);
     } catch (err) {
@@ -105,11 +108,13 @@ export default function StationComments({
 
     setSelectedFile(photo.file);
     setPreviewUrl(photo.preview);
+    setTakenAt(photo.takenAt);
   };
 
   const clearPhoto = () => {
     setSelectedFile(null);
     setPreviewUrl(null);
+    setTakenAt(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -130,17 +135,13 @@ export default function StationComments({
     try {
       let imageBase64: string | undefined;
       if (selectedFile) {
-        imageBase64 = await new Promise<string>((res, rej) => {
-          const reader = new FileReader();
-          reader.onload = () => res(reader.result as string);
-          reader.onerror = rej;
-          reader.readAsDataURL(selectedFile);
-        });
+        imageBase64 = await photoDataUrl(selectedFile);
       }
 
       const newComment = await post<Comment>(`/towers/${encodeURIComponent(tower.id)}/comments`, {
         text: trimmed,
         imageBase64,
+        takenAt,
       });
 
       setComments(prev => [newComment, ...prev]);
@@ -259,7 +260,7 @@ export default function StationComments({
               <div className="comment-photo-info">
                 <span className="photo-name">{selectedFile?.name}</span>
                 <span className="photo-size">
-                  {selectedFile ? `${(selectedFile.size / (1024 * 1024)).toFixed(1)} MB` : ''} · WebP
+                  {selectedFile ? `${(selectedFile.size / (1024 * 1024)).toFixed(1)} MB` : ''} · WebP{takenAt && ` · ${monthLabel(takenAt)}`}
                 </span>
               </div>
             </div>

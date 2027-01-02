@@ -6,6 +6,7 @@ import {api,formatDate,formatNumber,post} from '../lib/api';
 import {operatorColor,towerTechs} from '../lib/constants';
 import {PassedOn} from './ModeratorRole';
 import {say,useI18n} from '../lib/i18n';
+import { monthLabel } from '../lib/photoDate';
 import {contentLabel} from '../lib/submissions';
 import {CellSubmission} from './CellSubmission';
 import {RejectReason} from './RejectReason';
@@ -181,20 +182,18 @@ export function GuidesView(){
   </section>;
 }
 
-const monthLabel=(ym?:string|null)=>{ if(!ym) return '—'; const m=Number(ym.slice(5,7)); return m?`${['sty','lut','mar','kwi','maj','cze','lip','sie','wrz','paź','lis','gru'][m-1]} ${ym.slice(0,4)}`:ym; };
-
 function ContentChange({item}:{item:Submission}){
   const d=item.data||{};
   const image=d.url||d.photoUrl;
   return <div className={`moderation-content${item.type==='AVATAR'?' is-avatar':''}`}>
     {image&&<a href={image} target="_blank" rel="noreferrer" className={item.type==='PHOTO_DELETE'?'is-removed':''}><img src={image} alt="Zdjęcie ze zgłoszenia"/></a>}
     <div>
-      {item.type==='COMMENT'&&<><p className="moderation-quote">{d.text||<em>(bez treści)</em>}</p>{d.caption&&<p>{say('Opis zdjęcia','Photo caption','Опис фото')}: {d.caption}</p>}</>}
+      {item.type==='COMMENT'&&<><p className="moderation-quote">{d.text||<em>(bez treści)</em>}</p>{d.caption&&<p>{say('Opis zdjęcia','Photo caption','Опис фото')}: {d.caption}</p>}{d.takenAt&&<p>{say('Zrobione','Taken','Знято')}: {monthLabel(d.takenAt)}</p>}</>}
       {item.type==='COMMENT_DELETE'&&<p className="moderation-quote is-removed">{d.text||<em>(bez treści)</em>}</p>}
-      {item.type==='PHOTO'&&<><p className="moderation-quote">{d.caption||<em>(bez opisu)</em>}</p><p>Zrobione: {monthLabel(d.takenAt)}{d.makeMain?' · ma zostać zdjęciem głównym':''}</p></>}
+      {item.type==='PHOTO'&&<><p className="moderation-quote">{d.caption||<em>(bez opisu)</em>}</p><p>{say('Zrobione','Taken','Знято')}: {monthLabel(d.takenAt)||'—'}{d.makeMain?' · ma zostać zdjęciem głównym':''}</p></>}
       {item.type==='PHOTO_EDIT'&&<>
         {'caption' in d&&<p>Opis: <s>{d.before?.caption||'(brak)'}</s> → <strong>{d.caption||'(brak)'}</strong></p>}
-        {'takenAt' in d&&<p>Zrobione: <strong>{monthLabel(d.takenAt)}</strong></p>}
+        {'takenAt' in d&&<p>{say('Zrobione','Taken','Знято')}: <strong>{monthLabel(d.takenAt)||'—'}</strong></p>}
       </>}
       {item.type==='PHOTO_MAIN'&&<p>To zdjęcie ma zostać zdjęciem głównym stacji{d.caption?` („${d.caption}”)`:''}.</p>}
       {item.type==='PHOTO_DELETE'&&<p>Autor prosi o usunięcie zdjęcia{d.caption?` „${d.caption}”`:''}.</p>}
@@ -285,7 +284,7 @@ export function ModerationQueue({onUpdate,onAddStation,stamp=0}:{onUpdate:()=>vo
       {item.data?.editedBy&&<p>{say('Poprawione przez','Corrected by','Виправлено')}: {item.data.editedBy}</p>}
       {contentLabel(item.type)&&<ContentChange item={item}/>}
       {item.type==='NEW_STATION'&&item.data?.photos?.length>0&&<div className="moderation-photos">
-        {item.data.photos.map((p:any)=><a key={p.url} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={p.caption||'Zdjęcie ze zgłoszenia'}/></a>)}
+        {item.data.photos.map((p:any)=><a key={p.url} href={p.url} target="_blank" rel="noreferrer"><img src={p.url} alt={p.caption||'Zdjęcie ze zgłoszenia'}/>{p.takenAt&&<small>{monthLabel(p.takenAt)}</small>}</a>)}
       </div>}
       {item.type==='NEW_STATION'&&!item.data?.cells?.length&&<p className="muted">Bez komórek: tylko położenie, adres{item.data?.photos?.length?' i zdjęcia':''}. Komórki można dodać później.</p>}
       {item.type==='NEW_STATION'&&item.data?.cells?.length>0&&(

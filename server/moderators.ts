@@ -200,13 +200,13 @@ export function registerModeratorRoutes(app: Express, db: DatabaseSync, { requir
     if (kind === 'station') return {
       ...base, lat: Number(d.lat), lng: Number(d.lng), mastType: d.mastType || undefined, height: Number(d.height) || undefined,
       notes: [d.notes, d.editorNote].filter(Boolean).join('\n') || undefined, cells: Array.isArray(d.cells) ? d.cells : [],
-      photos: (d.photos ?? []).map((p: Data) => ({ url: p.url, caption: p.caption ?? null })), checks: stationChecks(d),
+      photos: (d.photos ?? []).map((p: Data) => ({ url: p.url, caption: p.caption ?? null, takenAt: p.takenAt ?? null })), checks: stationChecks(d),
     };
     if (kind === 'cell') return {
       ...base, cells: [d.cell], checks: [{ ok: true, code: 'node' }, ...cellChecks([d.cell], String(d.operator), Number(d.lat), Number(d.lng)), ...(d.asked?.n > 1 ? [{ ok: true, code: 'heard', times: Number(d.asked.n) } as const] : [])],
     };
     if (kind === 'photo') return { ...base, photos: [{ url: d.url, caption: d.caption || null, takenAt: d.takenAt ?? null }], checks: photoChecks([d.url]) };
-    return { ...base, text: d.text || '', photos: d.photoUrl ? [{ url: d.photoUrl, caption: d.caption ?? null }] : [], checks: photoChecks(d.photoUrl ? [d.photoUrl] : []) };
+    return { ...base, text: d.text || '', photos: d.photoUrl ? [{ url: d.photoUrl, caption: d.caption ?? null, takenAt: d.takenAt ?? null }] : [], checks: photoChecks(d.photoUrl ? [d.photoUrl] : []) };
   };
 
   // ---- Taking a decision back -------------------------------------------------------------------

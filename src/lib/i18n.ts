@@ -1,5 +1,5 @@
 import { createContext, useContext, createElement, type ReactNode } from 'react';
-import { uk, ukInline } from './i18n.uk';
+import { uk, ukInline } from './i18n.uk.ts';
 
 export type Lang = 'pl' | 'en' | 'uk';
 export const LANGS: Lang[] = ['pl', 'en', 'uk'];

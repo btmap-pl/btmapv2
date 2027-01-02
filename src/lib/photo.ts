@@ -1,20 +1,41 @@
-import { say } from './i18n';
-import { isHeic, isWholeHeic } from './heic';
+import { say } from './i18n.ts';
+import { isHeic, isWholeHeic } from './heic.ts';
+import { monthTaken } from './photoDate.ts';
 
-export { looksLikePhoto, PHOTO_ACCEPT } from './heic';
+export { looksLikePhoto, PHOTO_ACCEPT } from './heic.ts';
 
 /** The server keeps photos at most this long on the longer side, so nothing bigger is sent. */
 const LONGEST_SIDE = 1920;
 
-/** The photo drawn on a canvas, at most `longest` px on its longer side. */
-function drawn(photo: ImageBitmap, longest = LONGEST_SIDE): HTMLCanvasElement {
-  const scale = Math.min(1, longest / Math.max(photo.width, photo.height));
+const QUALITY = 0.88;
+
+/** The picture drawn on a canvas, at most `longest` px on its longer side. Transparent parts come out white. */
+function drawn(picture: ImageBitmap | HTMLCanvasElement, longest: number): HTMLCanvasElement {
+  const scale = Math.min(1, longest / Math.max(picture.width, picture.height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(photo.width * scale));
-  canvas.height = Math.max(1, Math.round(photo.height * scale));
-  canvas.getContext('2d')!.drawImage(photo, 0, 0, canvas.width, canvas.height);
-  photo.close();
+  canvas.width = Math.max(1, Math.round(picture.width * scale));
+  canvas.height = Math.max(1, Math.round(picture.height * scale));
+  const paper = canvas.getContext('2d')!;
+  paper.fillStyle = '#fff';
+  paper.fillRect(0, 0, canvas.width, canvas.height);
+  paper.drawImage(picture, 0, 0, canvas.width, canvas.height);
   return canvas;
+}
+
+/**
+ * The whole chosen file, read at once into memory. A device only lends it: some tablets give access
+ * to a photo from the gallery for a while and then refuse, so nothing may go back to it later, when
+ * the form is sent.
+ */
+async function held(file: File): Promise<File> {
+  const bytes = await file.arrayBuffer().catch(() => {
+    throw new Error(say(
+      `Urządzenie nie udostępniło zdjęcia „${file.name}”. Jeśli jest tylko w chmurze, pobierz je na urządzenie i wybierz ponownie.`,
+      `The device did not hand over the photo “${file.name}”. If it is only in the cloud, download it to the device and choose it again.`,
+      `Пристрій не надав фото «${file.name}». Якщо воно лише в хмарі, завантажте його на пристрій і виберіть ще раз.`,
+    ));
+  });
+  return new File([bytes], file.name, { type: file.type, lastModified: file.lastModified });
 }
 
 const isJpeg = async (file: Blob) => {
@@ -23,17 +44,14 @@ const isJpeg = async (file: Blob) => {
 };
 
 /**
- * The photo opened by the browser, with the file it was opened from, or null. A browser refuses a
- * JPEG without its end mark, though a phone's gallery shows it as if nothing was wrong; with the
- * mark put back it opens. (An <img> loads such a file too, but draws it black.)
+ * The photo opened by the browser, or null. A browser refuses a JPEG without its end mark, though a
+ * phone's gallery shows it as if nothing was wrong; with the mark put back it opens. (An <img> loads
+ * such a file too, but draws it black.)
  */
-async function opened(file: File): Promise<{ file: File; bitmap: ImageBitmap } | null> {
+async function opened(file: File): Promise<ImageBitmap | null> {
   const bitmap = await createImageBitmap(file).catch(() => null);
-  if (bitmap) return { file, bitmap };
-  if (!await isJpeg(file)) return null;
-  const ended = new File([file, new Uint8Array([0xff, 0xd9])], file.name, { type: 'image/jpeg', lastModified: file.lastModified });
-  const mended = await createImageBitmap(ended).catch(() => null);
-  return mended && { file: ended, bitmap: mended };
+  if (bitmap || !await isJpeg(file)) return bitmap;
+  return createImageBitmap(new Blob([file, new Uint8Array([0xff, 0xd9])], { type: 'image/jpeg' })).catch(() => null);
 }
 
 /** What a file really is, by its first bytes: the name often says JPG whatever is inside. */
@@ -48,7 +66,8 @@ async function kindOf(file: Blob): Promise<string> {
 }
 
 /** The refusal names the format and the size, so a screenshot of it is enough to find the cause. */
-async function unreadable(name: string, file: Blob): Promise<Error> {
+async function unreadable(file: File): Promise<Error> {
+  const { name } = file;
   const about = `${await kindOf(file).catch(() => '?')}, ${(file.size / 1024 / 1024).toFixed(1)} MB`;
   return new Error(say(
     `Nie udało się otworzyć zdjęcia „${name}” (${about}). Zapisz je jako JPG i wybierz ponownie.`,
@@ -58,20 +77,10 @@ async function unreadable(name: string, file: Blob): Promise<Error> {
 }
 
 /**
- * A photo every browser and the server can read. HEIC from an iPhone opens only in Safari, so it
- * becomes a JPEG here; any other photo is returned as it is. The converter (about 0.8 MB over the
- * network) is fetched only when the browser cannot open such a photo itself.
+ * HEIC from an iPhone, which only Safari opens by itself. The converter for other browsers (about
+ * 0.8 MB over the network) is fetched only when it is needed.
  */
-async function readablePhoto(file: File): Promise<File> {
-  // A photo kept only in the cloud, or moved after it was chosen, cannot be read at all.
-  const heic = await isHeic(file).catch(() => {
-    throw new Error(say(
-      `Urządzenie nie udostępniło zdjęcia „${file.name}”. Jeśli jest tylko w chmurze, pobierz je na urządzenie i wybierz ponownie.`,
-      `The device did not hand over the photo “${file.name}”. If it is only in the cloud, download it to the device and choose it again.`,
-      `Пристрій не надав фото «${file.name}». Якщо воно лише в хмарі, завантажте його на пристрій і виберіть ще раз.`,
-    ));
-  });
-  if (!heic) return file;
+async function openedHeic(file: File): Promise<ImageBitmap | null> {
   if (!await isWholeHeic(file)) {
     throw new Error(say(
       `Plik „${file.name}” jest niekompletny. Pobierz go jeszcze raz i wybierz ponownie.`,
@@ -79,38 +88,45 @@ async function readablePhoto(file: File): Promise<File> {
       `Файл «${file.name}» неповний. Завантажте його ще раз і виберіть знову.`,
     ));
   }
-  let bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) {
-    const converter = await import('heic-to/csp').catch(() => null);
-    if (!converter) {
-      throw new Error(say(
-        `Nie udało się przygotować zdjęcia „${file.name}”. Sprawdź połączenie, odśwież stronę i spróbuj ponownie.`,
-        `The photo “${file.name}” could not be prepared. Check the connection, reload the page and try again.`,
-        `Не вдалося підготувати фото «${file.name}». Перевірте з’єднання, оновіть сторінку й спробуйте ще раз.`,
-      ));
-    }
-    bitmap = await converter.heicTo({ blob: file, type: 'bitmap' }).catch(() => null);
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (bitmap) return bitmap;
+  const converter = await import('heic-to/csp').catch(() => null);
+  if (!converter) {
+    throw new Error(say(
+      `Nie udało się przygotować zdjęcia „${file.name}”. Sprawdź połączenie, odśwież stronę i spróbuj ponownie.`,
+      `The photo “${file.name}” could not be prepared. Check the connection, reload the page and try again.`,
+      `Не вдалося підготувати фото «${file.name}». Перевірте з’єднання, оновіть сторінку й спробуйте ще раз.`,
+    ));
   }
-  if (!bitmap) throw await unreadable(file.name, file);
-  const jpeg = await new Promise<Blob | null>(resolve => drawn(bitmap).toBlob(resolve, 'image/jpeg', 0.92));
-  if (!jpeg) throw await unreadable(file.name, file);
-  return new File([jpeg], `${file.name.replace(/\.(heic|heif|hif|jpe?g)$/i, '')}.jpg`, { type: 'image/jpeg', lastModified: file.lastModified });
+  return converter.heicTo({ blob: file, type: 'bitmap' }).catch(() => null);
 }
 
 /**
- * A chosen photo ready to be sent, with a small picture of it to show in the form: ten full-size
- * phone photos on a page would take hundreds of megabytes. Refuses a file that does not open.
+ * A chosen photo ready to be sent: a JPEG in memory, no longer than the server keeps, with a small
+ * picture of it to show in the form and the month it was taken, if the file says so ("YYYY-MM").
+ * Refuses a file that does not open.
  */
-export async function choosePhoto(chosen: File, previewSide: number): Promise<{ file: File; preview: string }> {
-  const readable = await readablePhoto(chosen);
-  const photo = await opened(readable);
-  if (!photo) throw await unreadable(chosen.name, readable);
-  return { file: photo.file, preview: drawn(photo.bitmap, previewSide).toDataURL('image/jpeg', 0.8) };
+export async function choosePhoto(chosen: File, previewSide: number): Promise<{ file: File; preview: string; takenAt: string | null }> {
+  const file = await held(chosen);
+  // Now, because the JPEG below no longer carries it.
+  const takenAt = monthTaken(new Uint8Array(await file.arrayBuffer()), file.name);
+  const bitmap = await (await isHeic(file) ? openedHeic(file) : opened(file));
+  if (!bitmap) throw await unreadable(file);
+  const canvas = drawn(bitmap, LONGEST_SIDE);
+  bitmap.close();
+  const jpeg = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', QUALITY));
+  if (!jpeg) throw await unreadable(file);
+  const preview = drawn(canvas, previewSide).toDataURL('image/jpeg', 0.8);
+  // Ten photos in a row: the big canvas is given back now, not when the browser gets round to it.
+  canvas.width = canvas.height = 0;
+  const name = `${file.name.replace(/\.[a-z0-9]{2,5}$/i, '')}.jpg`;
+  return { file: new File([jpeg], name, { type: 'image/jpeg', lastModified: file.lastModified }), preview, takenAt };
 }
 
-/** A photo as a JPEG data URL at most LONGEST_SIDE px long. */
-export async function photoDataUrl(file: File): Promise<string> {
-  const photo = await opened(file);
-  if (!photo) throw await unreadable(file.name, file);
-  return drawn(photo.bitmap).toDataURL('image/jpeg', 0.86);
-}
+/** A photo from `choosePhoto` as a data URL, the way it travels to the server. */
+export const photoDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result as string);
+  reader.onerror = () => reject(reader.error);
+  reader.readAsDataURL(file);
+});
