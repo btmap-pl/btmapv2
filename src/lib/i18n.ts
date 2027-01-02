@@ -1,5 +1,5 @@
 import { createContext, useContext, createElement, type ReactNode } from 'react';
-import { uk, ukInline } from './i18n.uk';
+import { uk, ukInline } from './i18n.uk.ts';
 
 export type Lang = 'pl' | 'en' | 'uk';
 export const LANGS: Lang[] = ['pl', 'en', 'uk'];
@@ -306,7 +306,7 @@ export const i18n = {
     guidesTitle: 'Poznaj swoją sieć',
     guidesSubtitle: 'Kilka rzeczy, które pomagają czytać mapę.',
     guidesQ1: 'Co właściwie pokazuje mapa?',
-    guidesA1: 'BTMap pokazuje, gdzie stoją stacje bazowe (BTS), czyli nadajniki telefonii komórkowej, w Polsce, Rumunii i na Ukrainie. Przy stacji znajdziesz operatora, technologie (GSM, UMTS, LTE, 5G), pasma i azymuty sektorów, a w Polsce także pozwolenia UKE i wyniki pomiarów PEM.',
+    guidesA1: 'BTMap pokazuje, gdzie stoją stacje bazowe (BTS), czyli nadajniki telefonii komórkowej, w Polsce, Rumunii, Egipcie i na Ukrainie. Przy stacji znajdziesz operatora, technologie (GSM, UMTS, LTE, 5G), pasma i azymuty sektorów, a w Polsce także pozwolenia UKE i wyniki pomiarów PEM.',
     guidesNotice: 'Wpisy w bazie podlegają weryfikacji społeczności i moderacji. Raporty SI2PEM oraz pozwolenia radiowe stanowią źródła referencyjne.',
     guidesQ2: 'Jak znaleźć najbliższą stację bazową?',
     guidesA2p1: 'Wpisz miejscowość, adres lub ID w wyszukiwarce. Możesz też podać współrzędne, np. 52.23, 21.01, albo skorzystać z przycisku swojej lokalizacji na mapie.',
@@ -740,7 +740,7 @@ export const i18n = {
     guidesTitle: 'Discover Your Network',
     guidesSubtitle: 'Key concepts that help understand the map.',
     guidesQ1: 'What does the map actually show?',
-    guidesA1: 'BTMap shows where mobile base stations (cell towers) stand in Poland, Romania and Ukraine. A station lists its operator, technologies (GSM, UMTS, LTE, 5G), bands and sector azimuths, and in Poland also the UKE permits and the results of PEM electromagnetic field measurements.',
+    guidesA1: 'BTMap shows where mobile base stations (cell towers) stand in Poland, Romania, Ukraine and Egypt. A station lists its operator, technologies (GSM, UMTS, LTE, 5G), bands and sector azimuths, and in Poland also the UKE permits and the results of PEM electromagnetic field measurements.',
     guidesNotice: 'Database records are verified by the community and moderators. SI2PEM reports and regulatory radio permits serve as reference sources.',
     guidesQ2: 'How do I find the nearest base station?',
     guidesA2p1: 'Enter a town, address, or station ID in the search box. You can also type coordinates (e.g. 52.23, 21.01) or tap the locate button on the map.',

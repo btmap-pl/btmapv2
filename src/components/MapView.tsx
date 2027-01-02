@@ -46,6 +46,7 @@ import { operatorName } from '../../shared/operators';
 import { getBtsPinIcon, getBtsBadgeIcon, getSiteIcon } from './pinIcons';
 import { carriersOf, declutterSigns, getSignIcon } from './signIcon';
 import { OwnStations, type OwnStationsProps } from './OwnStations';
+import { dotScale } from '../lib/dots';
 import { DEFAULT_SETTINGS, MAP_VIEW_KEY, startPlace, type AppSettings } from '../lib/settings';
 
 function MapEvents({
@@ -125,7 +126,7 @@ function Stations({
   const size = settings?.markerSize || 'normal';
   const labelsMode = settings?.showStationLabels || 'none';
   const highContrast = Boolean(settings?.highContrastMarkers);
-  const sizeMultiplier = size === 'compact' ? 0.78 : size === 'large' ? 1.3 : 1.0;
+  const sizeMultiplier = (size === 'compact' ? 0.78 : size === 'large' ? 1.3 : 1.0) * dotScale(zoom);
 
   // Stations a submitter put on one mast (one site) are drawn as one marker split into the
   // operators' colours; a click opens one of them and the next click the next operator.
@@ -177,7 +178,7 @@ function Stations({
     const head = group[0];
     const label = group.map(t => t.stationId || t.operators[0]?.stationIds?.[0] || '').filter(Boolean)[0] || head.operators[0]?.name || '';
     const icon = getSiteIcon(group.map(t => operatorColor(t.operators[0]?.name) || '#64748b'), label, shape === 'pins' || shape === 'badges' ? shape : 'dots', {
-      isSelected: at >= 0, size, labelsMode, highContrast,
+      isSelected: at >= 0, size, labelsMode, highContrast, scale: dotScale(zoom),
     });
     return (
       <Marker
@@ -303,12 +304,12 @@ function Stations({
         <Fragment key={t.id}>
           <CircleMarker
             center={[t.lat, t.lng]}
-            radius={(selected === t.id ? 12 : (t.operators.length > 1 ? 8.5 : 7.5)) * sizeMultiplier}
+            radius={selected === t.id ? Math.max(7, 12 * sizeMultiplier) : (t.operators.length > 1 ? 8.5 : 7.5) * sizeMultiplier}
             renderer={renderer}
             pathOptions={{
               stroke: Boolean(selected === t.id || highContrast),
               color: selected === t.id ? (theme === 'light' ? '#086c60' : '#ffffff') : '#ffffff',
-              weight: selected === t.id ? 3.5 : (highContrast ? 1.5 : 0),
+              weight: selected === t.id ? 3.5 : highContrast ? Math.min(1.5, 2 * sizeMultiplier) : 0,
               fillColor: operatorColor(t.operators[0]?.name),
               fillOpacity: 1,
             }}

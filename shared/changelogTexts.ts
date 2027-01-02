@@ -9,6 +9,27 @@ export interface ReleaseText {
 }
 
 export const english: Record<string, ReleaseText> = {
+  '2.3.1': {
+    title: 'Egypt on the map and photo fixes',
+    summary: 'The map now covers Egypt. Photos can also be sent from tablets that showed an error before, and the map is clearer when zoomed out.',
+    sections: [
+      { title: 'Egypt', items: [
+        'Stations in Egypt can be viewed and added: Vodafone, Orange, Etisalat and WE, with their own colours, filters and statistics.',
+        'Bands to choose from: LTE 700, 900, 1800, 2100 and 2600 TDD (B41), 5G 2600 (n41) and 3500 (n78), and 3G and 2G.',
+        'Egypt publishes no list of stations, so users add all of them, as in Romania and Ukraine.',
+      ] },
+      { title: 'Photos', items: [
+        'The month and year a photo was taken are read from the file: in the station form, in comments and in the gallery. A photo that does not have them stays without a date.',
+        'Adding many photos no longer ends with “The requested file could not be read” on devices that take back access to a file after a while.',
+      ] },
+      { title: 'Map and form', items: [
+        'Station dots get smaller as you zoom the map out. They are as easy to click as before.',
+        'In the form, the station’s point stays in place when you zoom the map. Only dragging the map or clicking moves it.',
+        '5G cells on 2600 MHz can be added whether the phone calls the band n38 or n41.',
+        'The station card gives the right number of TDD bands, for example B38 instead of B7.',
+      ] },
+    ],
+  },
   '2.3.0': {
     title: 'Stations from your routes on the map, markers with bands and profiles',
     summary: 'Stations your phone picked up are on the main map, and one click adds them. A new marker shows the logo, number and bands at a glance, and the station panel says who helped with it.',
@@ -256,6 +277,27 @@ export const english: Record<string, ReleaseText> = {
 };
 
 export const ukrainian: Record<string, ReleaseText> = {
+  '2.3.1': {
+    title: 'Єгипет на мапі та виправлення фото',
+    summary: 'Мапа тепер охоплює Єгипет. Фото надсилаються й з планшетів, які раніше показували помилку, а віддалена мапа стала чіткішою.',
+    sections: [
+      { title: 'Єгипет', items: [
+        'Станції в Єгипті можна переглядати й додавати: Vodafone, Orange, Etisalat і WE, з власними кольорами, фільтрами та статистикою.',
+        'Діапазони на вибір: LTE 700, 900, 1800, 2100 і 2600 TDD (B41), 5G 2600 (n41) і 3500 (n78), а також 3G і 2G.',
+        'Єгипет не публікує переліку станцій, тому всі додають користувачі, як у Румунії та Україні.',
+      ] },
+      { title: 'Фото', items: [
+        'Місяць і рік зйомки зчитуються з файлу: у формі станції, у коментарях і в галереї. Фото, у якому їх не записано, залишається без дати.',
+        'Додавання багатьох фото більше не закінчується помилкою «The requested file could not be read» на пристроях, які згодом забирають доступ до файлу.',
+      ] },
+      { title: 'Мапа та форма', items: [
+        'Крапки станцій зменшуються, коли ви віддаляєте мапу. Натискати на них так само легко, як і раніше.',
+        'У формі точка станції залишається на місці, коли ви наближаєте й віддаляєте мапу. Її переміщує лише перетягування мапи або натискання.',
+        'Соти 5G на 2600 МГц можна додати незалежно від того, чи телефон називає діапазон n38, чи n41.',
+        'Картка станції показує правильний номер діапазонів TDD, наприклад B38 замість B7.',
+      ] },
+    ],
+  },
   '2.3.0': {
     title: 'Станції з ваших маршрутів на мапі, позначки з діапазонами та профілі',
     summary: 'Станції, які зловив ваш телефон, видно на головній мапі, і їх можна додати одним натисканням. Нова позначка одразу показує логотип, номер і діапазони, а в панелі станції видно, хто з нею допоміг.',

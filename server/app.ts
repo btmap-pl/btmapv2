@@ -508,6 +508,13 @@ export function createApp(
     return null;
   };
   const PENDING_NOTE = 'Czeka na akceptację administratora.';
+  /** "YYYY-MM", not in the future; '' clears it, anything else is invalid (undefined). */
+  const takenMonth = (value: unknown): string | null | undefined => {
+    if (value === null || value === '') return null;
+    if (typeof value !== 'string' || !/^(19|20)\d{2}-(0[1-9]|1[0-2])$/.test(value)) return undefined;
+    // A new month begins up to 14 hours earlier in the east than in UTC.
+    return value <= new Date(Date.now() + 14 * 3600000).toISOString().slice(0, 7) ? value : undefined;
+  };
 
   app.get('/api/towers/:id/comments', (req, res) => {
     res.json(db.prepare(`SELECT c.*, ${AUTHOR_PHOTO} FROM comments c WHERE c.towerId=? AND (c.status='APPROVED' OR (c.status='PENDING' AND c.userNick=?)) ORDER BY c.createdAt DESC LIMIT 200`).all(String(req.params.id), viewerNick(req)));
@@ -524,13 +531,15 @@ export function createApp(
       const status = isAdminUser(res) ? 'APPROVED' : 'PENDING';
       const createdAt = new Date().toISOString();
       let photoUrl: string | null = null;
+      // Read from the photo by the page, so a wrong one is left out and not reported to the author.
+      const takenAt = imageBase64 ? takenMonth(req.body.takenAt ?? null) ?? null : null;
       if (imageBase64) {
         const photoId = randomUUID();
         const stored = await storeImage(imageBase64, photoId);
         if ('error' in stored) return res.status(400).json({ error: stored.error });
         photoUrl = stored.url;
-        db.prepare('INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, isMain, status) VALUES (?, ?, ?, ?, ?, ?, 0, ?)')
-          .run(photoId, towerId, res.locals.user.nick, photoUrl, message || null, createdAt, status);
+        db.prepare('INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, takenAt, isMain, status) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)')
+          .run(photoId, towerId, res.locals.user.nick, photoUrl, message || null, createdAt, takenAt, status);
       }
       const commentId = randomUUID();
       db.prepare('INSERT INTO comments (id, towerId, userNick, text, photoUrl, createdAt, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -539,7 +548,7 @@ export function createApp(
         if (photoUrl) content.ensureMain(towerId);
         db.prepare('UPDATE users SET points = points + ? WHERE id = ?').run(photoUrl ? 15 : 5, res.locals.user.id);
       } else {
-        content.enqueue('COMMENT', { towerId, commentId, text: message, photoUrl }, actor(res));
+        content.enqueue('COMMENT', { towerId, commentId, text: message, photoUrl, ...(takenAt ? { takenAt } : {}) }, actor(res));
       }
       res.status(201).json({ id: commentId, towerId, userNick: res.locals.user.nick, text: message, photoUrl, createdAt, status, ...(status === 'PENDING' ? { note: PENDING_NOTE } : {}) });
     } catch (err) {
@@ -570,12 +579,6 @@ export function createApp(
       .map(p => ({ ...p, isMain: Boolean(p.isMain) })),
   ));
   registerProfileRoutes(app, db, { requireUser, limit: limiter(30, 3600000, byAccount), publicUser, storeImage, content, log, newId: randomUUID });
-  /** "YYYY-MM", not in the future; '' clears it, anything else is invalid (undefined). */
-  const takenMonth = (value: unknown): string | null | undefined => {
-    if (value === null || value === '') return null;
-    if (typeof value !== 'string' || !/^(19|20)\d{2}-(0[1-9]|1[0-2])$/.test(value)) return undefined;
-    return value <= new Date().toISOString().slice(0, 7) ? value : undefined;
-  };
   const photoOwnerOrAdmin = (photo: { userNick: string }, res: Response) => photo.userNick === res.locals.user.nick || isAdminUser(res);
   const photoRow = (towerId: string, photoId: string) => db.prepare('SELECT * FROM photos WHERE id=? AND towerId=?').get(photoId, towerId) as { id: string; towerId: string; url: string; userNick: string; isMain: number; caption?: string; status: string } | undefined;
   const publicPhoto = (id: string, extra: Record<string, unknown> = {}) => { const p = db.prepare('SELECT * FROM photos WHERE id=?').get(id) as Record<string, unknown>; return { ...p, isMain: Boolean(p.isMain), ...extra }; };
@@ -793,15 +796,16 @@ export function createApp(
   };
   /** A submission's photos (at most 10), stored now; they join the station when it is published. */
   const MAX_SUBMISSION_PHOTOS = 10;
-  const storeSubmissionPhotos = async (raw: unknown): Promise<{ photos: Array<{ url: string; caption: string | null }> } | { error: string }> => {
+  type SentPhoto = { url: string; caption: string | null; takenAt?: string | null };
+  const storeSubmissionPhotos = async (raw: unknown): Promise<{ photos: SentPhoto[] } | { error: string }> => {
     const list = Array.isArray(raw) ? raw.slice(0, MAX_SUBMISSION_PHOTOS) : [];
-    const photos: Array<{ url: string; caption: string | null }> = [];
+    const photos: SentPhoto[] = [];
     for (const item of list) {
       const image = typeof item?.imageBase64 === 'string' ? item.imageBase64.trim() : '';
       if (!image) continue;
       const stored = await storeImage(image, randomUUID());
       if ('error' in stored) { photos.forEach(p => content.unlinkUpload(p.url)); return { error: stored.error }; }
-      photos.push({ url: stored.url, caption: text(item.caption, 500) || null });
+      photos.push({ url: stored.url, caption: text(item.caption, 500) || null, takenAt: takenMonth(item.takenAt ?? null) ?? null });
     }
     return { photos };
   };
@@ -809,12 +813,12 @@ export function createApp(
   const attachSubmissionPhotos = (towerId: string, photos: unknown, userNick: string) => {
     if (!Array.isArray(photos) || !photos.length) return;
     const now = new Date().toISOString();
-    for (const p of photos as Array<{ url: string; caption?: string | null }>) {
+    for (const p of photos as Array<Partial<SentPhoto>>) {
       if (typeof p?.url !== 'string') continue;
       // There already when the station was published before and the decision taken back.
       if (db.prepare('SELECT 1 FROM photos WHERE url=?').get(p.url)) { db.prepare("UPDATE photos SET status='APPROVED' WHERE url=? AND towerId=? AND status='PENDING'").run(p.url, towerId); continue; }
-      db.prepare("INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, isMain, status) VALUES (?,?,?,?,?,?,0,'APPROVED')")
-        .run(randomUUID(), towerId, userNick, p.url, p.caption ?? null, now);
+      db.prepare("INSERT INTO photos (id, towerId, userNick, url, caption, createdAt, takenAt, isMain, status) VALUES (?,?,?,?,?,?,?,0,'APPROVED')")
+        .run(randomUUID(), towerId, userNick, p.url, p.caption ?? null, now, p.takenAt ?? null);
     }
     content.ensureMain(towerId);
   };
@@ -854,7 +858,7 @@ export function createApp(
       backhaul:text(data.backhaul,50)||undefined,
       mastDescription:text(data.mastDescription,500)||undefined,
       editorNote:text(data.editorNote,2000)||undefined,
-      photos:[] as Array<{ url: string; caption: string | null }>,
+      photos:[] as SentPhoto[],
     }};
   };
 
@@ -993,7 +997,7 @@ export function createApp(
     if(item.type!=='NEW_STATION')return res.status(400).json({error:'Poprawiać można tylko zgłoszenia stacji.'});
     const before=JSON.parse(String(item.data)) as Record<string,any>, checked=cleanStation(data);
     if('error' in checked)return res.status(400).json(checked);
-    const sent=Array.isArray(data.photos)?data.photos as Array<Record<string,unknown>>:[], had=(before.photos||[]) as Array<{url:string;caption:string|null}>;
+    const sent=Array.isArray(data.photos)?data.photos as Array<Record<string,unknown>>:[], had=(before.photos||[]) as SentPhoto[];
     // Only photos of this very submission can be kept; any other address is ignored.
     const kept=had.filter(p=>sent.some(s=>s?.url===p.url));
     const stored=await storeSubmissionPhotos(sent.filter(s=>s?.imageBase64).slice(0,Math.max(0,MAX_SUBMISSION_PHOTOS-kept.length)));

@@ -8,7 +8,9 @@
 .own-toggle[aria-checked=true] i::after { transform: translateX(14px); }
 .own-toggle[aria-checked=false] b { background: color-mix(in srgb, var(--text) 18%, var(--surface)); color: var(--text); }
 
-.own-dot { position: absolute; width: 13px; height: 13px; border: 2px solid #08090b; border-radius: 50%; transform: translate(-50%, -50%); cursor: pointer; }
+.own-dot { position: absolute; width: var(--dot); height: var(--dot); border: max(1px, calc(var(--dot) * .15)) solid #08090b; border-radius: 50%; transform: translate(-50%, -50%); cursor: pointer; }
+/* Small to look at, not small to press. */
+.own-dot::after { content: ''; position: absolute; inset: -8px; border-radius: 50%; }
 .own-dot.is-log { background: var(--own-log); }
 .own-dot.is-wait { background: var(--own-wait); }
 .own-dot.is-users { border-color: var(--own-log); background: #08090b; }

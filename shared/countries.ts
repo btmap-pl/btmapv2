@@ -4,9 +4,9 @@ import { OPERATORS } from './operators.ts';
  * Countries the map covers. Poland has the UKE registry; elsewhere stations come only from the
  * community (NetMonster imports and submissions), because the local regulator publishes no
  * station list (Romania: ANCOM shows measured coverage, not sites; Ukraine: the UCRF frequency
- * assignment registries are no longer public).
+ * assignment registries are no longer public; Egypt: the NTRA publishes who holds which band only).
  */
-export type CountryCode = 'PL' | 'RO' | 'UA';
+export type CountryCode = 'PL' | 'RO' | 'UA' | 'EG';
 
 export interface CountryOperator { name: string; color: string; mnc?: number[] }
 
@@ -44,6 +44,15 @@ export const UKRAINIAN_OPERATORS: CountryOperator[] = [
   // 3Mob (MNC 07) is a virtual operator on Vodafone's network, so its cells are Vodafone's.
   { name: 'Vodafone UA', color: '#e60000', mnc: [1, 7] },
   { name: 'lifecell', color: '#f5b800', mnc: [6] },
+];
+
+export const EGYPTIAN_OPERATORS: CountryOperator[] = [
+  { name: 'Vodafone EG', color: '#e60000', mnc: [2] },
+  { name: 'Orange EG', color: '#ff7900', mnc: [1] },
+  // "Etisalat by e&" in full. Its older green, because the red of e& is already Vodafone's on the map.
+  { name: 'Etisalat EG', color: '#7ab800', mnc: [3] },
+  // Telecom Egypt's network.
+  { name: 'WE', color: '#8a4fd0', mnc: [4] },
 ];
 
 /** Polish networks by MNC (MCC 260); shared-network codes count for the operators that broadcast them. */
@@ -86,10 +95,25 @@ export const COUNTRIES: Record<CountryCode, Country> = {
     techs: ['5G', 'LTE', 'UMTS', 'GSM'],
     features: { pem: false, radiolines: false, areaEvaluation: false, terrainProfile: false, coverage: true },
   },
+  EG: {
+    code: 'EG',
+    name: { pl: 'Egipt', en: 'Egypt' },
+    mcc: 602,
+    bounds: { south: 22.0, north: 31.7, west: 24.7, east: 36.9 },
+    registry: null,
+    operators: [...EGYPTIAN_OPERATORS, { name: 'Inne', color: '#788992' }],
+    bands: ['700', '900', '1800', '2100', '2600', '3500'],
+    provinces: [],
+    techs: ['5G', 'LTE', 'UMTS', 'GSM'],
+    features: { pem: false, radiolines: false, areaEvaluation: false, terrainProfile: false, coverage: true },
+  },
 };
 
 /** Operators of the countries without a registry (their stations come from the community). */
-export const COMMUNITY_OPERATORS: CountryOperator[] = [...ROMANIAN_OPERATORS, ...UKRAINIAN_OPERATORS];
+export const COMMUNITY_OPERATORS: CountryOperator[] = [...ROMANIAN_OPERATORS, ...UKRAINIAN_OPERATORS, ...EGYPTIAN_OPERATORS];
+
+/** The country a request asks for; Poland when it names none or one the map does not cover. */
+export const countryCode = (value: unknown): CountryCode => (typeof value === 'string' && Object.hasOwn(COUNTRIES, value) ? value as CountryCode : 'PL');
 
 /** Longitude of a border line at [lat], from points (lat, lng) sorted by latitude. */
 function borderLng(points: Array<[number, number]>, lat: number): number {
@@ -111,6 +135,13 @@ const RO_UA_NORTH: Array<[number, number]> = [[22.9, 48.0], [24.2, 47.95], [24.9
 const RO_DANUBE: Array<[number, number]> = [[28.2, 45.47], [28.35, 45.33], [28.6, 45.29], [28.83, 45.32], [29.27, 45.41], [29.6, 45.38], [29.75, 45.2]];
 const RO_PRUT: Array<[number, number]> = [[45.47, 28.2], [46.0, 28.12], [46.5, 28.22], [46.9, 28.05], [47.2, 27.8], [47.5, 27.45], [47.9, 27.0], [48.26, 26.63]];
 
+/** Egypt's border with Libya, from the desert to the sea at Sallum. */
+const EG_WEST: Array<[number, number]> = [[29.24, 25.0], [30.04, 24.7], [30.66, 24.95], [31.09, 24.8], [31.57, 25.13]];
+/** The middle of the Red Sea and of the Gulf of Aqaba, then the land border from Taba to Rafah. */
+const EG_EAST: Array<[number, number]> = [
+  [22.0, 37.4], [24.0, 36.3], [26.0, 35.2], [27.5, 34.6], [28.0, 34.5], [28.5, 34.65], [29.0, 34.78], [29.35, 34.87], [29.49, 34.905], [31.22, 34.27], [31.33, 34.22], [31.7, 34.0],
+];
+
 /** Whether a point inside a country's box is on that country's side of the borders we share. */
 function insideBorders(code: CountryCode, lat: number, lng: number): boolean {
   if (code === 'PL') return !(lat < 51.6 && lng > borderLng(PL_UA_BORDER, lat));
@@ -120,6 +151,7 @@ function insideBorders(code: CountryCode, lat: number, lng: number): boolean {
     if (lng < 26.63 && lat > borderLng(RO_UA_NORTH, lng)) return false; // Zakarpattia, Bukovina
     return true;
   }
+  if (code === 'EG') return lng >= borderLng(EG_WEST, lat) && lng <= borderLng(EG_EAST, lat);
   return true;
 }
 

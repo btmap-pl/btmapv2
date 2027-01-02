@@ -36,6 +36,8 @@ import { post, api, formatDate } from '../lib/api';
 import { setFormLang, tf, tr, tp, tmsg } from '../lib/formI18n';
 import { useI18n } from '../lib/i18n';
 import { PHOTO_ACCEPT, choosePhoto, looksLikePhoto, photoDataUrl } from '../lib/photo';
+import { monthLabel } from '../lib/photoDate';
+import { dotScale } from '../lib/dots';
 import { cachedPemReports, loadPemReports, loadPemPdf } from '../lib/pemCache';
 import type { PemAntenna } from '../../shared/pem';
 import { OPERATORS, operatorColor, operatorName } from '../../shared/operators';
@@ -49,7 +51,7 @@ import {
   bandPlanFor,
   POLISH_BAND_PLAN,
 } from '../../shared/cellValidation';
-import { COUNTRIES, countryAt } from '../../shared/countries';
+import { COUNTRIES, countryAt, type CountryCode } from '../../shared/countries';
 import { CountryFlag } from './CountryFlag';
 import { operatorLogo } from './StationSheetParts';
 import { splitAddress } from '../../shared/address';
@@ -84,7 +86,7 @@ const MAST_TYPES = [
 
 /** Structure owners, grouped as they are shown in the owner list: the companies of the station's country. */
 type OwnerGroup = { label: string; options: string[] };
-const OWNER_GROUPS_BY_COUNTRY: Record<'PL' | 'RO' | 'UA', OwnerGroup[]> = {
+const OWNER_GROUPS_BY_COUNTRY: Record<CountryCode, OwnerGroup[]> = {
   PL: [
     { label: '', options: ['Nieznany'] },
     { label: 'Operatorzy sieci', options: ['Orange', 'T-Mobile', 'Play', 'Plus'] },
@@ -105,6 +107,10 @@ const OWNER_GROUPS_BY_COUNTRY: Record<'PL' | 'RO' | 'UA', OwnerGroup[]> = {
     { label: 'Firmy wieżowe', options: ['Ukrainian Tower Company'] },
     { label: 'Telekomunikacja i kolej', options: ['Ukrtelecom', 'Ukrzaliznytsia'] },
     { label: 'Energetyka', options: ['Ukrenergo'] },
+  ],
+  EG: [
+    { label: '', options: ['Nieznany'] },
+    { label: 'Operatorzy sieci', options: ['Vodafone EG', 'Orange EG', 'Etisalat EG', 'WE'] },
   ],
   // Companies only: what the structure is (building, church tower, chimney…) belongs in "Konstrukcja".
 };
@@ -225,11 +231,13 @@ function MapController({
   center: [number, number];
   onPick: (lat: number, lng: number) => void;
   onBoundsChange?: (bounds: { minLat: number; maxLat: number; minLng: number; maxLng: number }) => void;
-  /** The map's centre after the user moved or zoomed it: the pin sits there. */
-  onCenter?: (lat: number, lng: number) => void;
+  /** The map's centre after the user moved it: the pin sits there. */
+  onCenter: (lat: number, lng: number) => void;
 }) {
   const map = useMap();
   const lastCenterRef = useRef<[number, number]>(center);
+  /** The user is moving the map. Only that moves the station: zooming looks at it from another height. */
+  const moved = useRef(false);
 
   // A map in a hidden tab (phones) has no size; once shown again it must measure itself, or its
   // centre (and so the country) comes out wrong.
@@ -246,13 +254,15 @@ function MapController({
 
   useEffect(() => {
     const dist = Math.hypot(center[0] - lastCenterRef.current[0], center[1] - lastCenterRef.current[1]);
-    if (dist > 0.0001) {
+    if (dist > 1e-7) {
       lastCenterRef.current = center;
       map.setView(center, map.getZoom(), { animate: false });
     }
   }, [center[0], center[1], map]);
 
   useMapEvents({
+    dragstart: () => { moved.current = true; },
+    keydown: e => { if (e.originalEvent.key.startsWith('Arrow')) moved.current = true; },
     click: e => {
       lastCenterRef.current = [e.latlng.lat, e.latlng.lng];
       onPick(e.latlng.lat, e.latlng.lng);
@@ -260,12 +270,19 @@ function MapController({
       map.panTo(e.latlng, { animate: true });
     },
     moveend: () => {
-      const c = map.getCenter();
       const el = map.getContainer();
-      if (onCenter && el.clientWidth && el.clientHeight) {
-        lastCenterRef.current = [c.lat, c.lng];
-        onCenter(c.lat, c.lng);
+      if (el.clientWidth && el.clientHeight) {
+        if (moved.current) {
+          const c = map.getCenter();
+          lastCenterRef.current = [c.lat, c.lng];
+          onCenter(c.lat, c.lng);
+        } else if (map.latLngToContainerPoint(lastCenterRef.current).distanceTo(map.getSize().divideBy(2)) >= 2) {
+          // Two fingers never zoom exactly around the middle: back to the same place.
+          map.setView(lastCenterRef.current, map.getZoom(), { animate: false });
+          return;
+        }
       }
+      moved.current = false;
       if (onBoundsChange) {
         const b = map.getBounds();
         onBoundsChange({
@@ -296,6 +313,94 @@ interface MiniMapProps {
   onCenter: (lat: number, lng: number) => void;
 }
 
+const NO_TOWERS: Tower[] = [];
+
+/** The stations to choose from around the pin: registry entries as dots, those in the database as rings. */
+function NearbyStations({ ukeTowers, activeTowerId, onSelectUkeTower, dbTowers, mastTowerId, onSelectMast }:
+  Pick<MiniMapProps, 'ukeTowers' | 'activeTowerId' | 'onSelectUkeTower' | 'dbTowers' | 'mastTowerId' | 'onSelectMast'>) {
+  const map = useMap();
+  const [scale, setScale] = useState(() => dotScale(map.getZoom()));
+  useMapEvents({ zoomend: () => setScale(dotScale(map.getZoom())) });
+  return (
+    <>
+      {ukeTowers.map(t => {
+        const isSelected = activeTowerId === t.id;
+        const opCol = operatorColor(t.operators?.[0]?.name || 'Plus');
+        return (
+          <CircleMarker
+            key={t.id}
+            center={[t.lat, t.lng]}
+            radius={isSelected ? Math.max(7, 9 * scale) : 7 * scale}
+            pathOptions={{
+              color: isSelected ? '#38bdf8' : '#ffffff',
+              weight: isSelected ? 3 : Math.max(1, 2 * scale),
+              fillColor: opCol,
+              fillOpacity: 0.95,
+            }}
+            eventHandlers={{
+              click: e => {
+                L.DomEvent.stopPropagation(e);
+                onSelectUkeTower(t);
+              },
+            }}
+          >
+            <Tooltip direction="top" offset={[0, -9]} opacity={0.96}>
+              <div className="ss-uke-tooltip">
+                <div className="ss-uke-tooltip-header">
+                  <span className="ss-uke-tooltip-badge" style={{ background: opCol }}></span>
+                  <strong>
+                    {t.operators?.map(o => o.name).join(' / ') || 'UKE'} {t.stationId || ''}
+                  </strong>
+                </div>
+                <div className="ss-uke-tooltip-addr">{t.address || t.province || tf('Pozwolenie radiowe UKE')}</div>
+                <div className="ss-uke-tooltip-action">
+                  {isSelected ? tf('✓ Wybrane pozwolenie') : tf('Kliknij, aby wybrać i wypełnić stację')}
+                </div>
+              </div>
+            </Tooltip>
+          </CircleMarker>
+        );
+      })}
+      {dbTowers.map(t => {
+        const isMast = mastTowerId === t.id;
+        const names = t.operators?.map(o => o.name).join(' / ') || 'BTMap';
+        const opCol = operatorColor(t.operators?.[0]?.name || 'Plus');
+        // Database stations: a ring in the operator's colour, so they stand apart from UKE points.
+        return (
+          <CircleMarker
+            key={`db-${t.id}`}
+            center={[t.lat, t.lng]}
+            radius={isMast ? Math.max(8, 11 * scale) : 9 * scale}
+            pathOptions={{ color: isMast ? '#38bdf8' : opCol, weight: isMast ? 4 : Math.max(1.5, 3 * scale), fillColor: '#0b1220', fillOpacity: 0.55 }}
+            eventHandlers={{
+              click: e => {
+                L.DomEvent.stopPropagation(e);
+                onSelectMast(t);
+              },
+            }}
+          >
+            <Tooltip direction="top" offset={[0, -11]} opacity={0.96}>
+              <div className="ss-uke-tooltip">
+                <div className="ss-uke-tooltip-header">
+                  <span className="ss-uke-tooltip-badge" style={{ background: opCol }}></span>
+                  <strong>{tf('Stacja w bazie')}: {names} {t.stationId || ''}</strong>
+                </div>
+                <div className="ss-uke-tooltip-addr">
+                  {t.address || t.province}
+                  {t.mastType && t.mastType !== 'Nieznany' ? ` · ${t.mastType}` : ''}
+                </div>
+                <div className="ss-uke-tooltip-action">
+                  {isMast ? tf('✓ Stacja stoi na tej wieży') : tf('Kliknij, aby postawić stację na tej wieży')}
+                </div>
+              </div>
+            </Tooltip>
+          </CircleMarker>
+        );
+      })}
+    </>
+  );
+}
+
 const SubmissionMiniMap = React.memo(function SubmissionMiniMap({
   center,
   showUkeLocations,
@@ -310,12 +415,18 @@ const SubmissionMiniMap = React.memo(function SubmissionMiniMap({
   onBoundsChange,
   onCenter,
 }: MiniMapProps) {
+  // Above the other stations, and letting clicks through to them.
+  const pinLayer = useMemo(() => L.svg({ pane: 'markerPane' }), []);
   return (
     <div className="ss-map">
       <MapContainer
         center={center}
         zoom={16}
         zoomControl={false}
+        scrollWheelZoom="center"
+        touchZoom="center"
+        doubleClickZoom="center"
+        boxZoom={false}
         attributionControl={false}
         className="ss-map-inner"
         preferCanvas={true}
@@ -324,88 +435,23 @@ const SubmissionMiniMap = React.memo(function SubmissionMiniMap({
           url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
           maxZoom={19}
         />
-        {showUkeLocations &&
-          ukeTowers.map(t => {
-            const isSelected = activeTowerId === t.id;
-            const opCol = operatorColor(t.operators?.[0]?.name || 'Plus');
-            return (
-              <CircleMarker
-                key={t.id}
-                center={[t.lat, t.lng]}
-                radius={isSelected ? 9 : 7}
-                pathOptions={{
-                  color: isSelected ? '#38bdf8' : '#ffffff',
-                  weight: isSelected ? 3 : 2,
-                  fillColor: opCol,
-                  fillOpacity: 0.95,
-                }}
-                eventHandlers={{
-                  click: e => {
-                    L.DomEvent.stopPropagation(e);
-                    onSelectUkeTower(t);
-                  },
-                }}
-              >
-                <Tooltip direction="top" offset={[0, -9]} opacity={0.96}>
-                  <div className="ss-uke-tooltip">
-                    <div className="ss-uke-tooltip-header">
-                      <span className="ss-uke-tooltip-badge" style={{ background: opCol }}></span>
-                      <strong>
-                        {t.operators?.map(o => o.name).join(' / ') || 'UKE'} {t.stationId || ''}
-                      </strong>
-                    </div>
-                    <div className="ss-uke-tooltip-addr">{t.address || t.province || tf('Pozwolenie radiowe UKE')}</div>
-                    <div className="ss-uke-tooltip-action">
-                      {isSelected ? tf('✓ Wybrane pozwolenie') : tf('Kliknij, aby wybrać i wypełnić stację')}
-                    </div>
-                  </div>
-                </Tooltip>
-              </CircleMarker>
-            );
-          })}
-        {dbTowers.map(t => {
-          const isMast = mastTowerId === t.id;
-          const names = t.operators?.map(o => o.name).join(' / ') || 'BTMap';
-          const opCol = operatorColor(t.operators?.[0]?.name || 'Plus');
-          // Database stations: a ring in the operator's colour, so they stand apart from UKE points.
-          return (
-            <CircleMarker
-              key={`db-${t.id}`}
-              center={[t.lat, t.lng]}
-              radius={isMast ? 11 : 9}
-              pathOptions={{ color: isMast ? '#38bdf8' : opCol, weight: isMast ? 4 : 3, fillColor: '#0b1220', fillOpacity: 0.55 }}
-              eventHandlers={{
-                click: e => {
-                  L.DomEvent.stopPropagation(e);
-                  onSelectMast(t);
-                },
-              }}
-            >
-              <Tooltip direction="top" offset={[0, -11]} opacity={0.96}>
-                <div className="ss-uke-tooltip">
-                  <div className="ss-uke-tooltip-header">
-                    <span className="ss-uke-tooltip-badge" style={{ background: opCol }}></span>
-                    <strong>{tf('Stacja w bazie')}: {names} {t.stationId || ''}</strong>
-                  </div>
-                  <div className="ss-uke-tooltip-addr">
-                    {t.address || t.province}
-                    {t.mastType && t.mastType !== 'Nieznany' ? ` · ${t.mastType}` : ''}
-                  </div>
-                  <div className="ss-uke-tooltip-action">
-                    {isMast ? tf('✓ Stacja stoi na tej wieży') : tf('Kliknij, aby postawić stację na tej wieży')}
-                  </div>
-                </div>
-              </Tooltip>
-            </CircleMarker>
-          );
-        })}
+        <NearbyStations
+          ukeTowers={showUkeLocations ? ukeTowers : NO_TOWERS}
+          activeTowerId={activeTowerId}
+          onSelectUkeTower={onSelectUkeTower}
+          dbTowers={dbTowers}
+          mastTowerId={mastTowerId}
+          onSelectMast={onSelectMast}
+        />
         <CircleMarker
           center={center}
           radius={7}
+          renderer={pinLayer}
+          interactive={false}
           pathOptions={{ color: '#ffffff', weight: 2, fillColor: '#0ea5e9', fillOpacity: 1 }}
         />
         <MapController center={center} onPick={onPickLocation} onBoundsChange={onBoundsChange} onCenter={onCenter} />
-        <MapButtons center={ukeMarker} />
+        <MapButtons center={ukeMarker} onCenter={onCenter} />
       </MapContainer>
       <div className="ss-map-attr">{tf('BTMap · zobrazowanie Esri World Imagery')}</div>
     </div>
@@ -808,9 +854,9 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
 
   // Photos
   const [photosOpen, setPhotosOpen] = useState(true);
-  const [photos, setPhotos] = useState<{ id: string; preview: string; file: File }[]>([]);
+  const [photos, setPhotos] = useState<{ id: string; preview: string; file: File; takenAt: string | null }[]>([]);
   /** Photos the author of a submission under review sent, without those the moderator took out. */
-  const [sentPhotos, setSentPhotos] = useState<Array<{ url: string; caption?: string | null }>>(review?.photos || []);
+  const [sentPhotos, setSentPhotos] = useState<Array<{ url: string; caption?: string | null; takenAt?: string | null }>>(review?.photos || []);
   /** Photos still being read or converted, and why the last ones were refused. */
   const [photosWaiting, setPhotosWaiting] = useState(0);
   const [photoErrors, setPhotoErrors] = useState<string[]>([]);
@@ -1073,7 +1119,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
   useEffect(() => {
     if (country && !countryOperators.some(o => o.name === operator)) setOperator(countryOperators[0].name);
   }, [country, countryOperators, operator]);
-  const ownerGroups = OWNER_GROUPS_BY_COUNTRY[(country?.code ?? 'PL') as 'PL' | 'RO' | 'UA'] ?? OWNER_GROUPS;
+  const ownerGroups = OWNER_GROUPS_BY_COUNTRY[country?.code ?? 'PL'];
   const countryOwners = useMemo(() => ownerGroups.flatMap(g => g.options), [ownerGroups]);
   // Another country's company is not offered: the owner is cleared when the station moves across a border.
   useEffect(() => {
@@ -1085,7 +1131,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
   // derived from its position. An ID typed by hand, taken from UKE or already stored is kept;
   // an edited station that has none gets one too.
   const firstEnb = cells.find(c => c.tech === 'LTE' && String(c.nodeId ?? '').trim())?.nodeId;
-  const isAutoId = /^BT_(PL|RO|UA)_\d+$/.test(stationId.trim());
+  const isAutoId = /^BT_[A-Z]{2}_\d+$/.test(stationId.trim());
   useEffect(() => {
     if (!country) return;
     // Kept: an ID typed by hand or from UKE, and the one the edited station already has.
@@ -1225,8 +1271,8 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
     setActiveSourceTower(null);
   };
 
-  // The pin is the centre of the map: moving or zooming the map moves it, so the country (and with
-  // it the operators, bands and validation) is always the one in the middle of the view.
+  // The pin is the centre of the map: moving the map moves it, so the country (and with it the
+  // operators, bands and validation) is the one the station was put in. Zooming leaves it in place.
   const metres = (a: number, b: number, c: number, d: number) =>
     Math.hypot((a - c) * 111_320, (b - d) * 111_320 * Math.cos((a * Math.PI) / 180));
   const followCenter = useCallback((a: number, b: number) => {
@@ -1477,7 +1523,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
     const e: Record<string, string> = {};
     const a = mapCenter[0];
     const b = mapCenter[1];
-    if (!countryAt(a, b)) e.lat = tf('Stacja musi leżeć w Polsce, w Rumunii albo na Ukrainie.');
+    if (!countryAt(a, b)) e.lat = tf('Stacja musi leżeć w Polsce, w Rumunii, na Ukrainie albo w Egipcie.');
     if (!city.trim()) e.city = tf('Podaj miejscowość.');
     if (!stationId.trim()) e.stationId = tf('Podaj identyfikator stacji.');
     if (sectors.some(s => s.azimuth.trim() !== '' && !azimuthValid(Number(s.azimuth)))) e.azimuths = tf('Azymut musi mieścić się w zakresie 0-359°.');
@@ -1534,7 +1580,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
         technologies: RAT_ORDER.filter(t => activeTechs[t]),
         tac: lteTac ? Number(lteTac) : undefined,
         rnc: umtsRnc ? Number(umtsRnc) : undefined,
-        photos: [...sentPhotos.map(p => ({ url: p.url })), ...await Promise.all(photos.map(async p => ({ imageBase64: await photoDataUrl(p.file) })))],
+        photos: [...sentPhotos.map(p => ({ url: p.url })), ...await Promise.all(photos.map(async p => ({ imageBase64: await photoDataUrl(p.file), takenAt: p.takenAt })))],
         cells: sortCellsByBand(cells.filter(c => !isBlankCell(c))).map(c => ({
         tech: c.tech,
         band: c.band,
@@ -1559,7 +1605,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
         mastTowerId: mastTower?.source === 'BTMAP' ? mastTower.id : null,
       };
       if (submission) {
-        const saved = await post<{ data: { photos?: Array<{ url: string; caption?: string | null }> } }>(`/admin/queue/${encodeURIComponent(submission.id)}`, { data: station });
+        const saved = await post<{ data: { photos?: typeof sentPhotos } }>(`/admin/queue/${encodeURIComponent(submission.id)}`, { data: station });
         // Saved: if the approval fails, trying again must not send the new photos twice.
         setSentPhotos(saved.data.photos || []);
         setPhotos([]);
@@ -2410,6 +2456,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
                           {sentPhotos.map(p => (
                             <figure key={p.url}>
                               <a href={p.url} target="_blank" rel="noreferrer" title={tr('Otwórz w pełnym rozmiarze', 'Open full size', 'Відкрити в повному розмірі')}><img src={p.url} alt={p.caption || tf('Zdjęcie stacji')} /></a>
+                              {p.takenAt && <figcaption>{monthLabel(p.takenAt)}</figcaption>}
                               <button type="button" title={tf('Usuń zdjęcie')} onClick={() => setSentPhotos(prev => prev.filter(other => other !== p))}>
                                 <X size={12} />
                               </button>
@@ -2418,6 +2465,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
                           {photos.map((p, i) => (
                             <figure key={p.id}>
                               <img src={p.preview} alt={p.file.name} />
+                              {p.takenAt && <figcaption title={tr('Data zrobienia odczytana ze zdjęcia', 'When it was taken, read from the photo', 'Дату зйомки зчитано з фото')}>{monthLabel(p.takenAt)}</figcaption>}
                               <button type="button" title={tf('Usuń zdjęcie')} onClick={() => setPhotos(prev => prev.filter((_, j) => j !== i))}>
                                 <X size={12} />
                               </button>
@@ -2681,7 +2729,7 @@ export default function StationSubmissionDialog({ sourceTower: openedTower, init
   );
 }
 
-function MapButtons({ center }: { center: [number, number] | null }) {
+function MapButtons({ center, onCenter }: { center: [number, number] | null; onCenter: MiniMapProps['onCenter'] }) {
   const map = useMap();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -2704,7 +2752,9 @@ function MapButtons({ center }: { center: [number, number] | null }) {
         className="ss-map-locate"
         disabled={!center}
         onClick={() => {
-          if (center) map.setView(center, 17);
+          if (!center) return;
+          map.setZoom(17, { animate: false });
+          onCenter(center[0], center[1]);
         }}
       >
         <Locate size={15} />

@@ -22,7 +22,7 @@ export const PAGES: readonly Page[] = [
   {
     id: 'map', path: '/', name: 'Mapa stacji bazowych',
     title: 'BTMap — mapa stacji bazowych Play, Plus, Orange i T-Mobile',
-    description: 'Otwarta mapa stacji bazowych (BTS) w Polsce, Rumunii i na Ukrainie. Sprawdź, gdzie stoją nadajniki 5G, LTE i GSM, jakie mają pasma i pozwolenia.',
+    description: 'Otwarta mapa stacji bazowych (BTS) w Polsce, Rumunii, Egipcie i na Ukrainie. Sprawdź, gdzie stoją nadajniki 5G, LTE i GSM, jakie mają pasma i pozwolenia.',
   },
   {
     id: 'coverage', path: '/btmap/coverage', name: 'Mapa zasięgu',

@@ -125,12 +125,12 @@ export type SiteShape = 'dots' | 'pins' | 'badges';
  * One mast shared by several operators (stations linked to one site): the marker is split into
  * the operators' colours, a pie for dots, vertical stripes for pins, a row of dots for labels.
  */
-export function getSiteIcon(colors: string[], label: string, shape: SiteShape, options: PinOptions): L.DivIcon {
-  const { isSelected, size, highContrast } = options;
-  const cacheKey = `site-v1-${shape}-${colors.join(',')}-${label}-${isSelected}-${size}-${highContrast}`;
+export function getSiteIcon(colors: string[], label: string, shape: SiteShape, options: PinOptions & { /** How big dots are at the map's zoom. */ scale: number }): L.DivIcon {
+  const { isSelected, size, highContrast } = options, scale = shape === 'dots' ? options.scale : 1;
+  const cacheKey = `site-v2-${shape}-${colors.join(',')}-${label}-${isSelected}-${size}-${highContrast}-${scale}`;
   const cached = iconCache.get(cacheKey);
   if (cached) return cached;
-  const mul = size === 'compact' ? 0.78 : size === 'large' ? 1.3 : 1;
+  const mul = (size === 'compact' ? 0.78 : size === 'large' ? 1.3 : 1) * scale;
   let icon: L.DivIcon;
 
   if (shape === 'pins') {
@@ -167,8 +167,8 @@ export function getSiteIcon(colors: string[], label: string, shape: SiteShape, o
       tooltipAnchor: [0, -Math.round(h / 2) - 2],
     });
   } else {
-    const r = (isSelected ? 12 : 8.5) * mul;
-    const ring = isSelected ? 3.5 : highContrast ? 1.5 : 0;
+    const r = isSelected ? Math.max(7, 12 * mul) : 8.5 * mul;
+    const ring = isSelected ? 3.5 : highContrast ? Math.min(1.5, 2 * mul) : 0;
     const d = Math.ceil((r + ring) * 2);
     const c = d / 2;
     const outline = ring ? `<circle cx="${c}" cy="${c}" r="${r + ring / 2}" fill="none" stroke="#ffffff" stroke-width="${ring}"/>` : '';

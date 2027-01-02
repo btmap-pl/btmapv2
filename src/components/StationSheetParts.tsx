@@ -19,13 +19,16 @@ export function operatorLogo(name?: string | null): string | null {
   return null;
 }
 
+/** What stands for a network without a logo: its initial, or the whole name when it is as short as "WE". */
+export const operatorInitial = (name: string) => (name.length <= 2 ? name : name.slice(0, 1)).toUpperCase();
+
 /** Logo on a rounded tile; networks without a logo get their initial on the brand colour. */
 export function OperatorTile({ name, size = 28 }: { name: string; size?: number }) {
   const logo = operatorLogo(name);
   const style = { width: size, height: size, borderRadius: Math.round(size * 0.26) };
   return logo
     ? <img className="op-tile" src={logo} alt="" style={style} />
-    : <span className="op-tile op-tile-letter" style={{ ...style, background: operatorColor(name), fontSize: Math.round(size * 0.48) }}>{name.slice(0, 1).toUpperCase()}</span>;
+    : <span className="op-tile op-tile-letter" style={{ ...style, background: operatorColor(name), fontSize: Math.round(size * (operatorInitial(name).length > 1 ? 0.4 : 0.48)) }}>{operatorInitial(name)}</span>;
 }
 
 /**

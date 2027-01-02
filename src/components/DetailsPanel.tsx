@@ -33,7 +33,7 @@ import type { Tower, Operator, Band, User, NodeLinkSuggestion } from '../types';
 import { cachedPemReports, freshPemReports, loadPemReports, pemSummary } from '../lib/pemCache';
 import PemReportsDialog from './PemReportsDialog';
 import { COUNTRIES, countryAt, type CountryCode } from '../../shared/countries';
-import { channelMhz } from '../../shared/radioBands';
+import { namedBand, channelMhz } from '../../shared/radioBands';
 import { calculateEci } from '../../shared/cellValidation';
 import PemReportList from './PemReportList';
 import StationPhotos from './StationPhotos';
@@ -108,6 +108,9 @@ function extractFreq(bandStr: string): number {
 function bandMeta(tech: string, bandStr: string) {
   const b = String(extractFreq(bandStr) || bandStr.replace(/\D/g, ''));
   const t = tech.toUpperCase();
+  // The label of a community cell names its band; a UKE permit gives the frequency alone.
+  const named = t === '5G' || t === 'LTE' ? namedBand(bandStr) : null;
+  if (named) return { tag: named.code, duplex: named.duplex, macro: 'macro' };
   if (t === '5G') {
     if (b === '700') return { tag: 'n28', duplex: 'FDD', macro: 'macro' };
     if (b === '800') return { tag: 'n20', duplex: 'FDD', macro: 'macro' };

@@ -1,4 +1,4 @@
-import { ROMANIAN_OPERATORS, UKRAINIAN_OPERATORS } from '../../shared/countries';
+import { COMMUNITY_OPERATORS, countryCode, networksOf, COUNTRIES } from '../../shared/countries';
 import { useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from 'react';
 import {
   Activity,
@@ -28,18 +28,18 @@ import '../stats.css';
 
 /** The country last chosen in statistics, kept per browser. */
 export function readStatsCountry(): FlagCountry {
-  try { const saved = localStorage.getItem('btmap-stats-country'); return saved === 'RO' || saved === 'UA' ? saved : 'PL'; } catch { return 'PL'; }
+  try { return countryCode(localStorage.getItem('btmap-stats-country')); } catch { return 'PL'; }
 }
 function saveStatsCountry(c: FlagCountry) {
   try { localStorage.setItem('btmap-stats-country', c); } catch { /* private mode */ }
 }
 
-/** Sections that exist for a country: Romania and Ukraine have no UKE registry, radio links or growth data. */
+/** Sections that exist for a country: outside Poland there is no UKE registry, radio links or growth data. */
 export function statsSectionsFor(country: FlagCountry): StatsSection[] {
   return country === 'PL' ? ['uke', 'radiolines', 'btmap', 'coverage', 'contributors', 'growth', 'quality'] : ['btmap', 'coverage', 'contributors'];
 }
 
-export type StatsSection = 'uke' | 'radiolines' | 'btmap' | 'romania' | 'ukraine' | 'coverage' | 'contributors' | 'growth' | 'quality';
+export type StatsSection = 'uke' | 'radiolines' | 'btmap' | 'romania' | 'ukraine' | 'egypt' | 'coverage' | 'contributors' | 'growth' | 'quality';
 
 interface StatsGrowthOperatorBar {
   operator: string;
@@ -246,15 +246,15 @@ interface Segment {
 }
 
 /** Sums counts per network operator in the fixed order, with every other licensee in one "Others" segment. */
-/** Networks of another country, matched by exact name (Romania). */
+/** Networks of another country, matched by exact name. */
 type Primaries = Array<{ name: string; color: string }>;
-const RO_PRIMARIES: Primaries = ROMANIAN_OPERATORS.map(op => ({ name: op.name, color: op.color }));
-const UA_PRIMARIES: Primaries = UKRAINIAN_OPERATORS.map(op => ({ name: op.name, color: op.color }));
 /** Countries whose stations come only from the community, by statistics section. */
-const FOREIGN: Partial<Record<StatsSection, { code: 'RO' | 'UA'; primaries: Primaries; pl: string; en: string; inPl: string }>> = {
-  romania: { code: 'RO', primaries: RO_PRIMARIES, pl: 'Rumunia', en: 'Romania', inPl: 'w Rumunii' },
-  ukraine: { code: 'UA', primaries: UA_PRIMARIES, pl: 'Ukraina', en: 'Ukraine', inPl: 'na Ukrainie' },
+const FOREIGN: Partial<Record<StatsSection, { code: Exclude<FlagCountry, 'PL'>; primaries: Primaries; pl: string; en: string; inPl: string }>> = {
+  romania: { code: 'RO', primaries: networksOf(COUNTRIES.RO), pl: 'Rumunia', en: 'Romania', inPl: 'w Rumunii' },
+  ukraine: { code: 'UA', primaries: networksOf(COUNTRIES.UA), pl: 'Ukraina', en: 'Ukraine', inPl: 'na Ukrainie' },
+  egypt: { code: 'EG', primaries: networksOf(COUNTRIES.EG), pl: 'Egipt', en: 'Egypt', inPl: 'w Egipcie' },
 };
+const FOREIGN_SECTIONS: Record<Exclude<FlagCountry, 'PL'>, StatsSection> = { RO: 'romania', UA: 'ukraine', EG: 'egypt' };
 
 function operatorSegments(parts: Array<{ operator: string; count: number }>, othersLabel: string, primaries?: Primaries): Segment[] {
   const sums = new Map<string, number>();
@@ -301,7 +301,7 @@ interface CoverageStats {
   }>;
 }
 const QUALITY_COLORS = { good: '#22c55e', fair: '#eab308', poor: '#ef4444' } as const;
-const coverageColor = (op: string) => OP_COLORS[op] ?? [...ROMANIAN_OPERATORS, ...UKRAINIAN_OPERATORS].find((o) => o.name === op)?.color ?? OTHERS_COLOR;
+const coverageColor = (op: string) => OP_COLORS[op] ?? COMMUNITY_OPERATORS.find((o) => o.name === op)?.color ?? OTHERS_COLOR;
 const formatArea = (km2: number) => `${new Intl.NumberFormat('pl-PL', { maximumFractionDigits: km2 < 10 ? 2 : km2 < 100 ? 1 : 0 }).format(km2)} km²`;
 
 const formatKm = (value: number) => `${new Intl.NumberFormat('pl-PL', { maximumFractionDigits: value < 100 ? 1 : 0 }).format(value)} km`;
@@ -338,7 +338,7 @@ export function StatsView({
     setInternalSection(next);
     onSectionChange?.(next);
   };
-  // The country is a switch above every view, not a section of its own. Romania and Ukraine have
+  // The country is a switch above every view, not a section of its own. Other countries have
   // community stations and measured coverage only, so other views show their station statistics.
   const [internalCountry, setInternalCountry] = useState<FlagCountry>(readStatsCountry);
   const country = externalCountry ?? internalCountry;
@@ -348,9 +348,8 @@ export function StatsView({
     onCountryChange?.(next);
   };
   const activeSection: StatsSection = requested === 'coverage' || requested === 'contributors' ? requested
-    : country === 'RO' ? 'romania'
-    : country === 'UA' ? 'ukraine'
-    : requested === 'romania' || requested === 'ukraine' ? 'uke'
+    : country !== 'PL' ? FOREIGN_SECTIONS[country]
+    : FOREIGN[requested] ? 'uke'
     : requested;
 
   const [stats, setStats] = useState<TelecomStats | null>(null);
@@ -369,8 +368,8 @@ export function StatsView({
   };
 
   const apiSource = activeSection === 'growth' ? growthSource : (activeSection === 'btmap' ? 'BTMAP' : 'UKE');
-  // Romania is its own data set (community stations only).
-  const apiKey: 'UKE' | 'BTMAP' | 'RO' | 'UA' = FOREIGN[activeSection]?.code ?? apiSource;
+  // Each other country is a data set of its own (community stations only).
+  const apiKey: 'UKE' | 'BTMAP' | Exclude<FlagCountry, 'PL'> = FOREIGN[activeSection]?.code ?? apiSource;
 
   const statsCacheRef = useRef<Record<string, TelecomStats>>({});
 
@@ -391,7 +390,7 @@ export function StatsView({
     if (activeSection === 'coverage') loadCoverage();
   }, [activeSection, loadCoverage]);
 
-  const fetchStats = useCallback((src: 'UKE' | 'BTMAP' | 'RO' | 'UA') => {
+  const fetchStats = useCallback((src: typeof apiKey) => {
     if (statsCacheRef.current[src]) {
       setStats(statsCacheRef.current[src]);
       setLoading(false);
@@ -401,7 +400,7 @@ export function StatsView({
       setError('');
     }
 
-    api<TelecomStats>(src === 'RO' || src === 'UA' ? `/stats?country=${src}` : `/stats?source=${src}`)
+    api<TelecomStats>(src === 'UKE' || src === 'BTMAP' ? `/stats?source=${src}` : `/stats?country=${src}`)
       .then((data) => {
         statsCacheRef.current[src] = data;
         setStats(data);
@@ -420,7 +419,7 @@ export function StatsView({
     // The ranking has its own endpoint.
     if (activeSection === 'contributors') return;
     fetchStats(apiKey);
-    if (apiKey === 'RO' || apiKey === 'UA') return;
+    if (apiKey !== 'UKE' && apiKey !== 'BTMAP') return;
     const otherSource: 'UKE' | 'BTMAP' = apiSource === 'UKE' ? 'BTMAP' : 'UKE';
     if (!statsCacheRef.current[otherSource]) {
       api<TelecomStats>(`/stats?source=${otherSource}`)
@@ -861,6 +860,7 @@ export function StatsView({
     btmap: { pl: 'Baza BTMap', en: 'BTMap database' },
     romania: { pl: 'Rumunia', en: 'Romania' },
     ukraine: { pl: 'Ukraina', en: 'Ukraine' },
+    egypt: { pl: 'Egipt', en: 'Egypt' },
     coverage: { pl: 'Zasięg z pomiarów', en: 'Measured coverage' },
     quality: { pl: 'Jakość danych', en: 'Data quality' },
   };
@@ -877,6 +877,8 @@ export function StatsView({
       ? (isPl ? 'Stacje społeczności (NetMonster i zgłoszenia) · ANCOM nie publikuje wykazu stacji' : 'Community stations (NetMonster and submissions) · ANCOM publishes no station registry')
       : section === 'ukraine'
       ? (isPl ? 'Stacje społeczności (NetMonster i zgłoszenia) · rejestry UCRF nie są publiczne' : 'Community stations (NetMonster and submissions) · UCRF registries are not public')
+      : section === 'egypt'
+      ? (isPl ? 'Stacje społeczności (NetMonster i zgłoszenia) · NTRA nie publikuje wykazu stacji' : 'Community stations (NetMonster and submissions) · the NTRA publishes no station registry')
       : section === 'coverage'
       ? (isPl ? 'Pomiary sygnału z aplikacji BTMap · siatka ~100 m' : 'Signal measurements from the BTMap app · ~100 m grid')
       : (isPl ? 'Kompletność danych i stan źródeł' : 'Completeness and source status');
@@ -982,7 +984,7 @@ export function StatsView({
               ),
             }
           )}
-          {section !== 'ukraine' && card(
+          {section !== 'ukraine' && section !== 'egypt' && card(
             section === 'romania' ? (isPl ? 'Okręgi (județe)' : 'Counties (județe)') : (isPl ? 'Województwa' : 'Provinces'),
             section === 'romania'
               ? (isPl ? 'Stacje w każdym okręgu (z kodu w nazwie stacji), z podziałem na operatorów' : 'Sites per county (from the code in the site name), split by operator')

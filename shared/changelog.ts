@@ -18,8 +18,44 @@ export interface ChangelogRelease {
 
 export const releases: ChangelogRelease[] = [
   {
-    version: '2.3.0',
+    version: '2.3.1',
     isLatest: true,
+    from: '2027-01-02',
+    to: '2027-01-02',
+    title: 'Egipt na mapie i poprawki zdjęć',
+    summary: 'Mapa obejmuje Egipt. Zdjęcia wysyłają się także z tabletów, które wcześniej pokazywały błąd, a oddalona mapa jest czytelniejsza.',
+    sections: [
+      {
+        id: 'egipt',
+        title: 'Egipt',
+        items: [
+          'Stacje w Egipcie można oglądać i dodawać: Vodafone, Orange, Etisalat i WE, z własnymi kolorami, filtrami i statystykami.',
+          'Pasma do wyboru: LTE 700, 900, 1800, 2100 i 2600 TDD (B41), 5G 2600 (n41) i 3500 (n78) oraz 3G i 2G.',
+          'Egipt nie publikuje wykazu stacji, więc wszystkie dodają użytkownicy, tak jak w Rumunii i na Ukrainie.',
+        ],
+      },
+      {
+        id: 'zdjecia',
+        title: 'Zdjęcia',
+        items: [
+          'Miesiąc i rok zrobienia zdjęcia są odczytywane z pliku: w formularzu stacji, w komentarzach i w galerii. Zdjęcie, które ich nie ma zapisanych, zostaje bez daty.',
+          'Dodanie wielu zdjęć nie kończy się już błędem „The requested file could not be read” na urządzeniach, które po chwili odbierają dostęp do pliku.',
+        ],
+      },
+      {
+        id: 'mapa',
+        title: 'Mapa i formularz',
+        items: [
+          'Kropki stacji maleją, gdy oddalasz mapę. Klika się je tak samo łatwo jak wcześniej.',
+          'W formularzu punkt stacji zostaje na miejscu, gdy przybliżasz i oddalasz mapę. Przesuwa go tylko przeciągnięcie mapy albo kliknięcie.',
+          'Komórki 5G na 2600 MHz można dodać niezależnie od tego, czy telefon nazywa pasmo n38, czy n41.',
+          'Karta stacji podaje właściwy numer pasm TDD, na przykład B38 zamiast B7.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '2.3.0',
     from: '2027-01-01',
     to: '2027-01-02',
     title: 'Stacje z twoich tras na mapie, znaczniki z pasmami i profile',

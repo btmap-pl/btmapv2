@@ -4,7 +4,7 @@ import { operatorColor } from '../lib/constants';
 import type { AppSettings } from '../lib/settings';
 import { say } from '../lib/i18n';
 import { bandCode } from '../../shared/radioBands';
-import { operatorLogo } from './StationSheetParts';
+import { operatorInitial, operatorLogo } from './StationSheetParts';
 import { escapeHtml } from './pinIcons';
 
 /** What is known about the station: checked, from the registry, waiting for approval, or only heard on the user's own routes or on those of others. */
@@ -64,7 +64,7 @@ export function getSignIcon(carriers: Carrier[], state: SignState, settings: App
 
   const logo = (name: string) => {
     const src = operatorLogo(name);
-    return src ? `<img src="${src}" alt="" draggable="false">` : `<span class="bts-sign-letter" style="background:${operatorColor(name) || '#64748b'}">${escapeHtml(name.slice(0, 1).toUpperCase())}</span>`;
+    return src ? `<img src="${src}" alt="" draggable="false">` : `<span class="bts-sign-letter" style="background:${operatorColor(name) || '#64748b'}">${escapeHtml(operatorInitial(name))}</span>`;
   };
   const chips = (bands: string[]) => (bands.length && settings.signBands ? `<span class="bts-sign-bands">${bands.map(b => `<em${b[0] === 'n' ? ' class="is-5g"' : ''}>${b}</em>`).join('')}</span>` : '');
   const number = (c: Carrier) => (settings.signNumber && c.number ? `<b>${escapeHtml(c.number)}</b>` : '');
