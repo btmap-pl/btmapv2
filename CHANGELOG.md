@@ -1,6 +1,6 @@
 # Changelog BTMap
 
-## v2.3.0 (2027-01-01)
+## v2.3.0 (2027-01-02)
 
 Stacje z twoich tras na mapie, znaczniki z pasmami i profile.
 
