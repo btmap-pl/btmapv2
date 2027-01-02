@@ -1,5 +1,14 @@
 # Changelog BTMap
 
+## v2.3.2 (2027-01-02)
+
+Punkt stacji rusza się tylko po kliknięciu.
+
+### Zmiany
+- W formularzu stacji punkt zmienia miejsce tylko po kliknięciu na małej mapie. Przeciąganie i przybliżanie mapy już go nie przestawia, a podwójne kliknięcie tylko przybliża.
+- Przycisk z celownikiem pokazuje punkt stacji, gdy mapa odjechała dalej.
+- Pod mapą jest podpowiedź, co zrobić, a po kliknięciu poza obsługiwanymi krajami informacja, dlaczego stacji nie można tam postawić.
+
 ## v2.3.1 (2027-01-02)
 
 Egipt na mapie i poprawki zdjęć.
